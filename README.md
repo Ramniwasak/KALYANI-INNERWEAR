@@ -12,8 +12,12 @@ Needs Node.js 22 or newer.
 npm install
 npm run dev      # open the address it prints
 npm test         # checks the workflow rules
-npm run build    # makes the final files in dist/
+npm run build    # makes the web page: index.html, icon.svg and assets/
 ```
+
+## Web page
+
+GitHub Pages shows the files in the top folder of this branch and does not build them. So after every change run `npm run build` and commit `index.html` and `assets/` too, or the web page stays old. Do not edit those by hand; the page to edit is `app/index.html`.
 
 Vendor login (sample): `V001` material, `V003` job work, `V004` stitching. Password `demo`.
 

@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "dev": "vite app",
+    "build": "tsc --noEmit && node -e \"fs.rmSync('assets',{recursive:true,force:true})\" && vite build app",
+    "preview": "vite preview app",
     "test": "vitest run"
   },
   "dependencies": {
