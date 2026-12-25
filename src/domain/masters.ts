@@ -1,0 +1,170 @@
+import type { Row, State } from './types'
+
+export interface FieldDef {
+  key: string
+  label: string
+  kind?: 'text' | 'number' | 'ref' | 'refs' | 'choice'
+  /** master the value points to (ref, refs) */
+  to?: string
+  choices?: string[]
+  optional?: boolean
+}
+
+export interface MasterDef {
+  key: string
+  no: string
+  name: string
+  group: 'Production' | 'Finished goods' | 'Article details' | 'Main masters'
+  fields: FieldDef[]
+  /** Fields that together must not repeat. Also used to match rows in an Excel upload. */
+  unique: string[]
+  note?: string
+  readOnly?: boolean
+}
+
+const name: FieldDef = { key: 'name', label: 'Name' }
+const simple = (key: string, no: string, label: string, group: MasterDef['group'], extra: FieldDef[] = []): MasterDef => ({
+  key, no, name: label, group, fields: [name, ...extra], unique: ['name'],
+})
+const ref = (key: string, label: string, to: string, optional = false): FieldDef => ({ key, label, kind: 'ref', to, optional })
+const num = (key: string, label: string): FieldDef => ({ key, label, kind: 'number' })
+
+/** M1 to M26, with the same numbers as the workflow diagram. */
+export const MASTERS: MasterDef[] = [
+  simple('category', 'M1', 'Category', 'Production'),
+  simple('colour', 'M2', 'Colour', 'Production'),
+  simple('unit', 'M3', 'Unit', 'Production'),
+  simple('terms', 'M4', 'Terms and conditions', 'Production'),
+  simple('warehouse', 'M5', 'Warehouse', 'Production'),
+  { ...simple('bin', 'M6', 'Bin', 'Production', [ref('warehouse', 'Warehouse', 'warehouse')]), unique: ['name', 'warehouse'] },
+  simple('table', 'M7', 'Table', 'Production'),
+  { key: 'vendorRate', no: 'M8', name: 'Vendor rate', group: 'Production', unique: ['vendor', 'item'],
+    fields: [ref('vendor', 'Vendor', 'vendor'), ref('item', 'Item', 'item'), num('rate', 'Rate')] },
+  { key: 'bomFabric', no: 'M9', name: 'BOM for fabric', group: 'Production', unique: ['article', 'item'],
+    fields: [ref('article', 'Article', 'article'), ref('item', 'Fabric', 'item'), num('perPc', 'Qty for 1 piece')] },
+  { key: 'bomMaterial', no: 'M10', name: 'BOM for material issue', group: 'Production', unique: ['article', 'item'],
+    fields: [ref('article', 'Article', 'article'), ref('item', 'Material', 'item'), num('perPc', 'Qty for 1 piece')] },
+  { key: 'cutRatio', no: 'M11', name: 'Fabric cut plan', group: 'Production', unique: ['article', 'size'],
+    note: 'Size ratio of an article. The cut plan screen uses it to split the expected pieces.',
+    fields: [ref('article', 'Article', 'article'), ref('size', 'Size', 'size'), num('ratio', 'Ratio')] },
+  { key: 'bomJob', no: 'M12', name: 'Subcontracting BOM', group: 'Production', unique: ['output', 'input'],
+    fields: [ref('output', 'Item we get back', 'item'), ref('input', 'Item we send', 'item'), num('perUnit', 'Sent for 1 unit back')] },
+  { key: 'jobRate', no: 'M13', name: 'Subcontracting rate', group: 'Production', unique: ['vendor', 'item'],
+    fields: [ref('vendor', 'Vendor', 'vendor'), ref('item', 'Item we get back', 'item'), num('rate', 'Rate')] },
+  simple('season', 'M14', 'Season', 'Finished goods'),
+  { key: 'stitchRate', no: 'M15', name: 'Vendor stitching rate', group: 'Finished goods', unique: ['vendor', 'article'],
+    fields: [ref('vendor', 'Vendor', 'vendor'), ref('article', 'Article', 'article'), num('rate', 'Rate for 1 piece')] },
+  { key: 'msl', no: 'M16', name: 'MSL', group: 'Finished goods', unique: ['article', 'colour', 'cup', 'size'],
+    note: 'Minimum stock level. You enter it yourself, one by one or from Excel. The All godown report uses it.',
+    fields: [ref('article', 'Article', 'article'), ref('colour', 'Colour', 'fgColour'), ref('cup', 'Cup', 'cup'), ref('size', 'Size', 'size'), num('msl', 'MSL')] },
+  { key: 'restriction', no: 'M17', name: 'Article restriction', group: 'Finished goods', unique: ['article'],
+    note: 'Only a list for now. No step uses it until its rule is decided.',
+    fields: [ref('article', 'Article', 'article'), { key: 'note', label: 'Restriction' }] },
+  { key: 'barcode', no: 'M18', name: 'Barcode printing', group: 'Finished goods', unique: ['name'],
+    fields: [{ key: 'name', label: 'Label name' }, num('width', 'Width (mm)'), num('height', 'Height (mm)')] },
+  simple('cup', 'M19', 'Cup', 'Article details'),
+  simple('fgColour', 'M20', 'Article colour', 'Article details'),
+  simple('brand', 'M21', 'Brand', 'Article details'),
+  simple('fgCategory', 'M22', 'Article category', 'Article details'),
+  simple('size', 'M23', 'Size', 'Article details'),
+  { key: 'item', no: 'M24', name: 'Item (raw material)', group: 'Main masters', unique: ['name'],
+    fields: [name, { key: 'kind', label: 'Type', kind: 'choice', choices: ['Fabric', 'Material'] },
+      ref('category', 'Category', 'category'), ref('colour', 'Colour', 'colour', true), ref('unit', 'Unit', 'unit')] },
+  { key: 'article', no: 'M25', name: 'Article', group: 'Main masters', unique: ['name'], readOnly: true,
+    note: 'Articles are created in the FG software and come here by themselves. Here you can only see them.',
+    fields: [name, ref('brand', 'Brand', 'brand'), ref('category', 'Category', 'fgCategory'), ref('season', 'Season', 'season'),
+      { key: 'colours', label: 'Colours', kind: 'refs', to: 'fgColour' }, { key: 'cups', label: 'Cups', kind: 'refs', to: 'cup' },
+      { key: 'sizes', label: 'Sizes', kind: 'refs', to: 'size' }] },
+  { key: 'vendor', no: 'M26', name: 'Vendor', group: 'Main masters', unique: ['name'],
+    note: 'A new vendor gets a vendor ID by itself. The vendor signs in with that ID and the password you set here.',
+    fields: [name, { key: 'type', label: 'Work', kind: 'choice', choices: ['Raw material', 'Job work', 'Stitching', 'Finished goods'] },
+      { key: 'phone', label: 'Phone', optional: true }, { key: 'password', label: 'Password' }] },
+]
+
+export const masterDef = (key: string): MasterDef => {
+  const def = MASTERS.find(m => m.key === key)
+  if (!def) throw new Error(`Unknown master ${key}`)
+  return def
+}
+
+export const find = (s: State, master: string, id: string | undefined): Row | undefined => s.masters[master]?.find(r => r.id === id)
+
+/** Name to show for a stored id. */
+export const label = (s: State, master: string, id: string | undefined): string => (id ? (find(s, master, id)?.name ?? id) : '')
+
+export const fieldText = (s: State, f: FieldDef, row: Row): string => {
+  const v = row[f.key] ?? ''
+  if (f.kind === 'ref') return label(s, f.to!, v)
+  if (f.kind === 'refs') return v.split(',').filter(Boolean).map(id => label(s, f.to!, id)).join(', ')
+  return v
+}
+
+/** Problems that stop a row from being saved. `others` are the rows it must not repeat. */
+export const rowErrors = (def: MasterDef, row: Record<string, string>, others: Row[]): string[] => {
+  const errors: string[] = []
+  for (const f of def.fields) {
+    const v = (row[f.key] ?? '').trim()
+    if (!v) {
+      if (!f.optional) errors.push(`${f.label} is blank`)
+    } else if (f.kind === 'number' && !(Number(v) >= 0)) errors.push(`${f.label} must be a number, 0 or more`)
+  }
+  const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').trim().toLowerCase()).join('|')
+  if (!errors.length && others.some(o => o.id !== row.id && keyOf(o) === keyOf(row))) errors.push('Already in this master')
+  return errors
+}
+
+export interface UploadRow {
+  line: number
+  cells: Record<string, string>
+  row: Record<string, string>
+  result: 'New' | 'Changed' | 'Same' | 'Wrong'
+  message: string
+  existing?: string
+}
+
+/** Compares the rows of an Excel sheet with a master. Nothing is saved here. */
+export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRow[] => {
+  const def = masterDef(key)
+  const norm = (v: unknown) => String(v ?? '').trim()
+  const head = (sheet[0] ?? []).map(h => norm(h).toLowerCase())
+  const missing = def.fields.filter(f => !f.optional && !head.includes(f.label.toLowerCase()))
+  if (missing.length) throw new Error(`The sheet has no column named: ${missing.map(f => f.label).join(', ')}`)
+  const seen = new Set<string>()
+  const out: UploadRow[] = []
+  sheet.slice(1).forEach((line, i) => {
+    if (!line.some(c => norm(c))) return
+    const cells: Record<string, string> = {}
+    const row: Record<string, string> = {}
+    const errors: string[] = []
+    for (const f of def.fields) {
+      const at = head.indexOf(f.label.toLowerCase())
+      const raw = at < 0 ? '' : norm(line[at])
+      cells[f.key] = raw
+      row[f.key] = raw
+      if (!raw) continue
+      const lookup = (text: string) => s.masters[f.to!].find(r => r.name.toLowerCase() === text.toLowerCase() || r.id.toLowerCase() === text.toLowerCase())
+      if (f.kind === 'ref' || f.kind === 'refs') {
+        const hits = (f.kind === 'refs' ? raw.split(',') : [raw]).map(t => t.trim()).filter(Boolean).map(t => ({ t, hit: lookup(t) }))
+        hits.filter(h => !h.hit).forEach(h => errors.push(`${f.label} "${h.t}" is not in the master`))
+        row[f.key] = hits.map(h => h.hit?.id ?? '').join(',')
+      } else if (f.kind === 'choice') {
+        const hit = f.choices!.find(c => c.toLowerCase() === raw.toLowerCase())
+        if (hit) row[f.key] = hit
+        else errors.push(`${f.label} must be ${f.choices!.join(' or ')}`)
+      }
+    }
+    const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').toLowerCase()).join('|')
+    const existing = s.masters[key].find(r => keyOf(r) === keyOf(row))
+    if (!errors.length) errors.push(...rowErrors(def, row, []))
+    if (!errors.length && seen.has(keyOf(row))) errors.push('Same row is two times in the sheet')
+    seen.add(keyOf(row))
+    // An optional cell left blank keeps the old value.
+    const changes = existing ? def.fields.filter(f => row[f.key] && row[f.key] !== existing[f.key] && !(f.kind === 'number' && Number(row[f.key]) === Number(existing[f.key]))) : []
+    out.push({
+      line: i + 2, cells, row, existing: existing?.id,
+      result: errors.length ? 'Wrong' : !existing ? 'New' : changes.length ? 'Changed' : 'Same',
+      message: errors.length ? errors.join('. ') : changes.map(f => `${f.label}: ${fieldText(s, f, existing!)} → ${cells[f.key]}`).join(', '),
+    })
+  })
+  return out
+}
