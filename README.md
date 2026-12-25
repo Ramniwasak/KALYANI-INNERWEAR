@@ -6,57 +6,60 @@ Screens of the production software, from masters and purchase order to WIP packi
 
 ## Run it
 
-Needs Node.js 22 or newer.
+Needs Node.js 22 or newer. Run these inside `frontend/`.
 
 ```
 npm install
 npm run dev      # open the address it prints
 npm test         # checks the workflow rules
-npm run build    # makes the web page: index.html, icon.svg and assets/
+npm run build    # makes the web page in the top folder of the repository
 ```
 
 ## Web page
 
-GitHub Pages shows the files in the top folder of this branch and does not build them. So after every change run `npm run build` and commit `index.html` and `assets/` too, or the web page stays old. Do not edit those by hand; the page to edit is `app/index.html`.
+GitHub Pages shows the files in the top folder of this branch and does not build them. So after every change run `npm run build` and commit the files it writes in the top folder too (`index.html`, `assets/`, icons, `manifest.webmanifest`, `sw.js`), or the web page stays old. Do not edit those by hand; the page to edit is `frontend/index.html`.
+
+The page can be installed on a phone or computer and opens without internet after the first visit.
 
 Vendor login (sample): `V001` material, `V003` job work, `V004` stitching. Password `demo`.
 
 ## Real figures from the present ERP
 
-Menu **Your ERP files** opens the Excel and CSV reports of the present ERP: fabric issue, cut plan summary, lot making, Cutted 1, Cutted 2, vendor inline, stock report and all godown shortage. The software knows each file by its column names. The files stay in the browser (IndexedDB) and are never sent anywhere. **Never commit such a file or its figures here.**
+**Reports > Your ERP files** opens the Excel and CSV reports of the present ERP: fabric issue, cut plan summary, lot making, Cutted 1, Cutted 2, vendor inline, stock report and all godown shortage. The software knows each file by its column names. The files stay in the browser (IndexedDB) and are never sent anywhere. **Never commit such a file or its figures here.**
 
 The software's own reports use the same column names and size columns, and both go through the same calculation.
 
 ## Where things are
 
+Everything is in `frontend/src`.
+
 | Folder | What is in it |
 | --- | --- |
-| `src/domain/types.ts` | Shape of all data |
-| `src/domain/actions.ts` | Every change to the data, with its rules |
-| `src/domain/logic.ts` | Calculations: BOM, balances, stock at each stage, shortages |
-| `src/domain/masters.ts` | Masters M1 to M26 and the Excel upload check |
-| `src/domain/formats.ts` | Column names and size columns of the ERP reports |
-| `src/domain/files.ts` | Reads the ERP files and lists their problems |
-| `src/domain/sources.ts` | Turns the software's entries into lines with the same columns |
-| `src/domain/godown.ts` | All godown report, its rules, and the proposed Cut_Now |
-| `src/domain/reports.ts` | All reports |
-| `src/domain/sample.ts` | Sample data |
-| `src/nav.ts` | Order of the steps, their counts and their reports |
-| `src/store.ts` | Saves data in the browser. The backend will replace this file |
-| `src/pages`, `src/ui` | Screens and shared parts |
+| `navigation/modules.ts` | The three levels of tabs: main tab, sub-tab, page, with counts and reports |
+| `app/pages.tsx` | Which screen opens for each page |
+| `app/theme.ts`, `app/styles.css` | Colours, sizes and layout |
+| `layout/` | Top bar, tabs, open pages, search, phone menu |
+| `components/` | Shared parts: data table, forms, scan box, camera, records, Excel |
+| `modules/` | Screens, one folder for each module |
+| `domain/` | Rules without any screen: `actions.ts` (every change), `logic.ts` (BOM, balances, shortages), `reports.ts`, `godown.ts` (All godown report), `files.ts` (ERP files), `types.ts` (shape of the data) |
+| `api/` | Saves data in the browser. The Django REST server will replace this folder |
+| `sample/` | Made-up data |
 
-To add a report, add one entry in `reports.ts` and put its id at its step in `nav.ts`.
+To add a page, add it to `navigation/modules.ts` and give it a screen in `app/pages.tsx`. To add a report, add it to `domain/reports.ts` and put its id on its page in `navigation/modules.ts`.
 
 ## Before real use
 
 - The vendor login is a sample. Passwords are kept in the browser and are not safe. The server must check them.
-- There is no login or role for office users yet.
+- There is no login or role for office users yet, so the history of a record shows what was done and when, but not by whom.
+- The server (Django REST with SQL Server) is not started. The browser must never connect to SQL Server directly.
 - Do not put real vendors, articles or stock figures in this repository.
 
 ## Not decided yet
 
 The screens show the present choice; change it when the rule is decided.
 
+- These pages are empty until their meaning is decided. They have `confirm` in `navigation/modules.ts`: Final quantity, Fabric average, Fabric consumption, Inline QC, Final QC, Delivery tracking.
+- Main stock, dispatch stock and articles come from the FG software and are only shown here.
 - Rejected job work, stitched goods and imported goods stay on hold. Only raw material has new price or debit note.
 - Imported finished goods follow gate entry, MR and QC.
 - Scan out is for one goods ID at a time, not for a piece, box or carton.

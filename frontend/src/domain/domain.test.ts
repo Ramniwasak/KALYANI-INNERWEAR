@@ -1,0 +1,213 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import * as act from './actions'
+import type { DataRow } from './formats'
+import { lotsInTwoPlaces } from './godown'
+import { piecesFromFabric, splitBySize, stockOf, toDispatch, toReceive, total, vendorMaterial } from './logic'
+import { checkUpload, MASTERS } from './masters'
+import { REPORTS } from './reports'
+import { sampleState } from '../sample/sample'
+import { softwareSources } from './sources'
+import type { State } from './types'
+
+let s: State
+beforeEach(() => { s = sampleState() })
+const po = (qty = 100) => {
+  const id = act.createPO(s, { vendor: 'V001', due: act.dayOffset(5), terms: '', lines: [{ item: 'i4', article: 'a1', qty, rate: 10 }] })
+  act.decidePO(s, id, 'approved')
+  act.decidePO(s, id, 'sent')
+  return id
+}
+
+describe('purchase and receiving', () => {
+  it('puts stock in only after QC approval', () => {
+    const ge = act.gateDirect(s, po(), 0, { '-': 100 }, 'C1')
+    expect(() => act.stockIn(s, ge, { bin: 'bi1', rolls: [{ qty: 100 }] })).toThrow()
+    act.materialReceived(s, ge, { '-': 100 })
+    act.qcCheck(s, ge, { '-': 30 }, 'Holes')
+    act.approveQc(s, ge, true)
+    expect(() => act.stockIn(s, ge, { bin: 'bi1', rolls: [{ qty: 100 }] })).toThrow(/70/)
+    act.stockIn(s, ge, { bin: 'bi1', rolls: [{ qty: 40 }, { qty: 30 }] })
+    expect(stockOf(s, 'i4')).toBe(70)
+  })
+
+  it('negotiated goods come in at the new rate, debited goods stay pending on the P.O.', () => {
+    const id = po()
+    const order = s.orders.find(o => o.id === id)!
+    const reject = (n: number) => {
+      const ge = act.gateDirect(s, id, 0, { '-': n }, 'C1')
+      act.materialReceived(s, ge, { '-': n })
+      act.qcCheck(s, ge, { '-': n }, 'Shade')
+      act.approveQc(s, ge, true)
+      return ge
+    }
+    const a = reject(60), b = reject(40)
+    act.negotiate(s, a, 7)
+    const [roll] = act.stockIn(s, a, { bin: 'bi1', rolls: [{ qty: 60 }] })
+    expect(s.rolls.find(r => r.id === roll)!.rate).toBe(7)
+    act.debitNote(s, b)
+    act.returnMaterial(s, b)
+    expect(total(toReceive(s, order, 0))).toBe(40)
+    expect(total(toDispatch(order, 0))).toBe(40)
+    expect(stockOf(s, 'i4')).toBe(60)
+  })
+
+  it('a short count at MR can be sent later', () => {
+    const id = po()
+    const ge = act.gateDirect(s, id, 0, { '-': 100 }, 'C1')
+    act.materialReceived(s, ge, { '-': 90 })
+    const order = s.orders.find(o => o.id === id)!
+    expect(total(toDispatch(order, 0))).toBe(10)
+    expect(total(toReceive(s, order, 0))).toBe(10)
+  })
+})
+
+describe('vendor login', () => {
+  it('follows the status order and keeps the balance', () => {
+    const id = po(1000)
+    expect(() => act.vendorDispatch(s, 'V001', id, 0, { '-': 1 })).toThrow()
+    expect(() => act.vendorStatus(s, 'V001', id, 'done')).toThrow()
+    expect(() => act.vendorStatus(s, 'V002', id, 'accepted')).toThrow(/not found/)
+    act.vendorStatus(s, 'V001', id, 'accepted')
+    act.vendorStatus(s, 'V001', id, 'process')
+    act.vendorDispatch(s, 'V001', id, 0, { '-': 400 })
+    const order = s.orders.find(o => o.id === id)!
+    expect(total(toDispatch(order, 0))).toBe(600)
+    expect(() => act.vendorDispatch(s, 'V001', id, 0, { '-': 601 })).toThrow(/balance/)
+    // Vendor status never changes our stock or our received quantity.
+    expect(total(toReceive(s, order, 0))).toBe(1000)
+  })
+
+  it('a rejected order moves to another vendor together with its material', () => {
+    const id = act.issueByOrder(s, { vendor: 'V004', due: act.dayOffset(5), lots: ['NK-00004'] })
+    act.vendorStatus(s, 'V004', id, 'rejected', 'No capacity')
+    act.changeVendor(s, id, 'V005')
+    expect(s.issues.filter(i => i.ref === id).every(i => i.vendor === 'V005')).toBe(true)
+  })
+})
+
+describe('job work', () => {
+  it('sends material by BOM and returns with a new roll ID', () => {
+    const grey = stockOf(s, 'i3')
+    const id = act.createJob(s, { vendor: 'V003', due: act.dayOffset(5), item: 'i2', qty: 100, rate: 32 })
+    expect(stockOf(s, 'i3')).toBe(grey - 105)
+    const ge = act.gateDirect(s, id, 0, { '-': 100 }, 'C1')
+    act.materialReceived(s, ge, { '-': 100 })
+    act.qcCheck(s, ge, {}, '')
+    const [roll] = act.stockIn(s, ge, { bin: 'bi1', rolls: [{ qty: 100 }] })
+    expect(s.rolls.find(r => r.id === roll)).toMatchObject({ item: 'i2', source: 'job', bal: 100 })
+  })
+
+  it('does not issue more than the stock, and changes nothing', () => {
+    expect(() => act.createJob(s, { vendor: 'V003', due: act.dayOffset(5), item: 'i2', qty: 99999, rate: 32 })).toThrow(/in stock/)
+  })
+})
+
+describe('cutting to scan out', () => {
+  const line = (q: Record<string, number>) => ({ article: 'a1', colour: 'fo1', cup: 'cu1', q })
+
+  it('runs one roll through every step', () => {
+    const before = stockOf(s, 'i1')
+    expect(piecesFromFabric(s, ['a1'], [{ item: 'i1', qty: 125 }])).toBe(500)
+    expect(() => act.createChallan(s, { lines: [line({ s30: 0 })], rolls: ['R-0006'] })).toThrow(/pieces/)
+    const c = act.createChallan(s, { lines: [line({ s30: 80, s32: 160 })], rolls: ['R-0006'] })
+    expect(c).toMatch(/^FI\/\d{6}$/)
+    expect(stockOf(s, 'i1')).toBe(before - 125)
+    const main = { fabric: 'i1', type: 'MAIN' as const, layer: 1, table: 'ta1', person: 'ab', lines: [line({ s30: 80, s32: 160 })] }
+    expect(() => act.createPlans(s, c, [main])).toThrow(/scanned/)
+    act.scanRoll(s, 'r-0006 ')
+    expect(() => act.createPlans(s, c, [{ ...main, type: 'ASTER' }])).toThrow(/MAIN/)
+    const [p, lining] = act.createPlans(s, c, [main, { ...main, fabric: 'i9', type: 'ASTER' }])
+    expect(() => act.makeLots(s, lining, 0, [{ q: { s30: 1 }, shade: '' }])).toThrow(/MAIN/)
+    const [lot] = act.makeLots(s, p, 0, [{ q: { s30: 80, s32: 160 }, shade: '1A' }, { q: { s32: 5 }, shade: '1A' }])
+    expect(() => act.moveLot(s, lot, 'cutted2')).toThrow(/Cutted 1/)
+    expect(() => act.moveLot(s, lot, 'cutted1')).toThrow(/rack/)
+    act.moveLot(s, lot, 'cutted1', '12b')
+    act.moveLot(s, lot, 'cutted2')
+    const hooks = stockOf(s, 'i5')
+    const o = act.issueByOrder(s, { vendor: 'V004', due: act.dayOffset(9), lots: [lot] })
+    expect(stockOf(s, 'i5')).toBe(hooks - 240)
+    const ge = act.gateDirect(s, o, 0, { s30: 80, s32: 100 }, 'C9')
+    act.materialReceived(s, ge, { s30: 80, s32: 100 })
+    // One part is at the gate with an EntryNo, the rest is still with the vendor.
+    const inline = softwareSources(s)['vendor-inline']!.filter(r => r.no === lot)
+    expect(inline.map(r => [r.qty, !!r.entryNo])).toEqual([[60, false], [180, true]])
+    act.qcCheck(s, ge, { s32: 10 }, 'Stain')
+    const u = act.toUnpack(s, ge)
+    expect(s.packs.find(x => x.id === u)!.q).toEqual({ s30: 80, s32: 90 })
+    expect(() => act.movePack(s, u, 'branding')).toThrow()
+    act.movePack(s, u, 'wip')
+    expect(() => act.scanOut(s, u)).toThrow(/packed/)
+    act.movePack(s, u, 'packed')
+    act.scanOut(s, u)
+    expect(() => act.scanOut(s, u)).toThrow(/already/)
+  })
+
+  it('imported goods need branding before packing', () => {
+    const fg = s.packs.find(p => p.kind === 'fg')!
+    expect(() => act.movePack(s, fg.id, 'wip')).toThrow()
+    act.movePack(s, fg.id, 'branding')
+    act.movePack(s, fg.id, 'wip')
+    expect(fg.loc).toBe('wip')
+  })
+
+  it('splits sizes without losing a piece', () => {
+    for (const n of [0, 1, 7, 100, 501]) expect(total(splitBySize(s, 'a1', n))).toBe(n)
+  })
+})
+
+describe('reports', () => {
+  it('total cut inline is the sum of its three reports without lining, and matches the all godown report', () => {
+    const rows = (id: string) => REPORTS.find(r => r.id === id)!.rows(s)
+    const pcs = (list: DataRow[]) => list.reduce((n, r) => n + Number(r.qty), 0)
+    const plan = rows('cut-plan')
+    expect(plan.some(r => r.fabricType === 'ASTER')).toBe(true)
+    const sum = pcs(rows('article-fabric-issue')) + pcs(plan.filter(r => r.fabricType === 'MAIN')) + pcs(rows('ready-lot'))
+    expect(sum).toBeGreaterThan(0)
+    expect(pcs(rows('cut-inline'))).toBe(sum)
+    expect(rows('all-godown').reduce((n, r) => n + Number(r.cutInline), 0)).toBe(sum)
+  })
+
+  it('every report runs and fills its columns', () => {
+    for (const r of REPORTS) {
+      const rows = r.rows(s)
+      expect(rows.length, r.id).toBeGreaterThan(0)
+      for (const c of r.columns) if (!/^s\d+$/.test(c.key)) expect(rows.some(row => row[c.key] !== undefined), `${r.id}.${c.key}`).toBe(true)
+    }
+  })
+
+  it('no stock or vendor balance in the sample is below 0, and no lot is in two places', () => {
+    expect(s.rolls.every(r => r.bal >= 0)).toBe(true)
+    expect(vendorMaterial(s).every(r => r.balance >= 0)).toBe(true)
+    expect(REPORTS.find(r => r.id === 'all-godown')!.rows(s).every(r => Number(r.inline) >= 0)).toBe(true)
+    expect(lotsInTwoPlaces(softwareSources(s))).toEqual([])
+  })
+})
+
+describe('masters', () => {
+  it('has M1 to M26, each with data', () => {
+    expect(MASTERS.map(m => m.no)).toEqual(Array.from({ length: 26 }, (_, i) => `M${i + 1}`))
+    for (const m of MASTERS) expect(Array.isArray(s.masters[m.key]), m.key).toBe(true)
+  })
+
+  it('checks an MSL sheet and saves only the good rows', () => {
+    const sheet = [
+      ['Item Code', 'Size', 'MSL'],
+      ['D111', 30, 55],
+      ['D111', '32/S', 40],
+      ['D221', 'M', 25],
+      ['D221', 36, null],
+      ['Nobody', 36, 5],
+    ]
+    const rows = checkUpload(s, 'msl', sheet)
+    expect(rows.map(r => r.result)).toEqual(['Changed', 'Same', 'New', 'Wrong', 'Wrong'])
+    expect(rows[0].message).toContain('40 → 55')
+    expect(act.saveUpload(s, 'msl', rows)).toBe(2)
+    expect(s.masters.msl.find(m => m.code === 'D111' && m.size === 's30')!.msl).toBe('55')
+  })
+
+  it('gives a new vendor an ID and blocks repeats', () => {
+    expect(act.saveMaster(s, 'vendor', { name: 'New One', type: 'Stitching', password: 'x' })).toBe('V007')
+    expect(() => act.saveMaster(s, 'vendor', { name: 'new one', type: 'Stitching', password: 'x' })).toThrow(/Already/)
+    expect(() => act.saveMaster(s, 'article', { name: 'X' })).toThrow(/FG software/)
+  })
+})
