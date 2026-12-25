@@ -5,7 +5,7 @@
  */
 import { clean, combine, fits, materialForJob, materialForLots, round, stockOf, toDispatch, toReceive, total, unitOf } from './logic'
 import { find, label, masterDef, rowErrors, type UploadRow } from './masters'
-import { NO_SIZE, type CutPlan, type FlowType, type Inward, type Issue, type Order, type OrderLine, type Pack, type Qty, type State } from './types'
+import { NO_SIZE, type FabricType, type FlowType, type Inward, type Issue, type Order, type OrderLine, type Pack, type Qty, type SkuQty, type State } from './types'
 
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 let clock = () => localDay(new Date())
@@ -25,9 +25,14 @@ export const withDay = <T>(offset: number, fn: () => T): T => {
 const fail = (message: string): never => { throw new Error(message) }
 const need = <T>(value: T | undefined | null | false | '' | 0, message: string): T => (value ? (value as T) : fail(message))
 
-const nextId = (s: State, prefix: string): string => {
-  s.seq[prefix] = (s.seq[prefix] ?? 0) + 1
-  return `${prefix}-${String(s.seq[prefix]).padStart(4, '0')}`
+/** Numbers look like the ones in the present ERP. */
+const SHAPE: Record<string, [string, number]> = {
+  FI: ['FI/', 6], CP: ['CP', 6], NK: ['NK-', 5], F: ['F/', 5], GEF: ['GEF/', 7], MR: ['MR/', 5], QC: ['RMQC/', 5],
+}
+const nextId = (s: State, kind: string): string => {
+  s.seq[kind] = (s.seq[kind] ?? 0) + 1
+  const [prefix, digits] = SHAPE[kind] ?? [`${kind}-`, 4]
+  return prefix + String(s.seq[kind]).padStart(digits, '0')
 }
 const orderOf = (s: State, id: string): Order => need(s.orders.find(o => o.id === id), `Order ${id} not found`)
 const inwardOf = (s: State, id: string, stage: Inward['stage']): Inward => {
@@ -103,7 +108,7 @@ export const decidePO = (s: State, id: string, step: 'approved' | 'destroyed' | 
 }
 
 export const createFgPurchase = (s: State, a: { vendor: string; due: string; article: string; colour: string; cup: string; q: Qty; rate: number }): string => {
-  need(a.article && a.colour && a.cup, 'Select the article, colour and cup')
+  need(a.article, 'Select the item code')
   if (!(a.rate > 0)) fail('Enter the rate')
   return newOrder(s, 'FG', 'fg', a.vendor, a.due, [{ ref: a.article, colour: a.colour, cup: a.cup, q: positive(a.q), rate: a.rate }], 'sent').id
 }
@@ -145,7 +150,7 @@ export const issueByOrder = (s: State, a: { vendor: string; due: string; lots: s
   const needs = materialForLots(s, a.lots)
   const lines = lots.map((l): OrderLine => ({ ref: l.id, q: { ...l.q }, rate: Number(s.masters.stitchRate.find(r => r.vendor === a.vendor && r.article === l.article)?.rate ?? 0) }))
   const o = newOrder(s, 'ST', 'stitch', a.vendor, a.due, lines, 'sent')
-  o.challanNo = nextId(s, 'VC')
+  o.challanNo = nextId(s, 'F')
   for (const n of needs) takeStock(s, n.item, n.qty, { kind: 'order', challanNo: o.challanNo, vendor: a.vendor, ref: o.id })
   for (const l of lots) { l.loc = 'vendor'; l.since = today() }
   return o.id
@@ -154,7 +159,7 @@ export const issueByOrder = (s: State, a: { vendor: string; due: string; lots: s
 export const issueManual = (s: State, a: { vendor: string; note: string; lines: { item: string; qty: number }[] }): string => {
   need(a.vendor, 'Select a vendor')
   need(a.lines.length, 'Add at least one material')
-  const challanNo = nextId(s, 'VC')
+  const challanNo = nextId(s, 'F')
   a.lines.forEach((l, i) => {
     need(l.item, `Line ${i + 1}: select the material`)
     takeStock(s, l.item, l.qty, { kind: 'manual', challanNo, vendor: a.vendor, ref: '', note: a.note })
@@ -205,7 +210,7 @@ export const vendorDispatch = (s: State, vendor: string, id: string, line: numbe
 
 const addInward = (s: State, o: Order, line: number, q: Qty, vendorChallan: string): string => {
   need(vendorChallan.trim(), "Enter the vendor's challan number")
-  const id = nextId(s, 'GE')
+  const id = nextId(s, 'GEF')
   s.inwards.push({ id, type: o.type, order: o.id, line, vendor: o.vendor, date: today(), vendorChallan: vendorChallan.trim(), q: { ...q }, rate: o.lines[line].rate, stage: 'mr', since: today() })
   return id
 }
@@ -241,6 +246,8 @@ export const materialReceived = (s: State, id: string, q: Qty) => {
   const gap = combine(counted, i.q, -1)
   if (Object.values(gap).some(n => n !== 0)) o.dispatches.push({ id: nextId(s, 'VD'), line: i.line, date: today(), q: gap, entered: true, by: 'gate' })
   i.q = counted
+  i.mrNo = nextId(s, 'MR')
+  i.mrDate = today()
   move(i, 'qc')
 }
 
@@ -251,7 +258,7 @@ const splitReject = (s: State, i: Inward, rejected: Qty, okStage: Inward['stage'
   i.qcRejected = undefined
   if (!total(bad)) return move(i, okStage)
   if (!total(good)) return move(i, 'reject')
-  s.inwards.push({ ...i, id: nextId(s, 'GE'), q: bad, stage: 'reject', since: today() })
+  s.inwards.push({ ...i, id: nextId(s, 'GEF'), q: bad, stage: 'reject', since: today() })
   i.q = good
   i.note = undefined
   move(i, okStage)
@@ -263,6 +270,8 @@ export const qcCheck = (s: State, id: string, rejected: Qty, note: string) => {
   if (!fits(rejected, i.q)) fail('Rejected quantity is more than received')
   if (total(rejected)) need(note.trim(), 'Write the reason for rejection')
   i.note = note.trim() || undefined
+  i.qcNo = nextId(s, 'QC')
+  i.qcDate = today()
   if (i.type === 'raw') {
     i.qcRejected = clean(rejected)
     move(i, 'approval')
@@ -302,18 +311,23 @@ export const returnMaterial = (s: State, id: string) => {
   move(i, 'done')
 }
 
-/** Material goes to stock, one roll ID for each quantity in `parts`. */
-export const stockIn = (s: State, id: string, a: { bin: string; parts: number[] }): string[] => {
+export interface RollIn { qty: number; cutShade?: string }
+
+/** Material goes to stock. Every roll gets its own roll ID. */
+export const stockIn = (s: State, id: string, a: { bin: string; rolls: RollIn[]; gsm?: string; width?: string; dyeShade?: string; reserve?: string; remarks?: string }): string[] => {
   const i = inwardOf(s, id, 'stock')
   const bin = need(find(s, 'bin', a.bin), 'Select the bin')
-  if (a.parts.some(n => !(n > 0))) fail('Every roll needs a quantity')
-  const sum = round(a.parts.reduce((x, y) => x + y, 0))
+  if (a.rolls.some(r => !(r.qty > 0))) fail('Every roll needs a quantity')
+  const sum = round(a.rolls.reduce((x, r) => x + r.qty, 0))
   if (sum !== total(i.q)) fail(`Rolls make ${sum}, but ${total(i.q)} was approved`)
   const item = orderOf(s, i.order).lines[i.line].ref
   move(i, 'done')
-  return a.parts.map(qty => {
+  return a.rolls.map(({ qty, cutShade = '' }) => {
     const roll = nextId(s, 'R')
-    s.rolls.push({ id: roll, item, qty, bal: qty, warehouse: bin.warehouse, bin: bin.id, date: today(), vendor: i.vendor, inward: i.id, source: i.type === 'job' ? 'job' : 'raw', rate: i.rate })
+    s.rolls.push({
+      id: roll, item, qty, bal: qty, warehouse: bin.warehouse, bin: bin.id, date: today(), vendor: i.vendor, inward: i.id, source: i.type === 'job' ? 'job' : 'raw', rate: i.rate,
+      gsm: a.gsm ?? '', width: a.width ?? '', dyeShade: a.dyeShade ?? '', cutShade, reserve: a.reserve ?? '', remarks: a.remarks ?? '',
+    })
     return roll
   })
 }
@@ -323,7 +337,7 @@ export const toUnpack = (s: State, id: string): string => {
   const o = orderOf(s, i.order)
   const l = o.lines[i.line]
   const lot = s.lots.find(x => x.id === l.ref)
-  const sku = lot ?? { article: l.ref, colour: l.colour!, cup: l.cup! }
+  const sku = lot ?? { article: l.ref, colour: l.colour!, cup: l.cup ?? '' }
   const pack: Pack = { id: nextId(s, 'U'), kind: i.type === 'fg' ? 'fg' : 'own', lot: lot?.id ?? o.id, article: sku.article, colour: sku.colour, cup: sku.cup, q: { ...i.q }, vendor: i.vendor, issueDate: o.date, loc: 'unpack', since: today() }
   s.packs.push(pack)
   move(i, 'done')
@@ -332,8 +346,18 @@ export const toUnpack = (s: State, id: string): string => {
 
 // ---- fabric and cutting
 
-export const createChallan = (s: State, a: { article: string; colour: string; cup: string; rolls: string[] }): string => {
-  need(a.article && a.colour && a.cup, 'Select the article, colour and cup')
+const tidyLines = (lines: SkuQty[], message: string): SkuQty[] => {
+  const out = lines.map(l => ({ article: l.article, colour: l.colour, cup: l.cup, q: clean(l.q) })).filter(l => total(l.q))
+  if (lines.some(l => Object.values(l.q).some(n => !(n >= 0)))) fail('Pieces cannot be less than 0')
+  need(out.length, message)
+  return out
+}
+
+/** Fabric issue: rolls for one or more item codes, with the pieces of each size. */
+export const createChallan = (s: State, a: { lines: SkuQty[]; rolls: string[] }): string => {
+  need(a.lines.length, 'Select at least one item code')
+  const lines = tidyLines(a.lines, 'Enter the pieces of each size')
+  if (lines.length < a.lines.length) fail('Every item code needs pieces')
   need(a.rolls.length, 'Select at least one roll')
   const rolls = a.rolls.map(id => {
     const r = need(s.rolls.find(x => x.id === id), `Roll ${id} not found`)
@@ -342,8 +366,8 @@ export const createChallan = (s: State, a: { article: string; colour: string; cu
     r.bal = 0
     return taken
   })
-  const id = nextId(s, 'FC')
-  s.challans.push({ id, date: today(), article: a.article, colour: a.colour, cup: a.cup, rolls, scanned: [] })
+  const id = nextId(s, 'FI')
+  s.challans.push({ id, date: today(), lines, rolls, scanned: [] })
   for (const r of rolls) s.issues.push({ id: nextId(s, 'IS'), date: today(), kind: 'fabric', challanNo: id, vendor: '', item: r.item, qty: r.qty, ref: r.id })
   return id
 }
@@ -359,37 +383,52 @@ export const scanRoll = (s: State, rollId: string): { challan: string; left: num
   return { challan: c.id, left }
 }
 
-export const createPlan = (s: State, challanId: string, rows: CutPlan['rows']): string => {
+export interface PlanIn { fabric: string; type: FabricType; layer: number; table: string; person: string; lines: SkuQty[] }
+
+/** Every row is one layer on one table and gets its own cut plan number. */
+export const createPlans = (s: State, challanId: string, rows: PlanIn[]): string[] => {
   const c = need(s.challans.find(x => x.id === challanId), 'Select a fabric challan')
   if (!c.issuedOn) fail('Fabric is not scanned to cutting yet')
-  if (c.plan) fail('Cut plan is already made')
-  need(rows.length, 'Add at least one person')
-  const clean = rows.map((r, i) => {
-    need(r.person.trim(), `Row ${i + 1}: enter the person`)
+  if (c.plannedOn) fail('Cut plan is already made')
+  if (!rows.some(r => r.type === 'MAIN')) fail('Add a row for the MAIN fabric')
+  const plans = rows.map((r, i) => {
+    need(r.fabric, `Row ${i + 1}: select the fabric`)
     need(r.table, `Row ${i + 1}: select the table`)
-    return { person: r.person.trim(), table: r.table, q: positive(r.q, `Row ${i + 1}: enter the pieces`) }
+    need(r.person.trim(), `Row ${i + 1}: enter the master code`)
+    if (!(r.layer >= 1)) fail(`Row ${i + 1}: enter the layer number`)
+    return { ...r, person: r.person.trim().toUpperCase(), lines: tidyLines(r.lines, `Row ${i + 1}: enter the pieces`) }
   })
-  const id = nextId(s, 'CP')
-  s.plans.push({ id, challan: c.id, date: today(), article: c.article, colour: c.colour, cup: c.cup, rows: clean })
-  c.plan = id
-  return id
+  c.plannedOn = today()
+  return plans.map(p => {
+    const id = nextId(s, 'CP')
+    s.plans.push({ id, challan: c.id, date: today(), ...p })
+    return id
+  })
 }
 
-export const makeLot = (s: State, planId: string, row: number, q: Qty): string => {
+/** All lots of one item code on a cut plan. Lining makes no lots. */
+export const makeLots = (s: State, planId: string, line: number, lots: { q: Qty; shade: string }[]): string[] => {
   const p = need(s.plans.find(x => x.id === planId), 'Cut plan not found')
-  const r = need(p.rows[row], 'Row not found')
-  if (r.lot) fail(`${r.lot} is already made`)
-  const id = nextId(s, 'L')
-  s.lots.push({ id, plan: p.id, article: p.article, colour: p.colour, cup: p.cup, q: positive(q, 'Enter the pieces cut'), person: r.person, table: r.table, date: today(), loc: 'ready', since: today() })
-  r.lot = id
-  return id
+  if (p.type !== 'MAIN') fail('Lots are made from the MAIN fabric')
+  const l = need(p.lines[line], 'Row not found')
+  if (l.lots) fail('Lots are already made')
+  need(lots.length, 'Add at least one lot')
+  const ids = lots.map((x, i) => {
+    const q = positive(x.q, `Lot ${i + 1}: enter the pieces cut`)
+    const id = nextId(s, 'NK')
+    s.lots.push({ id, plan: p.id, article: l.article, colour: l.colour, cup: l.cup, q, person: p.person, table: p.table, shade: x.shade.trim(), rack: '', date: today(), loc: 'ready', since: today() })
+    return id
+  })
+  l.lots = ids
+  return ids
 }
 
-export const moveLot = (s: State, lotId: string, to: 'cutted1' | 'cutted2') => {
+export const moveLot = (s: State, lotId: string, to: 'cutted1' | 'cutted2', rack = '') => {
   const code = lotId.trim().toUpperCase()
   const l = need(s.lots.find(x => x.id === code), `No lot with barcode ${code}`)
   const from = to === 'cutted1' ? 'ready' : 'cutted1'
   if (l.loc !== from) fail(to === 'cutted1' ? `${code} is already received` : l.loc === 'ready' ? `${code} is not received in Cutted 1 yet` : `${code} is already issued`)
+  if (to === 'cutted1') l.rack = need(rack.trim().toUpperCase(), 'Enter the rack number')
   l.loc = to
   l.since = today()
 }

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import * as act from '../domain/actions'
-import { checkUpload, fieldText, MASTERS, masterDef, type MasterDef, type UploadRow } from '../domain/masters'
+import { skuName } from '../domain/logic'
+import { checkUpload, fieldText, label, MASTERS, masterDef, type MasterDef, type UploadRow } from '../domain/masters'
 import { masterSheet } from '../domain/reports'
 import type { Row } from '../domain/types'
 import { run, say, useData } from '../store'
@@ -44,6 +45,13 @@ const Master = ({ def }: { def: MasterDef }) => {
       <Table rows={rows} id={r => r.id} empty={search ? 'Nothing matches your search.' : 'This master is empty.'}
         cols={[...(def.key === 'vendor' ? [{ label: 'Vendor ID', cell: (r: Row) => <b>{r.id}</b> }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', cell: (r: Row) => fieldText(s, f, r) }))]}
         action={def.readOnly ? undefined : r => <button onClick={() => setEditing(r)}>Edit</button>} />
+      {def.key === 'article' && <>
+        <h2>Item codes</h2>
+        <p className="hint">One item code is one article in one colour and cup.</p>
+        <Table rows={s.masters.itemCode.filter(c => !search || `${c.id} ${skuName(s, { article: c.article, colour: c.colour, cup: c.cup })}`.toLowerCase().includes(search.toLowerCase())).slice(0, 200)} id={c => c.id} empty="No item code matches." cols={[
+          { label: 'Item code', cell: c => <b>{c.id}</b> }, { label: 'Article', cell: c => label(s, 'article', c.article) }, { label: 'Colour', cell: c => label(s, 'fgColour', c.colour) }, { label: 'Cup', cell: c => label(s, 'cup', c.cup) || 'No cup' },
+        ]} />
+      </>}
       {editing && <Edit def={def} row={editing} onClose={() => setEditing(undefined)} />}
       {uploading && <Upload def={def} onClose={() => setUploading(false)} />}
     </Page>

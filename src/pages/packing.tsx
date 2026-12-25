@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import * as act from '../domain/actions'
 import { packGap, skuName, total } from '../domain/logic'
-import { label } from '../domain/masters'
+import { codeOf, label } from '../domain/masters'
 import type { Pack } from '../domain/types'
 import { run, useData } from '../store'
 import { Page, QtyView, ScanBox, showDate, showNum, Status, Table } from '../ui/kit'
@@ -11,7 +11,7 @@ const PackTable = ({ rows, empty, action }: { rows: Pack[]; empty: string; actio
   return <Table rows={rows} id={p => p.id} empty={empty} action={action} cols={[
     { label: 'Goods ID', cell: p => <><b>{p.id}</b><small>{p.kind === 'fg' ? 'Imported' : 'Own'}, since {showDate(p.since)}</small></> },
     { label: 'Lot', cell: p => <>{p.lot}<small>Issued {showDate(p.issueDate)}</small></> },
-    { label: 'Article', cell: p => skuName(s, p) },
+    { label: 'Item code', cell: p => <><b>{codeOf(s, p)}</b><small className="wrap">{skuName(s, p)}</small></> },
     { label: 'Vendor', cell: p => label(s, 'vendor', p.vendor) },
     { label: 'Qty', num: true, cell: p => <QtyView q={p.q} /> },
   ]} />
@@ -56,7 +56,7 @@ export const ScanOut = () => {
       <PackTable rows={s.packs.filter(p => p.loc === 'packed')} empty="Nothing is ready. First pack goods in WIP packing." action={p => <button className="primary" onClick={() => out(p.id)}>Scan out</button>} />
       <h2>Sent to main godown</h2>
       <Table rows={s.packs.filter(p => p.loc === 'out').reverse()} id={p => p.id} empty="Nothing is scanned out yet." cols={[
-        { label: 'Goods ID', cell: p => <><b>{p.id}</b><small>Out {showDate(p.since)}</small></> }, { label: 'Article', cell: p => skuName(s, p) },
+        { label: 'Goods ID', cell: p => <><b>{p.id}</b><small>Out {showDate(p.since)}</small></> }, { label: 'Item code', cell: p => <><b>{codeOf(s, p)}</b><small className="wrap">{skuName(s, p)}</small></> },
         { label: 'Scanned out', num: true, cell: p => showNum(total(p.q)) }, { label: 'Received', num: true, cell: p => p.received ? showNum(total(p.received)) : '' },
         { label: 'Status', cell: p => { const gap = packGap(p); return gap === null ? <Status tone="wait">Not received yet</Status> : gap ? <Status tone="bad">Gap {showNum(gap)} pcs</Status> : <Status tone="good">Matched</Status> } },
       ]} />

@@ -60,7 +60,7 @@ main { padding: 28px clamp(16px, 3vw, 40px) 72px }
 table { width: 100%; border-collapse: collapse; font-size: 15px }
 th { text-align: left; font-size: 13.5px; font-weight: 600; color: var(--mute); background: var(--soft); padding: 9px 12px; vertical-align: bottom }
 td { padding: 11px 12px; vertical-align: top; border-top: 1px solid var(--line) }
-.num { text-align: right; font-variant-numeric: tabular-nums } td b { font-weight: 650 } td b + small { white-space: nowrap }
+.num { text-align: right; font-variant-numeric: tabular-nums } td b { font-weight: 650 } td b + small:not(.wrap) { white-space: nowrap }
 .row-action .actions { justify-content: flex-end; flex-wrap: nowrap }
 .sizes { display: flex; flex-wrap: wrap; gap: 0 10px } .num .sizes { justify-content: flex-end } .sizes span { white-space: nowrap }
 .plain th button { all: unset; cursor: pointer; white-space: nowrap } .plain th button:focus-visible { outline: 3px solid #f5b800; outline-offset: 2px }
@@ -108,6 +108,12 @@ dialog > header { display: flex; justify-content: space-between; align-items: ce
 .report-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px } .report-list a { display: grid; grid-template-columns: 24px 1fr; gap: 2px 8px; height: 100%; align-content: start; padding: 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); text-decoration: none } .report-list .shape { margin-top: 4px } .report-list b { font-weight: 600 } .report-list span { grid-column: 2; font-size: 14px; color: var(--mute) }
 .report .page { max-width: none } .filters { background: var(--soft); border-radius: 8px; padding: 6px 16px } .filters summary { cursor: pointer; font-weight: 600; min-height: 36px; display: list-item; line-height: 36px } .columns { display: flex; flex-wrap: wrap; gap: 0 18px; font-size: 15px; margin-bottom: 8px } .columns legend { margin-bottom: 2px }
 
+.data-from { margin-bottom: 14px } .data-from .tabs { margin-bottom: 6px } .data-from button[aria-pressed=true] { background: var(--act); border-color: var(--act); color: #fff }
+.rules { margin: 0 0 16px } .rule { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; max-width: 78ch } .rule b { font-weight: 600 } .rule small { font-size: 14px }
+.more { margin-top: 12px } .spaced { margin-top: 18px } .report-list em { font-style: normal; font-weight: 600; color: var(--good) }
+.file-list > li { border-top: 1px solid var(--line); padding: 14px 0 } .file-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px } .file-list h2 { margin: 0 } .file-head p { color: var(--mute) } .file-list li > p { margin-top: 6px }
+.problems { list-style: disc; padding-left: 20px; margin-top: 6px; max-width: 78ch }
+
 /* Vendor login */
 .vendor { min-height: 100dvh; background: var(--soft) } .vendor main { max-width: 720px; margin: auto }
 .vendor-bar { display: flex; align-items: center; gap: 12px; background: var(--night); color: #fff; padding: 10px 16px; min-height: 60px } .vendor-bar b { font-size: 20px } .vendor-bar span { flex: 1 } .vendor-bar button { background: none; color: #fff }
@@ -141,6 +147,8 @@ dialog > header { display: flex; justify-content: space-between; align-items: ce
 
 @media print {
   .plain th button { white-space: normal !important }
+  .rules, .data-from, .more { display: none !important }
+  .plain td { overflow-wrap: anywhere }
   nav, .topbar, .actions, .filters, .report-links, .toast-area, dialog { display: none !important }
   .office { display: block } main { padding: 0 } .table-wrap { overflow: visible; border: 0 } table { font-size: 9pt } td, th { padding: 3px 5px !important; white-space: normal !important } tr { break-inside: avoid }
   body.print-labels #root { display: none } body.print-labels .print-sheet { display: block } body.print-labels .labels { display: block } body.print-labels .label { border: 0; break-after: page }

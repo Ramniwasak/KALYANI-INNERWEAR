@@ -68,6 +68,10 @@ export interface Inward {
   decision?: 'negotiated' | 'debit'
   debitNo?: string
   returned?: string
+  mrNo?: string
+  mrDate?: string
+  qcNo?: string
+  qcDate?: string
 }
 
 /** A roll of fabric or a pack of material in stock. Its id is printed as the barcode. */
@@ -83,7 +87,19 @@ export interface Roll {
   inward: string
   source: 'raw' | 'job'
   rate: number
+  gsm: string
+  width: string
+  dyeShade: string
+  cutShade: string
+  /** Article the roll is kept for. */
+  reserve: string
+  remarks: string
 }
+
+/** One item code: an article in one colour and cup. Articles without a cup have cup ''. */
+export interface Sku { article: string; colour: string; cup: string }
+/** Pieces of one item code, size by size. */
+export interface SkuQty extends Sku { q: Qty }
 
 export interface Issue {
   id: string
@@ -100,30 +116,27 @@ export interface Issue {
 export interface Challan {
   id: string
   date: string
-  article: string
-  colour: string
-  cup: string
+  lines: SkuQty[]
   rolls: { id: string; item: string; qty: number }[]
   scanned: string[]
   issuedOn?: string
-  plan?: string
+  /** Date the cut plan was made. */
+  plannedOn?: string
 }
 
-export interface PlanRow {
-  person: string
-  table: string
-  q: Qty
-  lot?: string
-}
+export type FabricType = 'MAIN' | 'ASTER'
 
+/** One layer on one table. MAIN is the fabric the pieces are counted from; ASTER is lining for the same pieces. */
 export interface CutPlan {
   id: string
   challan: string
   date: string
-  article: string
-  colour: string
-  cup: string
-  rows: PlanRow[]
+  fabric: string
+  type: FabricType
+  layer: number
+  table: string
+  person: string
+  lines: (SkuQty & { lots?: string[] })[]
 }
 
 export interface Lot {
@@ -135,6 +148,8 @@ export interface Lot {
   q: Qty
   person: string
   table: string
+  shade: string
+  rack: string
   date: string
   loc: 'ready' | 'cutted1' | 'cutted2' | 'vendor'
   since: string
@@ -160,9 +175,8 @@ export interface Pack {
 
 /** Comes from the FG software. This software never changes it. */
 export interface GodownStock {
-  article: string
-  colour: string
-  cup: string
+  /** Item code */
+  code: string
   size: string
   main: number
   dispatch: number

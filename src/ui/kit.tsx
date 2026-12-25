@@ -1,9 +1,10 @@
 import JsBarcode from 'jsbarcode'
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import { report } from '../domain/reports'
-import { NO_SIZE, type Qty, type Row, type State } from '../domain/types'
+import { skuName } from '../domain/logic'
+import { NO_SIZE, type Qty, type Row, type Sku, type State } from '../domain/types'
 import { label } from '../domain/masters'
 import { stepAt } from '../nav'
 import { useData, useToast } from '../store'
@@ -128,18 +129,26 @@ export const Select = ({ label, value, onChange, options, hint, blank = 'Select'
 )
 
 export const vendorsOf = (s: State, type: string): Row[] => s.masters.vendor.filter(v => v.type === type)
-export const only = (s: State, master: string, ids: string | undefined): Row[] => s.masters[master].filter(r => ids?.split(',').includes(r.id))
 
-/** Article, then only the colours and cups that article has. */
-export const SkuPicker = ({ value, onChange }: { value: { article: string; colour: string; cup: string }; onChange: (v: { article: string; colour: string; cup: string }) => void }) => {
+/** Finds an item code by its code, article, colour or cup. */
+export const CodePicker = ({ label: name, onPick, hint }: { label: string; onPick: (sku: Sku, code: string) => void; hint?: ReactNode }) => {
   const s = useData()
-  const a = s.masters.article.find(x => x.id === value.article)
+  const [text, setText] = useState('')
+  const list = useId()
+  const options = useMemo(() => s.masters.itemCode.map(c => ({ c, text: `${c.id} · ${skuName(s, { article: c.article, colour: c.colour, cup: c.cup })}` })), [s])
+  const pick = (v: string) => {
+    const code = v.split(' · ')[0].trim().toUpperCase()
+    const hit = options.find(o => o.text === v || o.c.id.toUpperCase() === code)
+    if (hit) onPick({ article: hit.c.article, colour: hit.c.colour, cup: hit.c.cup }, hit.c.id)
+    return hit
+  }
   return (
-    <>
-      <Select label="Article" value={value.article} onChange={article => onChange({ article, colour: '', cup: '' })} options={s.masters.article} />
-      <Select label="Colour" value={value.colour} onChange={colour => onChange({ ...value, colour })} options={only(s, 'fgColour', a?.colours)} blank={a ? 'Select' : 'Select article first'} />
-      <Select label="Cup" value={value.cup} onChange={cup => onChange({ ...value, cup })} options={only(s, 'cup', a?.cups)} blank={a ? 'Select' : 'Select article first'} />
-    </>
+    <Field label={name} hint={hint}>{id => <>
+      <input id={id} list={list} autoComplete="off" placeholder="Type code or article" value={text}
+        onChange={e => { const v = e.target.value; setText(options.some(o => o.text === v) && pick(v) ? '' : v) }}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (pick(text)) setText('') } }} />
+      <datalist id={list}>{options.map(o => <option key={o.c.id} value={o.text} />)}</datalist>
+    </>}</Field>
   )
 }
 

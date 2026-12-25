@@ -5,6 +5,7 @@ import '@fontsource-variable/libre-franklin'
 import './styles.css'
 import { SECTIONS } from './nav'
 import { CutPlans, Cutted1, Cutted2, FabricChallan, MakeLots, ManualIssue, MaterialOrder, ScanCutting } from './pages/cutting'
+import { FilesPage } from './pages/files'
 import { Home } from './pages/home'
 import { MasterList, MasterPage } from './pages/masters'
 import { FgPurchase, JobWork, PurchaseOrders, Stitching } from './pages/orders'
@@ -38,6 +39,7 @@ const Office = () => {
         <NavLink to="/" end>Today's work</NavLink>
         <NavLink to="/masters">Masters</NavLink>
         <NavLink to="/reports">Reports</NavLink>
+        <NavLink to="/files">Your ERP files</NavLink>
         {SECTIONS.map(sec => (
           <div key={sec.name} className={`nav-group c-${sec.colour}`}>
             <p>{sec.name}</p>
@@ -69,6 +71,7 @@ createRoot(document.getElementById('root')!).render(
           <Route index element={<Home />} />
           <Route path="masters" element={<MasterList />} />
           <Route path="masters/:key" element={<MasterPage />} />
+          <Route path="files" element={<FilesPage />} />
           <Route path="reports" element={<ReportList />} />
           <Route path="reports/:id" element={<ReportPage />} />
           <Route path="po" element={<PurchaseOrders />} />

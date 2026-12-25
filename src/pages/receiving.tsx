@@ -166,23 +166,36 @@ const UnpackForm = ({ i, onClose, onLabels }: { i: Inward; onClose: () => void; 
 const StockForm = ({ i, onClose, onLabels }: { i: Inward; onClose: () => void; onLabels: (l: LabelData[]) => void }) => {
   const s = useData()
   const [bin, setBin] = useState('')
-  const [parts, setParts] = useState([String(total(i.q))])
-  const u = unit(s, i), sum = Math.round(parts.reduce((n, p) => n + Number(p), 0) * 100) / 100
+  const [rolls, setRolls] = useState([{ qty: String(total(i.q)), cutShade: '' }])
+  const [more, setMore] = useState({ gsm: '', width: '', dyeShade: '', reserve: '', remarks: '' })
+  const fabric = s.masters.item.find(x => x.id === lineOf(s, i).ref)?.kind === 'Fabric'
+  const u = unit(s, i), sum = Math.round(rolls.reduce((n, r) => n + Number(r.qty), 0) * 100) / 100
   const left = Math.round((total(i.q) - sum) * 100) / 100
+  const change = (n: number, patch: object) => setRolls(rolls.map((r, k) => k === n ? { ...r, ...patch } : r))
+  const extra = (key: keyof typeof more, name: string) => <Text label={name} value={more[key]} onChange={v => setMore({ ...more, [key]: v })} />
   return (
-    <Modal title={`Stock in ${i.id}`} onClose={onClose}>
+    <Modal title={`Stock in ${i.id}`} onClose={onClose} wide>
       <Form submit="Stock in and make barcodes" onSubmit={() => {
-        const done = run(d => act.stockIn(d, i.id, { bin, parts: parts.map(Number) }), ids => `${ids.join(', ')} in stock`)
-        if (done) { onClose(); onLabels(done.result.map((code, n) => ({ code, lines: [goods(s, i), `${showNum(Number(parts[n]))} ${u}`] }))) }
+        const done = run(d => act.stockIn(d, i.id, { bin, rolls: rolls.map(r => ({ qty: Number(r.qty), cutShade: r.cutShade })), ...more }), ids => `${ids.join(', ')} in stock`)
+        if (done) { onClose(); onLabels(done.result.map((code, n) => ({ code, lines: [goods(s, i), `${showNum(Number(rolls[n].qty))} ${u}`] }))) }
       }}>
         <p>{goods(s, i)}, {showNum(total(i.q))} {u} approved</p>
-        <Select label="Bin" value={bin} onChange={setBin} options={s.masters.bin.map(b => ({ id: b.id, name: `${label(s, 'warehouse', b.warehouse)} / ${b.name}` }))} />
         <div className="grid">
-          {parts.map((p, n) => <Num key={n} label={`Roll or pack ${n + 1}`} unit={u} value={p} onChange={v => setParts(parts.map((x, k) => k === n ? v : x))} />)}
+          <Select label="Bin" value={bin} onChange={setBin} options={s.masters.bin.map(b => ({ id: b.id, name: `${label(s, 'warehouse', b.warehouse)} / ${b.name}` }))} />
+          {fabric && <>{extra('gsm', 'GSM')}{extra('width', 'Width')}{extra('dyeShade', 'Dying Shade')}</>}
+          <Select label="Reserve article (optional)" value={more.reserve} onChange={reserve => setMore({ ...more, reserve })} options={s.masters.article.map(a => ({ id: a.name, name: a.name }))} />
+          {extra('remarks', 'Item remarks (optional)')}
         </div>
+        {rolls.map((r, n) => (
+          <fieldset key={n} className="line">
+            <legend>Roll or pack {n + 1}</legend>
+            <Num label="Qty" unit={u} value={r.qty} onChange={qty => change(n, { qty })} />
+            {fabric && <Text label="Cutting Shade" value={r.cutShade} onChange={cutShade => change(n, { cutShade })} />}
+          </fieldset>
+        ))}
         <div className="actions">
-          <button type="button" onClick={() => setParts([...parts, left > 0 ? String(left) : ''])}>Add roll or pack</button>
-          {parts.length > 1 && <button type="button" className="quiet" onClick={() => setParts(parts.slice(0, -1))}>Remove last</button>}
+          <button type="button" onClick={() => setRolls([...rolls, { qty: left > 0 ? String(left) : '', cutShade: '' }])}>Add roll or pack</button>
+          {rolls.length > 1 && <button type="button" className="quiet" onClick={() => setRolls(rolls.slice(0, -1))}>Remove last</button>}
         </div>
         <p className="sum">{left === 0 ? 'Total matches' : left > 0 ? 'Still to enter' : 'Too much by'} {left !== 0 && <b className="bad-text">{showNum(Math.abs(left))} {u}</b>}</p>
       </Form>

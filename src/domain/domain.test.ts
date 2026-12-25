@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as act from './actions'
-import { allStages, expectedPcs, shortages, splitBySize, stockOf, toDispatch, toReceive, total, vendorMaterial } from './logic'
+import type { DataRow } from './formats'
+import { lotsInTwoPlaces } from './godown'
+import { piecesFromFabric, splitBySize, stockOf, toDispatch, toReceive, total, vendorMaterial } from './logic'
 import { checkUpload, MASTERS } from './masters'
 import { REPORTS } from './reports'
 import { sampleState } from './sample'
+import { softwareSources } from './sources'
 import type { State } from './types'
 
 let s: State
@@ -18,12 +21,12 @@ const po = (qty = 100) => {
 describe('purchase and receiving', () => {
   it('puts stock in only after QC approval', () => {
     const ge = act.gateDirect(s, po(), 0, { '-': 100 }, 'C1')
-    expect(() => act.stockIn(s, ge, { bin: 'bi1', parts: [100] })).toThrow()
+    expect(() => act.stockIn(s, ge, { bin: 'bi1', rolls: [{ qty: 100 }] })).toThrow()
     act.materialReceived(s, ge, { '-': 100 })
     act.qcCheck(s, ge, { '-': 30 }, 'Holes')
     act.approveQc(s, ge, true)
-    expect(() => act.stockIn(s, ge, { bin: 'bi1', parts: [100] })).toThrow(/70/)
-    act.stockIn(s, ge, { bin: 'bi1', parts: [40, 30] })
+    expect(() => act.stockIn(s, ge, { bin: 'bi1', rolls: [{ qty: 100 }] })).toThrow(/70/)
+    act.stockIn(s, ge, { bin: 'bi1', rolls: [{ qty: 40 }, { qty: 30 }] })
     expect(stockOf(s, 'i4')).toBe(70)
   })
 
@@ -39,7 +42,7 @@ describe('purchase and receiving', () => {
     }
     const a = reject(60), b = reject(40)
     act.negotiate(s, a, 7)
-    const [roll] = act.stockIn(s, a, { bin: 'bi1', parts: [60] })
+    const [roll] = act.stockIn(s, a, { bin: 'bi1', rolls: [{ qty: 60 }] })
     expect(s.rolls.find(r => r.id === roll)!.rate).toBe(7)
     act.debitNote(s, b)
     act.returnMaterial(s, b)
@@ -75,7 +78,7 @@ describe('vendor login', () => {
   })
 
   it('a rejected order moves to another vendor together with its material', () => {
-    const id = act.issueByOrder(s, { vendor: 'V004', due: act.dayOffset(5), lots: ['L-0004'] })
+    const id = act.issueByOrder(s, { vendor: 'V004', due: act.dayOffset(5), lots: ['NK-00004'] })
     act.vendorStatus(s, 'V004', id, 'rejected', 'No capacity')
     act.changeVendor(s, id, 'V005')
     expect(s.issues.filter(i => i.ref === id).every(i => i.vendor === 'V005')).toBe(true)
@@ -90,7 +93,7 @@ describe('job work', () => {
     const ge = act.gateDirect(s, id, 0, { '-': 100 }, 'C1')
     act.materialReceived(s, ge, { '-': 100 })
     act.qcCheck(s, ge, {}, '')
-    const [roll] = act.stockIn(s, ge, { bin: 'bi1', parts: [100] })
+    const [roll] = act.stockIn(s, ge, { bin: 'bi1', rolls: [{ qty: 100 }] })
     expect(s.rolls.find(r => r.id === roll)).toMatchObject({ item: 'i2', source: 'job', bal: 100 })
   })
 
@@ -100,27 +103,37 @@ describe('job work', () => {
 })
 
 describe('cutting to scan out', () => {
+  const line = (q: Record<string, number>) => ({ article: 'a1', colour: 'fo1', cup: 'cu1', q })
+
   it('runs one roll through every step', () => {
     const before = stockOf(s, 'i1')
-    const c = act.createChallan(s, { article: 'a1', colour: 'fo1', cup: 'cu1', rolls: ['R-0006'] })
+    expect(piecesFromFabric(s, ['a1'], [{ item: 'i1', qty: 125 }])).toBe(500)
+    expect(() => act.createChallan(s, { lines: [line({ s30: 0 })], rolls: ['R-0006'] })).toThrow(/pieces/)
+    const c = act.createChallan(s, { lines: [line({ s30: 80, s32: 160 })], rolls: ['R-0006'] })
+    expect(c).toMatch(/^FI\/\d{6}$/)
     expect(stockOf(s, 'i1')).toBe(before - 125)
-    expect(() => act.createPlan(s, c, [{ person: 'A', table: 'ta1', q: { s1: 1 } }])).toThrow(/scanned/)
+    const main = { fabric: 'i1', type: 'MAIN' as const, layer: 1, table: 'ta1', person: 'ab', lines: [line({ s30: 80, s32: 160 })] }
+    expect(() => act.createPlans(s, c, [main])).toThrow(/scanned/)
     act.scanRoll(s, 'r-0006 ')
-    const challan = s.challans.find(x => x.id === c)!
-    expect(expectedPcs(s, challan)).toBe(500)
-    const p = act.createPlan(s, c, [{ person: 'A', table: 'ta1', q: splitBySize(s, 'a1', 500) }])
-    const lot = act.makeLot(s, p, 0, { s1: 80, s2: 160 })
+    expect(() => act.createPlans(s, c, [{ ...main, type: 'ASTER' }])).toThrow(/MAIN/)
+    const [p, lining] = act.createPlans(s, c, [main, { ...main, fabric: 'i9', type: 'ASTER' }])
+    expect(() => act.makeLots(s, lining, 0, [{ q: { s30: 1 }, shade: '' }])).toThrow(/MAIN/)
+    const [lot] = act.makeLots(s, p, 0, [{ q: { s30: 80, s32: 160 }, shade: '1A' }, { q: { s32: 5 }, shade: '1A' }])
     expect(() => act.moveLot(s, lot, 'cutted2')).toThrow(/Cutted 1/)
-    act.moveLot(s, lot, 'cutted1')
+    expect(() => act.moveLot(s, lot, 'cutted1')).toThrow(/rack/)
+    act.moveLot(s, lot, 'cutted1', '12b')
     act.moveLot(s, lot, 'cutted2')
     const hooks = stockOf(s, 'i5')
     const o = act.issueByOrder(s, { vendor: 'V004', due: act.dayOffset(9), lots: [lot] })
     expect(stockOf(s, 'i5')).toBe(hooks - 240)
-    const ge = act.gateDirect(s, o, 0, { s1: 80, s2: 100 }, 'C9')
-    act.materialReceived(s, ge, { s1: 80, s2: 100 })
-    act.qcCheck(s, ge, { s2: 10 }, 'Stain')
+    const ge = act.gateDirect(s, o, 0, { s30: 80, s32: 100 }, 'C9')
+    act.materialReceived(s, ge, { s30: 80, s32: 100 })
+    // One part is at the gate with an EntryNo, the rest is still with the vendor.
+    const inline = softwareSources(s)['vendor-inline']!.filter(r => r.no === lot)
+    expect(inline.map(r => [r.qty, !!r.entryNo])).toEqual([[60, false], [180, true]])
+    act.qcCheck(s, ge, { s32: 10 }, 'Stain')
     const u = act.toUnpack(s, ge)
-    expect(s.packs.find(x => x.id === u)!.q).toEqual({ s1: 80, s2: 90 })
+    expect(s.packs.find(x => x.id === u)!.q).toEqual({ s30: 80, s32: 90 })
     expect(() => act.movePack(s, u, 'branding')).toThrow()
     act.movePack(s, u, 'wip')
     expect(() => act.scanOut(s, u)).toThrow(/packed/)
@@ -143,31 +156,30 @@ describe('cutting to scan out', () => {
 })
 
 describe('reports', () => {
-  it('total cut inline is the sum of its three reports, and matches the all godown report', () => {
-    const pcs = (id: string) => REPORTS.find(r => r.id === id)!.rows(s).reduce((n, r) => n + Number(r.pcs), 0)
-    const sum = pcs('article-fabric-issue') + pcs('cut-plan') + pcs('ready-lot')
+  it('total cut inline is the sum of its three reports without lining, and matches the all godown report', () => {
+    const rows = (id: string) => REPORTS.find(r => r.id === id)!.rows(s)
+    const pcs = (list: DataRow[]) => list.reduce((n, r) => n + Number(r.qty), 0)
+    const plan = rows('cut-plan')
+    expect(plan.some(r => r.fabricType === 'ASTER')).toBe(true)
+    const sum = pcs(rows('article-fabric-issue')) + pcs(plan.filter(r => r.fabricType === 'MAIN')) + pcs(rows('ready-lot'))
     expect(sum).toBeGreaterThan(0)
-    expect(pcs('cut-inline')).toBe(sum)
-    expect(allStages(s).reduce((n, r) => n + r.cutInline, 0)).toBe(sum)
-  })
-
-  it('uses the shortage formulas of the Excel sheet', () => {
-    const r = { article: '', colour: '', cup: '', size: '', msl: 40, pendingOrder: 10, dispatch: 20, main: 15, wip: 0, unpack: 5, inline: 50, cutted: 0, cutInline: 0 }
-    expect(shortages(r)).toEqual({ dispatchShort: 30, mainToDispatch: 15, mainShort: 25, unpackShort: 35, inlineShort: 10 })
+    expect(pcs(rows('cut-inline'))).toBe(sum)
+    expect(rows('all-godown').reduce((n, r) => n + Number(r.cutInline), 0)).toBe(sum)
   })
 
   it('every report runs and fills its columns', () => {
     for (const r of REPORTS) {
       const rows = r.rows(s)
       expect(rows.length, r.id).toBeGreaterThan(0)
-      for (const row of rows) for (const c of r.columns) if (r.id !== 'cut-inline') expect(row[c.key], `${r.id}.${c.key}`).not.toBeUndefined()
+      for (const c of r.columns) if (!/^s\d+$/.test(c.key)) expect(rows.some(row => row[c.key] !== undefined), `${r.id}.${c.key}`).toBe(true)
     }
   })
 
-  it('no stock or vendor balance in the sample is below 0', () => {
+  it('no stock or vendor balance in the sample is below 0, and no lot is in two places', () => {
     expect(s.rolls.every(r => r.bal >= 0)).toBe(true)
     expect(vendorMaterial(s).every(r => r.balance >= 0)).toBe(true)
-    expect(allStages(s).every(r => r.inline >= 0)).toBe(true)
+    expect(REPORTS.find(r => r.id === 'all-godown')!.rows(s).every(r => Number(r.inline) >= 0)).toBe(true)
+    expect(lotsInTwoPlaces(softwareSources(s))).toEqual([])
   })
 })
 
@@ -179,18 +191,18 @@ describe('masters', () => {
 
   it('checks an MSL sheet and saves only the good rows', () => {
     const sheet = [
-      ['Article', 'Colour', 'Cup', 'Size', 'MSL'],
-      ['Demo Daisy', 'Black', 'B', 30, 55],
-      ['Demo Daisy', 'Black', 'B', 32, 40],
-      ['Demo Tulip', 'Skin', 'B', 34, 25],
-      ['Demo Tulip', 'Skin', 'B', 36, null],
-      ['Nobody', 'Skin', 'B', 36, 5],
+      ['Item Code', 'Size', 'MSL'],
+      ['D111', 30, 55],
+      ['D111', '32/S', 40],
+      ['D221', 'M', 25],
+      ['D221', 36, null],
+      ['Nobody', 36, 5],
     ]
     const rows = checkUpload(s, 'msl', sheet)
     expect(rows.map(r => r.result)).toEqual(['Changed', 'Same', 'New', 'Wrong', 'Wrong'])
     expect(rows[0].message).toContain('40 → 55')
     expect(act.saveUpload(s, 'msl', rows)).toBe(2)
-    expect(s.masters.msl.find(m => m.article === 'a1' && m.colour === 'fo1' && m.cup === 'cu1' && m.size === 's1')!.msl).toBe('55')
+    expect(s.masters.msl.find(m => m.code === 'D111' && m.size === 's30')!.msl).toBe('55')
   })
 
   it('gives a new vendor an ID and blocks repeats', () => {

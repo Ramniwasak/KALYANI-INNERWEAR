@@ -1,4 +1,5 @@
-import type { Row, State } from './types'
+import { sizeKey } from './formats'
+import type { Row, Sku, State } from './types'
 
 export interface FieldDef {
   key: string
@@ -41,7 +42,7 @@ export const MASTERS: MasterDef[] = [
   { key: 'vendorRate', no: 'M8', name: 'Vendor rate', group: 'Production', unique: ['vendor', 'item'],
     fields: [ref('vendor', 'Vendor', 'vendor'), ref('item', 'Item', 'item'), num('rate', 'Rate')] },
   { key: 'bomFabric', no: 'M9', name: 'BOM for fabric', group: 'Production', unique: ['article', 'item'],
-    fields: [ref('article', 'Article', 'article'), ref('item', 'Fabric', 'item'), num('perPc', 'Qty for 1 piece')] },
+    fields: [ref('article', 'Article', 'article'), ref('item', 'Fabric', 'item'), num('perPc', 'Qty for 1 piece'), { key: 'type', label: 'Fabric type', kind: 'choice', choices: ['MAIN', 'ASTER'] }] },
   { key: 'bomMaterial', no: 'M10', name: 'BOM for material issue', group: 'Production', unique: ['article', 'item'],
     fields: [ref('article', 'Article', 'article'), ref('item', 'Material', 'item'), num('perPc', 'Qty for 1 piece')] },
   { key: 'cutRatio', no: 'M11', name: 'Fabric cut plan', group: 'Production', unique: ['article', 'size'],
@@ -54,9 +55,9 @@ export const MASTERS: MasterDef[] = [
   simple('season', 'M14', 'Season', 'Finished goods'),
   { key: 'stitchRate', no: 'M15', name: 'Vendor stitching rate', group: 'Finished goods', unique: ['vendor', 'article'],
     fields: [ref('vendor', 'Vendor', 'vendor'), ref('article', 'Article', 'article'), num('rate', 'Rate for 1 piece')] },
-  { key: 'msl', no: 'M16', name: 'MSL', group: 'Finished goods', unique: ['article', 'colour', 'cup', 'size'],
+  { key: 'msl', no: 'M16', name: 'MSL', group: 'Finished goods', unique: ['code', 'size'],
     note: 'Minimum stock level. You enter it yourself, one by one or from Excel. The All godown report uses it.',
-    fields: [ref('article', 'Article', 'article'), ref('colour', 'Colour', 'fgColour'), ref('cup', 'Cup', 'cup'), ref('size', 'Size', 'size'), num('msl', 'MSL')] },
+    fields: [ref('code', 'Item Code', 'itemCode'), ref('size', 'Size', 'size'), num('msl', 'MSL')] },
   { key: 'restriction', no: 'M17', name: 'Article restriction', group: 'Finished goods', unique: ['article'],
     note: 'Only a list for now. No step uses it until its rule is decided.',
     fields: [ref('article', 'Article', 'article'), { key: 'note', label: 'Restriction' }] },
@@ -73,7 +74,7 @@ export const MASTERS: MasterDef[] = [
   { key: 'article', no: 'M25', name: 'Article', group: 'Main masters', unique: ['name'], readOnly: true,
     note: 'Articles are created in the FG software and come here by themselves. Here you can only see them.',
     fields: [name, ref('brand', 'Brand', 'brand'), ref('category', 'Category', 'fgCategory'), ref('season', 'Season', 'season'),
-      { key: 'colours', label: 'Colours', kind: 'refs', to: 'fgColour' }, { key: 'cups', label: 'Cups', kind: 'refs', to: 'cup' },
+      { key: 'colours', label: 'Colours', kind: 'refs', to: 'fgColour' }, { key: 'cups', label: 'Cups', kind: 'refs', to: 'cup', optional: true },
       { key: 'sizes', label: 'Sizes', kind: 'refs', to: 'size' }] },
   { key: 'vendor', no: 'M26', name: 'Vendor', group: 'Main masters', unique: ['name'],
     note: 'A new vendor gets a vendor ID by itself. The vendor signs in with that ID and the password you set here.',
@@ -88,6 +89,11 @@ export const masterDef = (key: string): MasterDef => {
 }
 
 export const find = (s: State, master: string, id: string | undefined): Row | undefined => s.masters[master]?.find(r => r.id === id)
+
+/** The ERP item code of an article in one colour and cup. */
+export const codeOf = (s: State, x: Sku): string => s.masters.itemCode.find(c => c.article === x.article && c.colour === x.colour && c.cup === x.cup)?.id ?? ''
+/** Ids of the sizes an article is made in. */
+export const sizesOf = (s: State, article: string): string[] => (find(s, 'article', article)?.sizes ?? '').split(',').filter(Boolean)
 
 /** Name to show for a stored id. */
 export const label = (s: State, master: string, id: string | undefined): string => (id ? (find(s, master, id)?.name ?? id) : '')
@@ -142,7 +148,8 @@ export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRo
       cells[f.key] = raw
       row[f.key] = raw
       if (!raw) continue
-      const lookup = (text: string) => s.masters[f.to!].find(r => r.name.toLowerCase() === text.toLowerCase() || r.id.toLowerCase() === text.toLowerCase())
+      const lookup = (text: string) => s.masters[f.to!].find(r => r.name.toLowerCase() === text.toLowerCase() || r.id.toLowerCase() === text.toLowerCase()
+        || (f.to === 'size' && sizeKey(r.name) === sizeKey(text)))
       if (f.kind === 'ref' || f.kind === 'refs') {
         const hits = (f.kind === 'refs' ? raw.split(',') : [raw]).map(t => t.trim()).filter(Boolean).map(t => ({ t, hit: lookup(t) }))
         hits.filter(h => !h.hit).forEach(h => errors.push(`${f.label} "${h.t}" is not in the master`))

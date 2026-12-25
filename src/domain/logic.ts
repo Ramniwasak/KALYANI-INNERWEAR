@@ -1,5 +1,6 @@
+import { sizeKey } from './formats'
 import { find, label } from './masters'
-import { NO_SIZE, type Challan, type FlowType, type Order, type OrderLine, type Pack, type Qty, type State } from './types'
+import { NO_SIZE, type FlowType, type Order, type OrderLine, type Pack, type Qty, type Sku, type SkuQty, type State } from './types'
 
 export const total = (q: Qty | undefined): number => round(Object.values(q ?? {}).reduce((a, b) => a + b, 0))
 export const round = (n: number): number => Math.round(n * 100) / 100
@@ -34,7 +35,7 @@ export const lineName = (s: State, type: FlowType, l: OrderLine): string => {
 }
 export const lineUnit = (s: State, type: FlowType, l: OrderLine): string => (type === 'raw' || type === 'job' ? unitOf(s, l.ref) : 'pcs')
 
-export const skuName = (s: State, x: { article: string; colour: string; cup: string }): string =>
+export const skuName = (s: State, x: Sku): string =>
   [label(s, 'article', x.article), label(s, 'fgColour', x.colour), x.cup && `cup ${label(s, 'cup', x.cup)}`].filter(Boolean).join(', ')
 
 /** Quantity the vendor has not yet dispatched. */
@@ -68,12 +69,17 @@ export const materialForLots = (s: State, lotIds: string[]): Need[] => {
 export const materialForJob = (s: State, output: string, qty: number): Need[] =>
   withStock(s, new Map(s.masters.bomJob.filter(r => r.output === output).map(r => [r.input, Number(r.perUnit) * qty])))
 
-/** Pieces that the fabric on a challan should give, from the BOM for fabric (M9). */
-export const expectedPcs = (s: State, c: Pick<Challan, 'article' | 'rolls'>): number => {
-  const bom = s.masters.bomFabric.filter(b => b.article === c.article && Number(b.perPc) > 0)
-  if (!bom.length) return 0
-  return Math.min(...bom.map(b => Math.floor(round(c.rolls.filter(r => r.item === b.item).reduce((n, r) => n + r.qty, 0) / Number(b.perPc)))))
+/** Pieces of each article that the main fabric is enough for, when every article gets the same pieces (M9). */
+export const piecesFromFabric = (s: State, articles: string[], rolls: { item: string; qty: number }[]): number => {
+  const need = new Map<string, number>()
+  for (const a of articles) for (const b of s.masters.bomFabric) if (b.article === a && b.type === 'MAIN') need.set(b.item, (need.get(b.item) ?? 0) + Number(b.perPc))
+  const each = [...need].filter(([, n]) => n > 0).map(([item, n]) => Math.floor(round(rolls.filter(r => r.item === item).reduce((x, r) => x + r.qty, 0) / n)))
+  return each.length ? Math.min(...each) : 0
 }
+export const linesTotal = (lines: SkuQty[]): number => lines.reduce((n, l) => n + total(l.q), 0)
+
+/** Quantity with the size keys used in the reports: { s32: 40 }. */
+export const bySize = (s: State, q: Qty): Qty => Object.fromEntries(Object.entries(q).map(([id, n]) => [sizeKey(label(s, 'size', id)), n]))
 
 /** Splits pieces over the sizes of an article by the ratio in the fabric cut plan master (M11). */
 export const splitBySize = (s: State, article: string, pcs: number): Qty => {
@@ -107,52 +113,6 @@ export const vendorMaterial = (s: State) => {
     }
   }
   return [...rows.values()].map(r => ({ ...r, sent: round(r.sent), used: round(r.used), balance: round(r.sent - r.used) }))
-}
-
-export interface StageStock {
-  article: string; colour: string; cup: string; size: string
-  msl: number | null; pendingOrder: number
-  dispatch: number; main: number; wip: number; unpack: number; inline: number; cutted: number; cutInline: number
-}
-
-/** One line for every article, colour, cup and size, with its stock at every stage. */
-export const allStages = (s: State): StageStock[] => {
-  const rows = new Map<string, StageStock>()
-  const at = (x: { article: string; colour: string; cup: string }, size: string) => {
-    const k = [x.article, x.colour, x.cup, size].join('|')
-    if (!rows.has(k)) rows.set(k, { article: x.article, colour: x.colour, cup: x.cup, size, msl: null, pendingOrder: 0, dispatch: 0, main: 0, wip: 0, unpack: 0, inline: 0, cutted: 0, cutInline: 0 })
-    return rows.get(k)!
-  }
-  type Col = 'wip' | 'unpack' | 'inline' | 'cutted' | 'cutInline'
-  const add = (x: { article: string; colour: string; cup: string }, q: Qty, col: Col, sign = 1) => {
-    for (const [size, n] of Object.entries(q)) at(x, size)[col] += sign * n
-  }
-  for (const m of s.masters.msl) at(m as unknown as { article: string; colour: string; cup: string }, m.size).msl = Number(m.msl)
-  for (const g of s.godown) Object.assign(at(g, g.size), { main: g.main, dispatch: g.dispatch, pendingOrder: g.pendingOrder })
-  for (const c of s.challans) if (c.issuedOn && !c.plan) add(c, splitBySize(s, c.article, expectedPcs(s, c)), 'cutInline')
-  for (const p of s.plans) for (const r of p.rows) if (!r.lot) add(p, r.q, 'cutInline')
-  for (const l of s.lots) add(l, l.q, l.loc === 'ready' ? 'cutInline' : l.loc === 'vendor' ? 'inline' : 'cutted')
-  // A stitched lot stays in Inline until it reaches the unpack store or is rejected.
-  for (const i of s.inwards) {
-    if (i.type !== 'stitch' || (i.stage !== 'done' && i.stage !== 'reject')) continue
-    const lot = s.lots.find(l => l.id === s.orders.find(o => o.id === i.order)?.lines[i.line].ref)
-    if (lot) add(lot, i.q, 'inline', -1)
-  }
-  for (const p of s.packs) if (p.loc !== 'out') add(p, p.q, p.loc === 'unpack' || p.loc === 'branding' ? 'unpack' : 'wip')
-  return [...rows.values()]
-}
-
-/** Shortage formulas of the present "All godown shortage" Excel sheet. */
-export const shortages = (r: StageStock) => {
-  const msl = r.msl ?? 0
-  const dispatchShort = msl + r.pendingOrder - r.dispatch
-  return {
-    dispatchShort,
-    mainToDispatch: Math.max(0, Math.min(dispatchShort, r.main)),
-    mainShort: msl - r.main,
-    unpackShort: msl - r.unpack,
-    inlineShort: 1.5 * msl - r.inline,
-  }
 }
 
 export const packGap = (p: Pack): number | null => (p.received ? total(p.q) - total(p.received) : null)

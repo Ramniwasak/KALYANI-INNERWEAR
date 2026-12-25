@@ -3,3 +3,8 @@ dist
 *.local
 .env*
 .DS_Store
+
+# ERP exports hold real business data: never commit them
+*.xlsx
+*.xls
+*.csv

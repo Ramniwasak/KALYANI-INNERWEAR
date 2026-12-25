@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import * as act from '../domain/actions'
-import { days, lineName, lineUnit, loose, materialForJob, ORDER_NAME, toDispatch, toReceive, total, unitOf, type Need } from '../domain/logic'
-import { label } from '../domain/masters'
+import { days, lineName, lineUnit, loose, materialForJob, ORDER_NAME, skuName, toDispatch, toReceive, total, unitOf, type Need } from '../domain/logic'
+import { codeOf, label, sizesOf } from '../domain/masters'
 import type { FlowType, Order, Qty } from '../domain/types'
 import { run, useData } from '../store'
-import { atLeastZero, Form, Modal, Num, Page, QtyInput, QtyView, Select, showDate, showNum, SkuPicker, Status, Table, Text, vendorsOf } from '../ui/kit'
+import { atLeastZero, Form, Modal, Num, Page, QtyInput, QtyView, Select, showDate, showNum, CodePicker, Status, Table, Text, vendorsOf } from '../ui/kit'
 
 const VENDOR_TYPE: Record<FlowType, string> = { raw: 'Raw material', job: 'Job work', stitch: 'Stitching', fg: 'Finished goods' }
 
@@ -206,11 +206,9 @@ const NewFg = ({ onClose }: { onClose: () => void }) => {
           <Select label="Vendor" value={a.vendor} onChange={vendor => setA({ ...a, vendor })} options={vendorsOf(s, 'Finished goods')} />
           <Text label="Due date" type="date" value={a.due} onChange={due => setA({ ...a, due })} />
           <Num label="Rate for 1 piece" value={a.rate} onChange={rate => setA({ ...a, rate })} />
-          <SkuPicker value={sku} onChange={v => {
-            if (v.article !== sku.article) setQ(Object.fromEntries((s.masters.article.find(x => x.id === v.article)?.sizes ?? '').split(',').filter(Boolean).map(k => [k, 0])))
-            setSku(v)
-          }} />
+          <CodePicker label="Item code" onPick={v => { setQ(Object.fromEntries(sizesOf(s, v.article).map(k => [k, 0]))); setSku(v) }} />
         </div>
+        {sku.article && <p><b>{codeOf(s, sku)}</b> {skuName(s, sku)}</p>}
         {sku.article && <QtyInput name="Pieces of each size" value={q} onChange={setQ} />}
       </Form>
     </Modal>

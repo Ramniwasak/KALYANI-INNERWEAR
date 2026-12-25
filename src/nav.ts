@@ -1,3 +1,4 @@
+import { openLines } from './domain/sources'
 import type { InwardStage, State } from './domain/types'
 
 export interface Step {
@@ -30,14 +31,14 @@ export const SECTIONS: Section[] = [
   ] },
   { name: 'Job work', colour: 'pink', steps: [{ path: '/job-work', name: 'Subcontracting order', reports: ['job-pending', 'vendor-material'] }] },
   { name: 'Fabric issue', colour: 'purple', steps: [
-    { path: '/challan', name: 'Fabric challan', reports: ['stock'] },
+    { path: '/challan', name: 'Fabric challan', reports: ['stock', 'stock-item'] },
     { path: '/scan-cutting', name: 'Scan to cutting', count: s => s.challans.filter(c => !c.issuedOn).length, reports: ['article-fabric-issue'] },
   ] },
   { name: 'Cutting', colour: 'amber', steps: [
-    { path: '/cut-plan', name: 'Cut plan', count: s => s.challans.filter(c => c.issuedOn && !c.plan).length, reports: ['article-fabric-issue', 'cut-inline'] },
-    { path: '/lots', name: 'Make lots', count: s => s.plans.reduce((n, p) => n + p.rows.filter(r => !r.lot).length, 0), reports: ['cut-plan', 'cut-inline'] },
-    { path: '/cutted-1', name: 'Cutted 1', count: lots('ready'), reports: ['ready-lot', 'cut-inline'] },
-    { path: '/cutted-2', name: 'Cutted 2', count: lots('cutted1') },
+    { path: '/cut-plan', name: 'Cut plan', count: s => s.challans.filter(c => c.issuedOn && !c.plannedOn).length, reports: ['article-fabric-issue', 'cut-inline'] },
+    { path: '/lots', name: 'Make lots', count: s => openLines(s).filter(x => x.p.type === 'MAIN').length, reports: ['cut-plan', 'cut-inline'] },
+    { path: '/cutted-1', name: 'Cutted 1', count: lots('ready'), reports: ['ready-lot', 'cutted-1', 'cut-inline'] },
+    { path: '/cutted-2', name: 'Cutted 2', count: lots('cutted1'), reports: ['cutted-2'] },
   ] },
   { name: 'Stitching vendor', colour: 'coral', steps: [
     { path: '/material-order', name: 'Material order', count: lots('cutted2'), reports: ['stock'] },
