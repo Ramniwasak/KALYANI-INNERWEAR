@@ -103,10 +103,14 @@ class Item(models.Model):
         db_table = 'items'
 
 
+#: Tells finished goods (M-A0001) from production (A0001). After a change, make_tables brings all articles to it.
+M_MARK = 'M-'
+
+
 class Article(models.Model):
     """One line is one article in one colour and one cup, like an item code in the present ERP."""
     code = code('article_code')
-    #: For the transfer to the main godown. It comes by itself when it is left blank (see M_CODE in views.py).
+    #: The same article as finished goods: M_MARK and the article code. It is always made from the code, never typed.
     mCode = models.CharField(max_length=30, unique=True, null=True, db_column='m_code')
     brand = text('brand')
     fgCategory = link(ArticleCategory, db_column='category')

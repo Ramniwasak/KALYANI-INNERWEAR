@@ -24,7 +24,7 @@ BROWSER = NAMES | {
     'item': [{'id': 'i1', 'name': 'Cotton', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1', 'colour': 'colour2'},
              {'id': 'i10', 'name': 'Hook', 'kind': 'Material', 'category': 'category2', 'unit': 'unit2', 'colour': ''}],
     'vendor': [{'id': 'V006', 'name': 'Fabrics', 'type': 'Raw material', 'phone': '', 'password': 'demo'}],
-    'article': [{'id': 'a1', 'name': 'KRISTEN', 'fgCategory': 'fgCategory1', 'colour': 'colour1', 'cup': 'cup1', 'mCode': 'M00007', 'hsnCode': '6212', 'packingType': 'Box'}],
+    'article': [{'id': 'a1', 'name': 'KRISTEN', 'fgCategory': 'fgCategory1', 'colour': 'colour1', 'cup': 'cup1', 'hsnCode': '6212', 'packingType': 'Box'}],
     'msl': [{'id': 'ms1', 'msl': '40'}],  # a master without a table is left out
 }
 
@@ -116,7 +116,7 @@ class MasterTests(TestCase):
         self.copy()
         new = {'name': 'NOVA', 'fgCategory': 'fgCategory2', 'brand': 'B', 'sizes': '30, 32', 'cup': 'cup2'}
         code, data = self.save('article', new | {'colour': 'colour1'}, new | {'colour': 'colour2'}, new | {'colour': 'colour2', 'cup': ''})
-        self.assertEqual((code, [r['id'] for r in data['rows']]), (200, ['article-0001', 'article-0002', 'article-0003']))
+        self.assertEqual((code, [r['id'] for r in data['rows']]), (200, ['A0001', 'A0002', 'A0003']))
         self.assertEqual((data['rows'][2]['cup'], data['rows'][0]['active']), ('', 'Active'))
         code, again = self.save('article', new | {'colour': 'colour2', 'cup': 'cup1'}, new | {'name': 'nova', 'colour': 'colour2'})
         self.assertEqual((code, again['message']), (400, 'nova, colour two, cup two: Already in this master. Nothing was saved.'))
@@ -125,23 +125,18 @@ class MasterTests(TestCase):
         self.save('colour', {'id': 'colour1', 'name': 'Rose'})
         self.save('fgCategory', {'id': 'fgCategory2', 'name': 'Bra'})
         with connection.cursor() as c:
-            c.execute("select article_name, category, colour, cup, sizes, saved_by from articles where article_code = 'article-0001'")
+            c.execute("select article_name, category, colour, cup, sizes, saved_by from articles where article_code = 'A0001'")
             self.assertEqual(c.fetchone(), ('NOVA', 'Bra', 'Rose', 'cup two', '30, 32', 'meena'))
 
-    def test_m_code_of_an_article(self):
-        self.copy()  # has M00007
+    def test_m_code_tells_finished_goods_from_production(self):
+        self.copy()
         new = {'name': 'NOVA', 'fgCategory': 'fgCategory2', 'hsnCode': '6212', 'packingType': 'Box'}
-        rows = self.save('article', new | {'colour': 'colour1'}, new | {'colour': 'colour2'}, new | {'colour': 'colour2', 'cup': 'cup1', 'mCode': 'm-x1'})[1]['rows']
-        self.assertEqual([(r['mCode'], r['hsnCode'], r['packingType']) for r in rows], [('M00008', '6212', 'Box'), ('M00009', '6212', 'Box'), ('M-X1', '6212', 'Box')])
-        self.assertEqual(self.save('article', rows[0] | {'mCode': '', 'remarks': 'R'})[1]['rows'][0]['mCode'], 'M00008')
-        for wrong, text in (('M00009', 'used by another'), ('X1', 'must start with M'), ('M', 'must start with M')):
-            code, data = self.save('article', new | {'colour': 'colour1', 'cup': 'cup2', 'mCode': wrong})
-            self.assertEqual(code, 400)
-            self.assertIn(text, data['message'])
-        MASTERS['article'].objects.filter(pk__in=['a1', 'article-0002']).update(mCode=None)  # as saved by version 9
+        rows = self.save('article', new | {'colour': 'colour1'}, new | {'colour': 'colour2', 'mCode': 'typed'})[1]['rows']
+        self.assertEqual([(r['id'], r['mCode'], r['hsnCode'], r['packingType']) for r in rows], [('A0001', 'M-A0001', '6212', 'Box'), ('A0002', 'M-A0002', '6212', 'Box')])
+        self.assertEqual(self.save('article', rows[0] | {'mCode': 'X', 'remarks': 'R'})[1]['rows'][0]['mCode'], 'M-A0001')
+        MASTERS['article'].objects.filter(pk='A0002').update(code='article-0002', mCode=None)  # as saved by version 9
         call_command('make_tables')
-        self.assertEqual(sorted(MASTERS['article'].objects.values_list('code', 'mCode')),
-                         [('a1', 'M00009'), ('article-0001', 'M00008'), ('article-0002', 'M00010'), ('article-0003', 'M-X1')])
+        self.assertEqual(sorted(MASTERS['article'].objects.values_list('code', 'mCode')), [('A0001', 'M-A0001'), ('A0002', 'M-A0002'), ('a1', 'M-a1')])
 
     def test_sizes_of_an_article(self):
         self.copy()
