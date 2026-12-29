@@ -13,5 +13,4 @@ urlpatterns = [
     path('api/masters', masters.MastersView.as_view()),
     path('api/masters/copy', masters.CopyView.as_view()),
     path('api/masters/<str:master>', masters.MasterView.as_view()),
-    path('api/masters/<str:master>/history/<path:code>', masters.HistoryView.as_view()),
 ]

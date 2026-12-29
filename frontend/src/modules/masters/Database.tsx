@@ -5,6 +5,8 @@ import { Btn, plural } from '../../components/kit'
 import { ApiError, why } from '../../login/server'
 
 const READ_AGAIN = 30_000
+/** Chosen until the page is opened again, or until the first row is saved. */
+let startEmpty = false
 
 /** After login: reads the masters from the database before any page opens, and again now and then for what others saved. */
 export const Database = ({ children }: { children: ReactNode }) => {
@@ -16,7 +18,7 @@ export const Database = ({ children }: { children: ReactNode }) => {
 
   const read = useCallback(async () => {
     last.current = Date.now()
-    try { setState(await loadMasters() ? 'ready' : 'empty'); setError('') } catch (e) {
+    try { setState(await loadMasters() || startEmpty ? 'ready' : 'empty'); setError('') } catch (e) {
       const status = (e as ApiError).status
       last.current = 0
       // When the server does not answer or the login has ended, the gate covers everything by itself.
@@ -51,12 +53,11 @@ export const Database = ({ children }: { children: ReactNode }) => {
       </>}
       {state === 'error' && <><h1>Something went wrong</h1><p>{error}</p></>}
       {state === 'empty' && <>
-        <h1>Put the masters in MySQL</h1>
-        <p>The database has no masters yet. This browser has {plural(lines, 'line')}: {typed ? <><b>{plural(typed, 'line')}</b> typed or changed by you, the rest is sample data.</> : 'all of it is sample data.'}</p>
-        <p>This is done only once. After that everything is saved in MySQL.</p>
+        <h1>The masters are empty</h1>
+        <p>The database has no rows yet. You can start empty, or copy what this browser has. It has {plural(lines, 'line')}: {typed ? <><b>{plural(typed, 'line')}</b> typed or changed by you, the rest is sample data.</> : 'all of it is sample data.'}</p>
         {error && <p className="note bad" role="alert">{error}</p>}
       </>}
-      {state === 'empty' ? <Btn kind="primary" disabled={busy} onClick={copy}>{busy ? 'Copying…' : 'Copy to MySQL'}</Btn>
+      {state === 'empty' ? <><Btn kind="primary" disabled={busy} onClick={() => { startEmpty = true; setState('ready') }}>Start empty</Btn><Btn kind="primary" disabled={busy} onClick={copy}>{busy ? 'Copying…' : 'Copy to MySQL'}</Btn></>
         : state !== 'reading' && <Btn kind="primary" onClick={() => { setState('reading'); read() }}>Try again</Btn>}
     </section></main>
   )

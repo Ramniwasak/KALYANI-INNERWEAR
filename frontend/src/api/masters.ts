@@ -1,5 +1,6 @@
+import { SHEETS } from '../navigation/modules'
 import { changedIds } from '../domain/history'
-import type { Change, Row, State } from '../domain/types'
+import type { Row, State } from '../domain/types'
 import { api, ApiError } from '../login/server'
 import { sampleState } from '../sample/sample'
 import { browserState, saved, setMasters } from './store'
@@ -8,7 +9,7 @@ import { browserState, saved, setMasters } from './store'
 type Masters = State['masters']
 
 /** The server these screens need: LEVEL in backend/masters/views.py. An older one would drop the new fields without a word. */
-const LEVEL = 4
+const LEVEL = 5
 
 let current: Masters | undefined
 let saves = 0
@@ -36,13 +37,10 @@ export const saveRows = async (master: string, rows: Record<string, string>[]): 
   return got
 }
 
-export const historyOfRow = async (master: string, id: string): Promise<(Omit<Change, 'ids'> & { by: string })[]> =>
-  (await api<{ history: (Omit<Change, 'ids'> & { by: string })[] }>(`masters/${master}/history/${encodeURIComponent(id)}`)).history
-
 /** What this browser kept from before the database: all lines, and how many of them a person typed or changed. */
 export const inBrowser = () => {
   const s = browserState()
-  return { lines: Object.values(s.masters).reduce((n, rows) => n + rows.length, 0), typed: changedIds(sampleState(), s).filter(id => id.split('/')[0] in s.masters).length }
+  return { lines: SHEETS.reduce((n, k) => n + s.masters[k].length, 0), typed: changedIds(sampleState(), s).filter(id => SHEETS.includes(id.split('/')[0])).length }
 }
 /** Once, for an empty database. The browser keeps its own copy as it was. */
 export const copyFromBrowser = async () => {

@@ -1,28 +1,27 @@
 import json
+import re
+from datetime import datetime
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password
 from django.core.cache import cache
+from django.core.management import call_command
 from django.db import connection
 from django.test import TestCase, override_settings
 
-from .models import MASTERS, History, Item, Vendor
+from .management.commands.carry_over import build
+from .models import MASTERS, Item, Vendor
 
 GOOD = 'green river 42'
 NAMES = {k: [{'id': f'{k}1', 'name': f'{k} one'}, {'id': f'{k}2', 'name': f'{k} two'}] for k in (
-    'category', 'colour', 'unit', 'terms', 'warehouse', 'table', 'season', 'cup', 'fgColour', 'brand', 'fgCategory', 'size')}
+    'category', 'colour', 'unit', 'warehouse', 'table', 'cup')}
 BROWSER = NAMES | {
     'bin': [{'id': 'bi1', 'name': 'F-01', 'warehouse': 'warehouse1'}],
     'item': [{'id': 'i1', 'name': 'Cotton', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1', 'colour': 'colour2'},
-             {'id': 'i2', 'name': 'Hook', 'kind': 'Material', 'category': 'category2', 'unit': 'unit2', 'colour': ''}],
+             {'id': 'i10', 'name': 'Hook', 'kind': 'Material', 'category': 'category2', 'unit': 'unit2', 'colour': ''}],
     'vendor': [{'id': 'V006', 'name': 'Fabrics', 'type': 'Raw material', 'phone': '', 'password': 'demo'}],
-    'article': [{'id': 'a1', 'name': 'Daisy', 'brand': 'brand1', 'category': 'fgCategory1', 'season': 'season1',
-                 'colours': 'fgColour2,fgColour1', 'cups': '', 'sizes': 'size1,size2'}],
-    'itemCode': [{'id': 'D111', 'name': 'D111', 'article': 'a1', 'colour': 'fgColour1', 'cup': ''}],
-    'vendorRate': [{'id': 'vr1', 'vendor': 'V006', 'item': 'i1', 'rate': '145'}],
-    'bomFabric': [{'id': 'bf1', 'article': 'a1', 'item': 'i1', 'perPc': '0.25', 'type': 'MAIN'}],
-    'msl': [{'id': 'ms1', 'code': 'D111', 'size': 'size1', 'msl': '40'}],
+    'msl': [{'id': 'ms1', 'msl': '40'}],  # a master without a table is left out
 }
 
 
@@ -46,14 +45,14 @@ class MasterTests(TestCase):
 
     def test_needs_login(self):
         self.client.logout()
-        for path, body in [('', None), ('/copy', {'masters': BROWSER}), ('/item', {'rows': []}), ('/item/history/i1', None)]:
+        for path, body in [('', None), ('/copy', {'masters': BROWSER}), ('/item', {'rows': []})]:
             self.assertEqual(self.send(path, body)[0], 403)
 
     def test_copy_from_the_browser_once(self):
         got = self.copy()
         self.assertEqual(set(got), set(MASTERS))
-        for master, rows in BROWSER.items():
-            for want in rows:
+        for master in MASTERS:
+            for want in BROWSER[master]:
                 row = next(r for r in got[master] if r['id'] == want['id'])
                 self.assertEqual({k: row[k] for k in want if k != 'password'}, {k: v for k, v in want.items() if k != 'password'})
                 self.assertEqual(row['savedBy'], 'meena')
@@ -72,10 +71,7 @@ class MasterTests(TestCase):
         row = data['rows'][0]
         self.assertEqual((code, row['id'], row['name'], row['colour'], row['savedBy']), (200, 'item-0001', 'Lace', '', 'meena'))
         code, data = self.save('item', row | {'colour': 'colour1', 'name': 'Lace 2'})
-        self.assertEqual((code, Item.objects.get(pk='item-0001').colour_id), (200, 'colour1'))
-        lines = self.send('/item/history/item-0001')[1]['history']
-        self.assertEqual([h['text'] for h in lines], ['Name: Lace → Lace 2, Colour: blank → colour one', 'Added'])
-        self.assertEqual(lines[0]['by'], 'meena')
+        self.assertEqual((code, Item.objects.get(pk='item-0001').colour_id), (200, 'colour one'))
         code, data = self.save('item', row | {'name': 'Old screen'})  # opened before the last change
         self.assertEqual(code, 400)
         self.assertIn('changed this row meanwhile', data['message'])
@@ -96,7 +92,7 @@ class MasterTests(TestCase):
         for change in ({'gst': '101'}, {'qcReq': 'Maybe'}, {'warehouse': 'zz'}, {'minStock': '-1'}):
             self.assertEqual(self.save('item', blank | change)[0], 400, change)
         with connection.cursor() as c:
-            c.execute("select item_name, hsn_code, m_issue_price, lifo_fifo, status from view_item where code = 'item-0001'")
+            c.execute("select item_name, hsn_code, m_issue_price, lifo_fifo, status from items where item_code = 'item-0001'")
             self.assertEqual([str(x).rstrip('0') for x in c.fetchone()], ['Lace', '58' + '04', '12.5', 'FIFO', 'Deactive'])
 
     def test_wrong_rows(self):
@@ -104,11 +100,12 @@ class MasterTests(TestCase):
         item = {'name': 'New', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1'}
         for change in ({'name': ''}, {'name': 'COTTON'}, {'kind': 'Other'}, {'category': 'zz'}, {'unit': None}, {'name': 'x' * 201}, {'id': 'gone'}):
             self.assertEqual(self.save('item', item | change)[0], 400, change)
-        for rate in ('-1', 'abc', 'NaN', '1e30', '0.00001', ''):
-            self.assertEqual(self.save('vendorRate', {'vendor': 'V006', 'item': 'i2', 'rate': rate})[0], 400, rate)
-        self.assertEqual(self.save('vendorRate', {'vendor': 'V006', 'item': 'i1', 'rate': '1'})[0], 400)
-        self.assertEqual(self.save('article', {'name': 'A'})[0], 400)
-        self.assertEqual(self.save('nothing', {'name': 'A'})[0], 404)
+        for price in ('-1', 'abc', 'NaN', '1e30', '0.00001'):
+            self.assertEqual(self.save('item', item | {'issuePrice': price})[0], 400, price)
+        self.assertEqual(self.save('bin', {'name': 'f-01', 'warehouse': 'warehouse1'})[0], 400)
+        self.assertEqual(self.save('bin', {'name': 'F-01', 'warehouse': 'warehouse2'})[0], 200)
+        for gone in ('nothing', 'article', 'terms'):
+            self.assertEqual(self.save(gone, {'name': 'A'})[0], 404)
         self.assertEqual(self.save('item', 'text')[0], 400)
 
     def test_upload_is_all_or_nothing(self):
@@ -118,7 +115,7 @@ class MasterTests(TestCase):
         self.assertEqual(len(self.send('')[1]['masters']['colour']), 2)
         code, data = self.save('colour', {'name': 'Pink'}, {'name': 'Blue'}, {'id': 'colour1', 'name': 'Sky'}, {'id': 'colour2', 'name': 'colour two'})
         self.assertEqual([r['id'] for r in data['rows']], ['colour-0001', 'colour-0002', 'colour1'])
-        self.assertEqual(History.objects.filter(master='colour', what='Added').count(), 2)
+        self.assertEqual([r['id'] for r in self.send('')[1]['masters']['item']], ['i1', 'i10'])
 
     def test_vendor_password_is_never_shown_or_kept_as_text(self):
         self.copy()
@@ -127,29 +124,41 @@ class MasterTests(TestCase):
         self.assertEqual((row['id'], row['password']), ('V007', ''))
         self.assertEqual(self.save('vendor', row | {'phone': '2'})[0], 200)
         self.assertTrue(check_password('secret one', Vendor.objects.get(pk='V007').password))
-        self.assertNotIn('secret one', json.dumps(self.send('/vendor/history/V007')[1]) + json.dumps(self.send('')[1]))
+        self.assertNotIn('secret one', json.dumps(self.send('')[1]))
         self.assertEqual(self.save('vendor', {'name': 'No password', 'type': 'Stitching'})[0], 400)
 
-    def test_readable_views(self):
+    def test_tables_read_well_and_a_new_name_goes_everywhere(self):
         self.copy()
+        self.assertEqual(self.save('category', {'id': 'category1', 'name': 'Lace'})[0], 200)
         with connection.cursor() as c:
-            c.execute("select item_name, fabric_or_material, category, colour, unit, saved_by from view_item where code = 'i1'")
-            self.assertEqual(c.fetchone(), ('Cotton', 'Fabric', 'category one', 'colour two', 'unit one', 'meena'))
-            c.execute('select item, size, msl from view_msl')
-            self.assertEqual(c.fetchone()[:2], ('D111', 'size one'))
-            for model in MASTERS.values():
-                c.execute('select * from ' + model._meta.db_table.replace('master_', 'view_', 1))
-                self.assertNotIn('password_hash', [d[0] for d in c.description])
+            c.execute("select item_name, category, colour, unit, saved_by from items where item_code = 'i1'")
+            self.assertEqual(c.fetchone(), ('Cotton', 'Lace', 'colour two', 'unit one', 'meena'))
+        self.assertEqual(self.send('')[1]['masters']['item'][0]['category'], 'category1')
+
+    def test_make_tables_adds_what_is_missing_and_keeps_the_rows(self):
+        self.copy()
+        call_command('make_tables')
+        self.assertEqual(Item.objects.count(), 2)
+
+
+class OldTests(TestCase):
+    def test_old_rows_of_every_version(self):
+        for old in ({'code': 'i1', 'name': 'Cotton', 'type': 'Fabric', 'category_code': 'c1', 'colour_code': None},
+                    {'code': 'i1', 'item_name': 'Cotton', 'fabric_or_material': 'Fabric', 'category_code': 'c1', 'colour_code': None, 'gsm': '180'}):
+            item = build(Item, old | {'unit_code': 'u1', 'saved_by': 'ram', 'saved_on': datetime(2026, 12, 29, 18, 0)},
+                         {MASTERS['category']: {'c1': 'Lace'}, MASTERS['colour']: {}, MASTERS['unit']: {'u1': 'mtr'}, MASTERS['warehouse']: {}})
+            self.assertEqual((item.code, item.name, item.kind, item.category_id, item.colour_id, item.unit_id, item.active, item.saved_on.isoformat()),
+                             ('i1', 'Cotton', 'Fabric', 'Lace', None, 'mtr', 'Active', '2026-12-29T18:00:00+05:30'))
 
 
 class SameListTests(TestCase):
     def test_the_screens_and_the_tables_have_the_same_masters(self):
         """A new master or field must be added on both sides."""
-        from .views import MANY, fields_of, key_of
-        text = (Path(__file__).resolve().parents[2] / 'frontend/src/domain/masters.ts').read_text()
+        from .views import fields_of
+        source = Path(__file__).resolve().parents[2] / 'frontend/src'
+        sheets = re.search(r'SHEETS = \[(.*?)\]', (source / 'navigation/modules.ts').read_text())[1]
+        self.assertEqual(sorted(re.findall(r"'(\w+)'", sheets)), sorted(MASTERS))
+        text = (source / 'domain/masters.ts').read_text()
         for master, model in MASTERS.items():
-            if master != 'itemCode':
-                self.assertRegex(text, rf"(simple\('{master}'|key: '{master}')")
             for f in fields_of(model):
-                self.assertRegex(text, rf"['\"]{key_of(f)}['\"]", f'{master}.{key_of(f)}')
-        self.assertTrue(all(f"'{m}'" in text for m in MANY))
+                self.assertRegex(text, rf"['\"]{f.name}['\"]", f'{master}.{f.name}')

@@ -21,7 +21,8 @@ URL = 'http://127.0.0.1:8770'
 WEB_PAGE = 'https://ramniwasak.github.io/KALYANI-INNERWEAR/'
 WEB_ORIGIN = 'https://ramniwasak.github.io'  # only this web address may use the software on this computer
 VERSION = (APP / 'version.txt').read_text().strip()
-DATABASE, DB_USER = 'kalyani_test', 'kalyani_app'
+DATABASE, DB_USER = 'kalyani', 'kalyani_app'
+OLD_DATABASE = 'kalyani_test'  # of versions 1 to 4. It is only read, once, and never changed
 MYSQL = {'host': '127.0.0.1', 'port': 3306, 'connect_timeout': 10}
 
 
@@ -52,8 +53,8 @@ def database_login():
         except pymysql.OperationalError as error:
             if error.args[0] not in (1044, 1045, 1049):  # not a refusal: MySQL is off or not reachable
                 raise Stop(NO_ANSWER) from error
-        print('\nThe software cannot open its database any more, so it must be connected again.')
-    print('\nFirst time: connect to MySQL. Type the root password that you chose when you installed MySQL.')
+        print(f'\nThis version needs the database "{DATABASE}". To make it, it must connect to MySQL once more.')
+    print('\nType the MySQL root password that you chose when you installed MySQL.')
     print('Nothing shows while you type. It is used only now and is not saved.\n')
     while True:
         try:
@@ -65,11 +66,17 @@ def database_login():
             print('MySQL says this password is wrong. Try again.')
     password = secrets.token_hex(24) + '-Aa1'  # all kinds of letters, in case MySQL checks passwords
     with root, root.cursor() as sql:
+        sql.execute("select count(*), sum(table_name = 'users') from information_schema.tables where table_schema = %s", (DATABASE,))
+        tables, ours = sql.fetchone()
+        if tables and not ours:
+            raise Stop(f'MySQL already has another database named {DATABASE}. Nothing was changed. Tell Claude about it.')
         sql.execute(f'create database if not exists {DATABASE} character set utf8mb4')
         for host in ('localhost', '127.0.0.1'):
             sql.execute(f"create user if not exists '{DB_USER}'@'{host}' identified by %s", (password,))
             sql.execute(f"alter user '{DB_USER}'@'{host}' identified by %s", (password,))
             sql.execute(f"grant all on {DATABASE}.* to '{DB_USER}'@'{host}'")
+            if sql.execute('show databases like %s', (OLD_DATABASE,)):
+                sql.execute(f"grant select on {OLD_DATABASE}.* to '{DB_USER}'@'{host}'")
     saved.write_text(json.dumps({'password': password}))
     return password
 
@@ -92,8 +99,8 @@ def prepare():
     import django
     django.setup()
     from django.core.management import call_command
-    call_command('migrate', verbosity=0)
-    call_command('createcachetable', verbosity=0)
+    call_command('make_tables')
+    call_command('carry_over', OLD_DATABASE)
 
 
 def first_user():

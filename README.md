@@ -24,7 +24,7 @@ Needs Python 3.12 or newer and Node 22 or newer.
     cd frontend && npm install && npm run build:server
     cd ../backend && pip install -r requirements.txt
     export DEBUG=1 ADMIN_USER=me ADMIN_PASSWORD='eight letters or more'
-    python manage.py migrate && python manage.py createcachetable && python manage.py setup_admin
+    python manage.py make_tables && python manage.py setup_admin
     python manage.py runserver
 
 Open http://127.0.0.1:8000. Without `DATABASE_URL` the data is in a small SQLite file. While changing screens, run `npm run dev` in `frontend/` too and open the address it prints.
@@ -33,20 +33,17 @@ Checks: `python manage.py test` in `backend/`, and `npm test` in `frontend/`.
 
 ## Test on a Windows laptop
 
-`sh laptop/build.sh OUT` makes `Start Kalyani.bat` and `kalyani-app.zip` in the folder OUT. Copy both to the laptop and double-click the first. It carries its own Python. The data goes to the MySQL on that laptop, in a new database `kalyani_test`. The first start asks for the MySQL root password once, makes the database and a MySQL user for it, and does not keep the root password. The passwords it needs later stay in the folder `data` beside the start file, never in this repository. Only that laptop can open the software, at http://127.0.0.1:8770 or on the live page. The server answers no other web address (`WEB_ORIGIN`, `backend/accounts/web.py`). After a change, build again with a higher number in `laptop/version.txt`.
+`sh laptop/build.sh OUT` makes `Start Kalyani.bat` and `kalyani-app.zip` in the folder OUT. Copy both to the laptop and double-click the first. It carries its own Python. The data goes to the MySQL on that laptop, in a new database `kalyani`. The first start asks for the MySQL root password once, makes the database and a MySQL user for it, and does not keep the root password. The passwords it needs later stay in the folder `data` beside the start file, never in this repository. Only that laptop can open the software, at http://127.0.0.1:8770 or on the live page. The server answers no other web address (`WEB_ORIGIN`, `backend/accounts/web.py`). After a change, build again with a higher number in `laptop/version.txt`.
 
-To look into the database, open `kalyani_test` in MySQL Workbench:
+The database `kalyani` has 10 tables and nothing else: `items`, `vendors`, `colours`, `units`, `warehouses`, `bins`, `tables`, `categories`, `cups` and `users`. They show names in place of codes, and who saved a row last and when. The first start of version 5 copies the logins and these masters from the older `kalyani_test`, which stays as it is.
 
-- **Views**, such as `view_item`, `view_vendor`, `view_msl`: one for each master, with names in place of codes, and who saved the row and when.
-- `master_history`: one line for every row that was added or changed, with who, when and what.
-- `master_item`, `master_vendor` and so on: the tables themselves. A `..._code` column points to another master.
-- `auth_user`: the people who can log in.
-
-Change data only in the software, not in Workbench, or the checks and the history are skipped. The connection is one setting, `DATABASE_URL` (made in `laptop/start.py`), so another MySQL or PostgreSQL can take its place later.
+Change data only in the software, not in Workbench, or its checks are skipped. The connection is one setting, `DATABASE_URL` (made in `laptop/start.py`), so another MySQL or PostgreSQL can take its place later.
 
 ## Masters
 
-`backend/masters/models.py` has the tables, `frontend/src/domain/masters.ts` the screens: a new master or field goes in both, and a test checks that. When the screens need something new from the server, raise `LEVEL` on both sides: the page then asks for the new laptop version instead of losing data. The first person to log in on an empty database copies the masters of that browser into it, once. Vendor passwords are kept only as a hash. Article and item code can only be seen, because the FG software makes them.
+`backend/masters/models.py` has the tables, `frontend/src/domain/masters.ts` the screens: a new field goes in both, and a new master also in `SHEETS` in `frontend/src/navigation/modules.ts`. A test checks that. `python manage.py make_tables` adds missing tables and columns; it is used in place of Django's `migrate`, which would add tables of its own. When the screens need something new from the server, raise `LEVEL` on both sides: the page then asks for the new laptop version instead of losing data.
+
+Vendor passwords are kept only as a hash. Open logins are kept in the memory of the server, so a restart asks everybody to log in again, and the server must be one process.
 
 ## Login rules
 
