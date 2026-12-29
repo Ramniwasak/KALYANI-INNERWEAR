@@ -10,7 +10,8 @@ def selects():
     from .models import MASTERS
     for model in MASTERS.values():
         columns, joins = ['t.code'], []
-        for f in model._meta.fields:
+        # Who and when stand last, so that the name comes first
+        for f in sorted(model._meta.fields, key=lambda f: f.name in ('added_by', 'added_on', 'saved_by', 'saved_on')):
             if f.name in ('code', 'password'):
                 continue
             if isinstance(f, models.ForeignKey):

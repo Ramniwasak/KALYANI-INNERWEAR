@@ -46,7 +46,7 @@ Change data only in the software, not in Workbench, or the checks and the histor
 
 ## Masters
 
-`backend/masters/models.py` has the tables, `frontend/src/domain/masters.ts` the screens: a new master or field goes in both, and a test checks that. The first person to log in on an empty database copies the masters of that browser into it, once. Vendor passwords are kept only as a hash. Article and item code can only be seen, because the FG software makes them.
+`backend/masters/models.py` has the tables, `frontend/src/domain/masters.ts` the screens: a new master or field goes in both, and a test checks that. When the screens need something new from the server, raise `LEVEL` on both sides: the page then asks for the new laptop version instead of losing data. The first person to log in on an empty database copies the masters of that browser into it, once. Vendor passwords are kept only as a hash. Article and item code can only be seen, because the FG software makes them.
 
 ## Login rules
 

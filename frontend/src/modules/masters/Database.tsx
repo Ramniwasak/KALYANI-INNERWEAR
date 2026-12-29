@@ -20,7 +20,7 @@ export const Database = ({ children }: { children: ReactNode }) => {
       const status = (e as ApiError).status
       last.current = 0
       // When the server does not answer or the login has ended, the gate covers everything by itself.
-      if (status > 0 && status !== 403) setState(s => (s === 'ready' ? s : status === 404 ? 'old' : 'error'))
+      if (status > 0 && status !== 403) setState(s => (status === 404 ? 'old' : s === 'ready' ? s : 'error'))
       setError(why(e))
     }
   }, [])
@@ -45,9 +45,9 @@ export const Database = ({ children }: { children: ReactNode }) => {
     <main className="gate"><section className="gate-box" aria-live="polite">
       {state === 'reading' && <p>Opening the masters…</p>}
       {state === 'old' && <>
-        <h1>Start Kalyani again</h1>
-        <p>An older version is running on the laptop.</p>
-        <ol><li>Close its black window.</li><li>Open the folder <b>Kalyani MySQL Test</b> on the Desktop.</li><li>Double-click <b>Start Kalyani</b>.</li></ol>
+        <h1>This laptop needs the new version</h1>
+        <p>An older Start Kalyani is running. Your data is safe in MySQL.</p>
+        <ol><li>Close its black window.</li><li>Put the two files of the new <b>Kalyani MySQL Test</b> zip into the folder on the Desktop, and replace the old ones.</li><li>Double-click <b>Start Kalyani</b>.</li></ol>
       </>}
       {state === 'error' && <><h1>Something went wrong</h1><p>{error}</p></>}
       {state === 'empty' && <>

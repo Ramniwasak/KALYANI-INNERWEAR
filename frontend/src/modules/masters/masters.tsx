@@ -32,7 +32,7 @@ const Master = ({ def }: { def: MasterDef }) => {
     </>}>
       {def.key === 'msl' && shown('/reports/msl-check') && <div className="report-links"><ReportLink id="msl-check" /><ReportLink id="all-godown" /></div>}
       <DataTable name={def.name} rows={rows} id={r => r.id} empty="This master is empty." onOpen={def.readOnly ? undefined : r => setOpen(r.id)}
-        cols={[...(def.key === 'vendor' ? [{ label: 'Vendor ID', val: (r: Row) => r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
+        cols={[...(def.key === 'vendor' || def.key === 'item' ? [{ label: def.key === 'item' ? 'Item Code' : 'Vendor ID', val: (r: Row) => r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
       {def.key === 'article' && <>
         <h2>Item codes</h2>
         <p className="hint">One item code is one article in one colour and cup.</p>
@@ -48,7 +48,7 @@ const Master = ({ def }: { def: MasterDef }) => {
 
 const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose: () => void }) => {
   const s = useData()
-  const [v, setV] = useState<Record<string, string>>(row === 'new' ? {} : row)
+  const [v, setV] = useState<Record<string, string>>(row === 'new' ? Object.fromEntries(def.fields.flatMap(f => (f.start ? [[f.key, f.start]] : []))) : row)
   const [busy, setBusy] = useState(false)
   const save = async () => {
     const errors = rowErrors(def, v, s.masters[def.key])
@@ -56,20 +56,22 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
     setBusy(true)
     try {
       const [made] = await saveRows(def.key, [v])
-      say(row === 'new' ? `Saved in the database. The ${def.key === 'vendor' ? 'vendor ID' : 'code'} is ${made.id}.` : made ? 'Saved in the database' : 'Nothing was changed')
+      say(row === 'new' ? `Saved in the database. The ${def.key === 'vendor' ? 'vendor ID' : def.key === 'item' ? 'Item Code' : 'code'} is ${made.id}.` : made ? 'Saved in the database' : 'Nothing was changed')
       onClose()
     } catch (e) { say(why(e), true); setBusy(false) }
   }
   return (
     <FormView title={row === 'new' ? `Add to ${def.name}` : `Edit ${def.name}`} onClose={onClose}>
       <Form submit={busy ? 'Saving…' : 'Save'} disabled={busy} onSubmit={save}>
+        <div className={def.fields.length > 8 ? 'grid' : undefined}>
         {def.fields.map(f => {
           const p = { label: f.optional ? `${f.label} (optional)` : f.label, value: v[f.key] ?? '', onChange: (x: string) => setV({ ...v, [f.key]: x }) }
           if (f.kind === 'ref') return <Select key={f.key} {...p} options={s.masters[f.to!].map(o => ({ id: o.id, name: f.to === 'bin' ? `${o.name}` : o.name }))} />
           if (f.kind === 'choice') return <Select key={f.key} {...p} options={f.choices!.map(c => ({ id: c, name: c }))} />
           if (f.kind === 'number') return <Num key={f.key} {...p} />
-          return <Text key={f.key} {...p} hint={f.secret && row !== 'new' ? 'Leave it blank to keep the old one.' : undefined} />
+          return <Text key={f.key} {...p} suggest={f.suggest ? [...new Set(s.masters[def.key].map(r => r[f.key]).filter(Boolean))] : undefined} hint={f.secret && row !== 'new' ? 'Leave it blank to keep the old one.' : undefined} />
         })}
+        </div>
       </Form>
       {row !== 'new' && <RowHistory master={def.key} id={row.id} />}
     </FormView>
