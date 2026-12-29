@@ -1,4 +1,4 @@
-"""Brings the database to its 10 tables: brings over the rows of the earlier versions, then takes their tables away.
+"""Brings the database to its own tables: brings over the rows of the earlier versions, then takes their tables away.
 
 Versions 1 to 4 kept many tables and views in this same database, version 5 used a second database. First everything
 is written to a backup file. Rows that are already here stay as they are. A stop halfway does no harm: the next start
@@ -151,7 +151,7 @@ class Command(BaseCommand):
                     if user_table in full:
                         bring_over(User, rows(cursor, database, user_table), names)
                     for master, model in MASTERS.items():
-                        given = rows(cursor, database, name(master)) if name(master) in full else []
+                        given = rows(cursor, database, name(master)) if name(master) in full and master != 'article' else []  # old articles were only samples, in another shape
                         added, clash = bring_over(model, given, names)
                         count += added
                         clashes += clash
@@ -162,7 +162,7 @@ class Command(BaseCommand):
             if other and set(other) <= ours:
                 cursor.execute(f'drop database `{second}`')
             cursor.execute('set foreign_key_checks = 1')
-        self.stdout.write(f'The database {here} has only its 10 tables now. Lines brought over: {count}.\n'
+        self.stdout.write(f'The database {here} has only its {len(ours)} tables now. Lines brought over: {count}.\n'
                           f'A backup of everything before this is in the folder {backups}')
         if clashes:
             self.stdout.write('These names are only in the backup, because their number is used by another line: ' + ', '.join(clashes))

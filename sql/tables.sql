@@ -1,4 +1,4 @@
--- The 10 tables of the Kalyani software, as MySQL 8.0 shows them (version 8 of Start Kalyani).
+-- The 12 tables of the Kalyani software, as MySQL 8.0 shows them (version 9 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py and
@@ -143,4 +143,37 @@ CREATE TABLE IF NOT EXISTS `items` (
   CONSTRAINT `items_colour` FOREIGN KEY (`colour`) REFERENCES `colours` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `items_unit` FOREIGN KEY (`unit`) REFERENCES `units` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `items_warehouse` FOREIGN KEY (`warehouse`) REFERENCES `warehouses` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Article category (separate from the raw material category)
+CREATE TABLE IF NOT EXISTS `article_categories` (
+  `code` varchar(60) NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Article: one line for one colour and one cup. Colour and cup come from colours and cups
+CREATE TABLE IF NOT EXISTS `articles` (
+  `article_code` varchar(60) NOT NULL,
+  `article_name` varchar(200) NOT NULL,
+  `category` varchar(200) NOT NULL,
+  `brand` varchar(100) NOT NULL,
+  `colour` varchar(200) NOT NULL,
+  `cup` varchar(200) DEFAULT NULL,
+  `sizes` varchar(200) NOT NULL,
+  `status` varchar(10) NOT NULL,
+  `remarks` varchar(1000) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`article_code`),
+  UNIQUE KEY `articles_once` (`article_name`,`colour`,`cup`),
+  KEY `articles_category_b613b311` (`category`),
+  KEY `articles_colour_455f58e1` (`colour`),
+  KEY `articles_cup_457489cc` (`cup`),
+  CONSTRAINT `articles_category` FOREIGN KEY (`category`) REFERENCES `article_categories` (`name`) ON UPDATE CASCADE,
+  CONSTRAINT `articles_colour` FOREIGN KEY (`colour`) REFERENCES `colours` (`name`) ON UPDATE CASCADE,
+  CONSTRAINT `articles_cup` FOREIGN KEY (`cup`) REFERENCES `cups` (`name`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

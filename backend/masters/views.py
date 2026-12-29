@@ -14,13 +14,13 @@ from accounts.views import Base, Refused
 from .models import CHOICES, MASTERS
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 5
+LEVEL = 6
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
     'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
     'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)', 'minStock': 'Min Stock', 'reorderQty': 'Reorder Qty',
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
-    'kind': 'Fabric or material'}
+    'kind': 'Fabric or material', 'fgCategory': 'Article category'}
 OWN = ('code', 'saved_by', 'saved_on')
 #: One save at a time. The server is one process, so this also gives every new row its own number.
 ONE = threading.Lock()
@@ -124,7 +124,7 @@ def read(master, field, value, links):
 
 def new_codes(master, model, count):
     """The next free numbers: V007 for a vendor, item-0010 for the others."""
-    prefix, digits = ('V', 3) if master == 'vendor' else (master + '-', 4)
+    prefix, digits = {'vendor': ('V', 3), 'fgCategory': ('article-category-', 4)}.get(master, (master + '-', 4))
     used = [int(m[1]) for c in model.objects.filter(code__startswith=prefix).values_list('code', flat=True)
             if (m := re.fullmatch(re.escape(prefix) + r'(\d{1,9})', c))]
     start = max(used, default=0)
@@ -190,6 +190,8 @@ def save_rows(master, rows, user, copied=False):
             if len(rows) == 1:
                 raise
             what = data.get('name') or code or f'Line {rows.index(data) + 1}'
+            if master == 'article':  # the same name stands on many lines, so say which colour and cup
+                what = ', '.join([what, *(links[k][data[k]] for k in ('colour', 'cup') if data.get(k) in links[k])])
             raise Refused(f'{what}: {error.message}. Nothing was saved.')
         if before and before != mine:
             del taken[before]

@@ -3,7 +3,7 @@ import * as act from './actions'
 import type { DataRow } from './formats'
 import { lotsInTwoPlaces } from './godown'
 import { piecesFromFabric, splitBySize, stockOf, toDispatch, toReceive, total, vendorMaterial } from './logic'
-import { checkUpload, MASTERS, masterDef, rowErrors, uploadRows } from './masters'
+import { checkUpload, eachRow, MASTERS, masterDef, rowErrors, uploadRows } from './masters'
 import { REPORTS } from './reports'
 import { sampleState } from '../sample/sample'
 import { softwareSources } from './sources'
@@ -184,6 +184,12 @@ describe('reports', () => {
 })
 
 describe('masters', () => {
+  it('makes one article line for each colour and cup', () => {
+    const def = masterDef('article')
+    expect(eachRow(def, { name: 'N', colour: 'a,b', cup: 'x,y' }).map(r => `${r.name}${r.colour}${r.cup}`)).toEqual(['Nax', 'Nay', 'Nbx', 'Nby'])
+    expect(eachRow(def, { name: 'N', colour: 'a' })).toEqual([{ name: 'N', colour: 'a', cup: '' }])
+    expect(rowErrors(def, eachRow(def, { name: 'N', fgCategory: 'c' })[0], [])).toEqual(['Colour is blank'])
+  })
   it('has M1 to M26, each with data', () => {
     expect(MASTERS.map(m => m.no)).toEqual(Array.from({ length: 26 }, (_, i) => `M${i + 1}`))
     for (const m of MASTERS) expect(Array.isArray(s.masters[m.key]), m.key).toBe(true)
