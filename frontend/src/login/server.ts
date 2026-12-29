@@ -1,0 +1,59 @@
+/**
+ * Every call to the server goes through here.
+ *
+ * The web address (GitHub Pages) has no server of its own: there the screens use the one that runs on this computer.
+ * Everywhere else the server that gave the page is also the one with the data.
+ */
+const WEB_HOST: string = import.meta.env.VITE_WEB_HOST ?? 'ramniwasak.github.io'
+export const ON_WEB = location.hostname === WEB_HOST
+const SERVER = ON_WEB ? 'http://127.0.0.1:8770' : ''
+
+export interface Me { user: string | null; admin: boolean }
+
+export class ApiError extends Error {
+  /** 0: the server did not answer. */
+  constructor(message: string, readonly status: number) { super(message) }
+}
+
+/** On the web, a key kept for this browser tab only. Otherwise the login cookie, with its csrf token. */
+const KEY = 'kalyani-login'
+const who = (): Record<string, string> => {
+  if (!ON_WEB) return { 'X-CSRFToken': document.cookie.match(/csrftoken=([^;]+)/)?.[1] ?? '' }
+  const key = sessionStorage.getItem(KEY)
+  return key ? { Authorization: `Login ${key}` } : {}
+}
+export const forget = () => sessionStorage.removeItem(KEY)
+
+/** The gate is told when the login has ended or the server does not answer, so that it closes. */
+let problem: (e: ApiError) => void = () => {}
+export const onProblem = (fn: typeof problem) => { problem = fn }
+
+export const api = async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
+  let res: Response
+  try {
+    res = await fetch(`${SERVER}/api/${path}`, {
+      method, headers: { 'Content-Type': 'application/json', ...who() }, body: body === undefined ? undefined : JSON.stringify(body),
+      // Browsers let a web page reach a program on the same computer only when it says so.
+      ...(ON_WEB && { targetAddressSpace: 'loopback', credentials: 'omit' }),
+    })
+  } catch {
+    const e = new ApiError('The software on the laptop does not answer.', 0)
+    problem(e)
+    throw e
+  }
+  const key = res.headers.get('X-Login')
+  if (ON_WEB && key) sessionStorage.setItem(KEY, key)
+  const data = await res.json().catch(() => ({}))
+  if (res.ok) return data as T
+  const ended = res.status === 403 && path !== 'login'
+  const e = new ApiError(ended ? 'Please log in again.' : data.message || 'The server could not do it. Try again.', res.status)
+  if (ended) problem(e)
+  throw e
+}
+
+/** May this page reach programs on this computer? Older browsers do not know the question. */
+export const allowed = async (): Promise<PermissionState> => {
+  try { return (await navigator.permissions.query({ name: 'loopback-network' as PermissionName })).state } catch { return 'prompt' }
+}
+
+export const why = (e: unknown) => (e instanceof Error ? e.message : 'Try again.')

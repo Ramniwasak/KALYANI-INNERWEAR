@@ -2,15 +2,17 @@
 
 Production software for Kalyani. A web app for phones and computers.
 
-**Working now:** login. Nobody can open the software without a user name and password. The admin adds people, gives new passwords and turns logins off on the Users page. Other screens come one by one.
+**Working now:** login, and after it the Masters. Nobody can open the software without a user name and password. The admin adds people, gives new passwords and turns logins off on the Users page. The other tabs are ready in the code but not shown for now: see `SHOWN` in `frontend/src/navigation/modules.ts`.
 
-The new software is in `web/`, `backend/` and `laptop/`. The old screens are in `frontend/` (see [its README](frontend/README.md)). GitHub Pages shows them from the files in the top folder: `index.html`, `assets/`, the icons, `manifest.webmanifest`, `sw.js` and `.nojekyll`. Do not move or delete those, or the live site stops.
+**Live page:** https://ramniwasak.github.io/KALYANI-INNERWEAR/ . GitHub Pages only gives the screens. The login is checked by the server on the laptop (see below), so for now the page works only on that laptop, while the server runs there. What is typed in the Masters is still kept in the browser, not in the database.
+
+GitHub Pages shows the files in the top folder: `index.html`, `assets/`, the icons, `manifest.webmanifest`, `sw.js` and `.nojekyll`. `npm run build` in `frontend/` writes them. Do not move or delete them, or the live page stops.
 
 This repository is public. Never put real business data, passwords, keys or a database address in it.
 
 | Folder | What is in it |
 | --- | --- |
-| `web/` | Screens: React, TypeScript, Vite |
+| `frontend/` | Screens: React, TypeScript, Vite, Material UI. More in [its README](frontend/README.md) |
 | `backend/` | Server: Django REST, PostgreSQL. It also hands out the built screens |
 | `laptop/` | Makes a folder that runs on one Windows computer for testing, with nothing to install |
 | `Dockerfile`, `render.yaml` | For the cloud server |
@@ -19,19 +21,19 @@ This repository is public. Never put real business data, passwords, keys or a da
 
 Needs Python 3.12 or newer and Node 22 or newer.
 
-    cd web && npm install && npm run build
+    cd frontend && npm install && npm run build:server
     cd ../backend && pip install -r requirements.txt
     export DEBUG=1 ADMIN_USER=me ADMIN_PASSWORD='eight letters or more'
     python manage.py migrate && python manage.py createcachetable && python manage.py setup_admin
     python manage.py runserver
 
-Open http://127.0.0.1:8000. Without `DATABASE_URL` the data is in a small SQLite file. While changing screens, run `npm run dev` in `web/` too and open the address it prints.
+Open http://127.0.0.1:8000. Without `DATABASE_URL` the data is in a small SQLite file. While changing screens, run `npm run dev` in `frontend/` too and open the address it prints.
 
-Checks: `python manage.py test` in `backend/`, and `npm run build` in `web/`.
+Checks: `python manage.py test` in `backend/`, and `npm test` in `frontend/`.
 
 ## Test on a Windows laptop
 
-`sh laptop/build.sh OUT` makes `Start Kalyani.bat` and `kalyani-app.zip` in the folder OUT. Copy both to the laptop and double-click the first. It carries its own Python. The data goes to the MySQL on that laptop, in a new database `kalyani_test`. The first start asks for the MySQL root password once, makes the database and a MySQL user for it, and does not keep the root password. The passwords it needs later stay in the folder `data` beside the start file, never in this repository. Only that laptop can open the software. After a change, build again with a higher number in `laptop/version.txt`.
+`sh laptop/build.sh OUT` makes `Start Kalyani.bat` and `kalyani-app.zip` in the folder OUT. Copy both to the laptop and double-click the first. It carries its own Python. The data goes to the MySQL on that laptop, in a new database `kalyani_test`. The first start asks for the MySQL root password once, makes the database and a MySQL user for it, and does not keep the root password. The passwords it needs later stay in the folder `data` beside the start file, never in this repository. Only that laptop can open the software, at http://127.0.0.1:8770 or on the live page. The server answers no other web address (`WEB_ORIGIN`, `backend/accounts/web.py`). After a change, build again with a higher number in `laptop/version.txt`.
 
 To see the saved users, run this in MySQL Workbench: `select id, username, is_active, last_login from kalyani_test.auth_user;`
 

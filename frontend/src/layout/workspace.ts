@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { onSaved } from '../api/store'
-import { placeOf } from '../navigation/modules'
+import { HOME, placeOf } from '../navigation/modules'
 
 /** Open pages, favourites and recent pages. Kept in this browser. */
 export interface OpenPage { path: string; search: string }
@@ -9,7 +9,7 @@ export interface Workspace { open: OpenPage[]; favourites: string[]; recent: str
 const KEY = 'kalyani-workspace'
 const MAX_OPEN = 8
 const load = (): Workspace => {
-  const empty: Workspace = { open: [], favourites: [], recent: [], dirty: [], active: '/', sideMenu: true }
+  const empty: Workspace = { open: [], favourites: [], recent: [], dirty: [], active: HOME, sideMenu: true }
   try {
     const known = (list: unknown): string[] => (Array.isArray(list) ? list.filter(p => typeof p === 'string' && !!placeOf(p)) : [])
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}')
@@ -46,7 +46,7 @@ export const closePage = (path: string): string | undefined => {
   set({ open, dirty: state.dirty.filter(p => p !== path) })
   if (state.active !== path) return
   const next = open[Math.min(i, open.length - 1)]
-  return next ? next.path + next.search : '/'
+  return next ? next.path + next.search : HOME
 }
 export const setDirty = (path: string, dirty: boolean) => {
   if (state.dirty.includes(path) !== dirty) set({ dirty: dirty ? [...state.dirty, path] : state.dirty.filter(p => p !== path) })
@@ -70,3 +70,9 @@ export const ask = (q: Omit<Question, 'answer'>): Promise<boolean> => new Promis
 /** True when the page has nothing unsaved, or the user agrees to lose it. */
 export const mayLeave = async (path: string): Promise<boolean> =>
   !isDirty(path) || ask({ title: 'Leave without saving?', text: 'What you typed on this page is not saved and will be lost.', yes: 'Leave', no: 'Keep typing' })
+/** The same for every open page, before logging out. */
+export const leaveAll = async (): Promise<boolean> => {
+  if (state.dirty.length && !await ask({ title: 'Log out without saving?', text: 'What you typed is not saved and will be lost.', yes: 'Log out', no: 'Keep typing' })) return false
+  set({ dirty: [] })
+  return true
+}

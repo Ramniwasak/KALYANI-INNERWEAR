@@ -5,9 +5,11 @@ from pathlib import Path
 import dj_database_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-WEB = BASE_DIR.parent / 'web' / 'dist'  # made by `npm run build` in web/
+WEB = BASE_DIR.parent / 'frontend' / 'dist'  # made by `npm run build:server` in frontend/
 DEBUG = os.environ.get('DEBUG') == '1'
 SECRET_KEY = os.environ.get('SECRET_KEY') or ('only-for-my-own-computer' if DEBUG else '')
+# The https page that may use this server from another address (the screens on GitHub Pages). Empty: none.
+WEB_ORIGIN = os.environ.get('WEB_ORIGIN', '')
 LAPTOP = os.environ.get('LAPTOP') == '1'  # test on one computer, see laptop/: plain http, no hosting
 if not SECRET_KEY:
     raise RuntimeError('Set SECRET_KEY (or DEBUG=1 on your own computer).')
@@ -27,6 +29,7 @@ MIDDLEWARE = [
     'accounts.views.Health',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
+    'accounts.web.WebPage',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',

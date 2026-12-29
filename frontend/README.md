@@ -2,7 +2,9 @@
 
 Screens of the production software, from masters and purchase order to WIP packing and scan out, with reports and the vendor login. It works on phones and computers.
 
-**This is the frontend only.** There is no server yet. All data is made-up sample data and is saved only in the browser you use, so two people do not see each other's entries.
+**The login comes from the server in `backend/`** (`src/login/`). All other data is made-up sample data and is saved only in the browser you use, so two people do not see each other's entries.
+
+**Only the Masters are shown for now.** To bring a tab back, add its name to `SHOWN` in `src/navigation/modules.ts`.
 
 ## Run it
 
@@ -13,13 +15,14 @@ npm install
 npm run dev      # open the address it prints
 npm test         # checks the workflow rules
 npm run build    # makes the web page in the top folder of the repository
+npm run build:server   # makes the same page in dist/, for the server in backend/
 ```
 
 ## Web page
 
 GitHub Pages shows the files in the top folder of this branch and does not build them. So after every change run `npm run build` and commit the files it writes in the top folder too (`index.html`, `assets/`, icons, `manifest.webmanifest`, `sw.js`), or the web page stays old. Do not edit those by hand; the page to edit is `frontend/index.html`.
 
-The page can be installed on a phone or computer and opens without internet after the first visit.
+The page can be installed on a computer. It opens only when the server answers and the person is logged in.
 
 Vendor login (sample): `V001` material, `V003` job work, `V004` stitching. Password `demo`.
 

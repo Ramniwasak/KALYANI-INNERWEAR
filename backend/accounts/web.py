@@ -1,0 +1,39 @@
+"""Lets one web page from another address (WEB_ORIGIN) use this server: the screens on GitHub Pages.
+
+Browsers do not keep our cookie for such a page. So it sends the login key in "Authorization: Login <key>" and gets
+the key in "X-Login". Another site cannot do this: the browser itself writes the Origin, and only WEB_ORIGIN is
+answered. That is also why these requests need no csrf token.
+"""
+from django.conf import settings
+from django.http import HttpResponse
+from django.utils.cache import patch_vary_headers
+
+
+class WebPage:
+    """Must stand before SessionMiddleware, which then sees the key as if it was the cookie."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        origin = settings.WEB_ORIGIN
+        if not origin or request.headers.get('Origin') != origin or not request.path.startswith('/api/'):
+            return self.get_response(request)
+        if request.method == 'OPTIONS':
+            response = HttpResponse(status=204)
+            response['Access-Control-Allow-Methods'] = 'GET, POST, PATCH, PUT, DELETE'
+            response['Access-Control-Allow-Headers'] = 'authorization, content-type'
+            response['Access-Control-Max-Age'] = '600'
+        else:
+            kind, _, key = request.headers.get('Authorization', '').partition(' ')
+            request.COOKIES = {settings.SESSION_COOKIE_NAME: key} if kind == 'Login' and key else {}
+            request._dont_enforce_csrf_checks = True
+            response = self.get_response(request)
+            made = response.cookies.get(settings.SESSION_COOKIE_NAME)
+            if made and made.value:
+                response['X-Login'] = made.value
+            response.cookies.clear()
+            response['Access-Control-Expose-Headers'] = 'X-Login'
+        response['Access-Control-Allow-Origin'] = origin
+        patch_vary_headers(response, ['Origin'])
+        return response
