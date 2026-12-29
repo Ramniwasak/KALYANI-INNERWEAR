@@ -3,7 +3,7 @@ import * as act from './actions'
 import type { DataRow } from './formats'
 import { lotsInTwoPlaces } from './godown'
 import { piecesFromFabric, splitBySize, stockOf, toDispatch, toReceive, total, vendorMaterial } from './logic'
-import { checkUpload, MASTERS } from './masters'
+import { checkUpload, MASTERS, masterDef, rowErrors, uploadRows } from './masters'
 import { REPORTS } from './reports'
 import { sampleState } from '../sample/sample'
 import { softwareSources } from './sources'
@@ -201,13 +201,15 @@ describe('masters', () => {
     const rows = checkUpload(s, 'msl', sheet)
     expect(rows.map(r => r.result)).toEqual(['Changed', 'Same', 'New', 'Wrong', 'Wrong'])
     expect(rows[0].message).toContain('40 → 55')
-    expect(act.saveUpload(s, 'msl', rows)).toBe(2)
-    expect(s.masters.msl.find(m => m.code === 'D111' && m.size === 's30')!.msl).toBe('55')
+    const old = s.masters.msl.find(m => m.code === 'D111' && m.size === 's30')!
+    expect(uploadRows(s, 'msl', rows)).toEqual([{ ...old, msl: '55' }, { code: 'D221', size: 's34', msl: '25' }])
   })
 
-  it('gives a new vendor an ID and blocks repeats', () => {
-    expect(act.saveMaster(s, 'vendor', { name: 'New One', type: 'Stitching', password: 'x' })).toBe('V007')
-    expect(() => act.saveMaster(s, 'vendor', { name: 'new one', type: 'Stitching', password: 'x' })).toThrow(/Already/)
-    expect(() => act.saveMaster(s, 'article', { name: 'X' })).toThrow(/FG software/)
+  it('blocks repeats, and wants a password only for a new vendor', () => {
+    const def = masterDef('vendor'), all = s.masters.vendor
+    expect(rowErrors(def, { name: 'New One', type: 'Stitching', password: 'x' }, all)).toEqual([])
+    expect(rowErrors(def, { name: 'New One', type: 'Stitching' }, all)).toEqual(['Password is blank'])
+    expect(rowErrors(def, { name: all[0].name.toUpperCase(), type: 'Stitching', password: 'x' }, all)).toEqual(['Already in this master'])
+    expect(rowErrors(def, { ...all[0], password: '' }, all)).toEqual([])
   })
 })

@@ -66,11 +66,11 @@ const UserMenu = () => {
       {person.admin && <MenuItem component={Link} to="/users" onClick={close}>Users</MenuItem>}
       {install && <MenuItem onClick={() => { install!.prompt(); install = null; close() }}>Install as an app</MenuItem>}
       {shown('/stitching') && <MenuItem component={Link} to="/vendor" onClick={close}>Vendor login</MenuItem>}
-      <MenuItem onClick={() => { close(); setReset(true) }}>Reset sample data</MenuItem>
+      {shown('/') && <MenuItem onClick={() => { close(); setReset(true) }}>Reset sample data</MenuItem>}
       <MenuItem onClick={() => { close(); person.logout() }}>Logout</MenuItem>
     </Menu>
     {reset && <PopUp title="Reset sample data?" onClose={() => setReset(false)}>
-      <p>Everything you entered in this browser will be removed, and the first sample data comes back. Your ERP files stay.</p>
+      <p>Everything you entered in this browser will be removed, and the first sample data comes back. Your ERP files and the masters stay.</p>
       <div className="form-end"><Btn onClick={() => setReset(false)}>Keep my entries</Btn><Btn kind="danger" onClick={() => { resetSample(); setReset(false) }}>Reset</Btn></div>
     </PopUp>}
   </>

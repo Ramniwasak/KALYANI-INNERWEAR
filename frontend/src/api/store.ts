@@ -3,7 +3,7 @@ import { addChange } from '../domain/history'
 import type { State } from '../domain/types'
 import { sampleState, VERSION } from '../sample/sample'
 
-/** Data is kept in this browser only. A backend will replace this file; the screens use just useData and run. */
+/** The masters come from the server (see masters.ts). All other data is still kept in this browser only. */
 const KEY = 'kalyani-production'
 
 const load = (): State => {
@@ -15,6 +15,15 @@ const load = (): State => {
 }
 
 let state = load()
+let masters: State['masters'] | undefined
+/** Shows the masters of the database. They are not written into the browser. */
+export const setMasters = (next: State['masters']) => {
+  masters = next
+  state = { ...state, masters }
+  listeners.forEach(fn => fn())
+}
+/** The data that this browser keeps itself. */
+export const browserState = load
 const listeners = new Set<() => void>()
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }
 const set = (next: State) => {
@@ -23,7 +32,7 @@ const set = (next: State) => {
   listeners.forEach(fn => fn())
 }
 // Keeps two open tabs, such as office and vendor login, the same.
-window.addEventListener('storage', e => { if (e.key === KEY) { state = load(); listeners.forEach(fn => fn()) } })
+window.addEventListener('storage', e => { if (e.key === KEY) { state = { ...load(), ...(masters && { masters }) }; listeners.forEach(fn => fn()) } })
 
 export const useData = (): State => useSyncExternalStore(subscribe, () => state)
 
@@ -43,6 +52,8 @@ const savedListeners = new Set<() => void>()
 /** Called after every saved action. */
 export const onSaved = (fn: () => void) => { savedListeners.add(fn); return () => { savedListeners.delete(fn) } }
 
+export const saved = () => savedListeners.forEach(fn => fn())
+
 /** Runs one action. All of it is saved, or nothing is. Returns undefined if it failed. */
 export const run = <T>(action: (draft: State) => T, done: string | ((result: T) => string)): { result: T } | undefined => {
   const draft = structuredClone(state)
@@ -52,7 +63,7 @@ export const run = <T>(action: (draft: State) => T, done: string | ((result: T) 
     addChange(state, draft, text, new Date().toISOString())
     set(draft)
     say(text)
-    savedListeners.forEach(fn => fn())
+    saved()
     return { result }
   } catch (e) {
     say(e instanceof Error ? e.message : String(e), true)
@@ -60,4 +71,4 @@ export const run = <T>(action: (draft: State) => T, done: string | ((result: T) 
   }
 }
 
-export const resetSample = () => { set(sampleState()); say('Sample data is back to the start') }
+export const resetSample = () => { set({ ...sampleState(), ...(masters && { masters }) }); say('Sample data is back to the start') }

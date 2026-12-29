@@ -35,7 +35,7 @@ const Login = ({ onLogin }: { onLogin: (id: string) => void }) => {
       <h1>Vendor login</h1>
       <Form submit="Log in" onSubmit={() => {
         // For the sample only. The real check must be on the server.
-        const v = s.masters.vendor.find(x => x.id.toLowerCase() === id.trim().toLowerCase() && x.password === password)
+        const v = s.masters.vendor.find(x => x.id.toLowerCase() === id.trim().toLowerCase() && !!password && x.password === password)
         if (v) onLogin(v.id)
         else setError('Vendor ID or password is wrong.')
       }}>

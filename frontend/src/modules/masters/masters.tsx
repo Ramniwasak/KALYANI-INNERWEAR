@@ -1,13 +1,17 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { run, useData } from '../../api/store'
+import { historyOfRow, saveRows } from '../../api/masters'
+import { say, useData } from '../../api/store'
 import { DataTable, Table } from '../../components/DataTable'
 import { readExcel } from '../../components/excel'
 import { shown } from '../../navigation/modules'
-import { Btn, Form, FormView, History, Num, Page, plural, ReportLink, Select, Status, Text, useParam } from '../../components/kit'
-import * as act from '../../domain/actions'
-import { checkUpload, fieldText, label, MASTERS, masterDef, type FieldDef, type MasterDef, type UploadRow } from '../../domain/masters'
+import { Btn, Form, FormView, Num, Page, plural, ReportLink, Select, Status, Text, useParam } from '../../components/kit'
+import { checkUpload, fieldText, label, MASTERS, masterDef, rowErrors, uploadRows, type FieldDef, type MasterDef, type UploadRow } from '../../domain/masters'
 import type { Row } from '../../domain/types'
+import { why } from '../../login/server'
+
+/** Year first, so that a list sorts right. */
+const when = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : '')
 
 export const MasterPage = () => {
   const { key = '' } = useParams()
@@ -28,7 +32,7 @@ const Master = ({ def }: { def: MasterDef }) => {
     </>}>
       {def.key === 'msl' && shown('/reports/msl-check') && <div className="report-links"><ReportLink id="msl-check" /><ReportLink id="all-godown" /></div>}
       <DataTable name={def.name} rows={rows} id={r => r.id} empty="This master is empty." onOpen={def.readOnly ? undefined : r => setOpen(r.id)}
-        cols={[...(def.key === 'vendor' ? [{ label: 'Vendor ID', val: (r: Row) => r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) }))]} />
+        cols={[...(def.key === 'vendor' ? [{ label: 'Vendor ID', val: (r: Row) => r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
       {def.key === 'article' && <>
         <h2>Item codes</h2>
         <p className="hint">One item code is one article in one colour and cup.</p>
@@ -45,19 +49,43 @@ const Master = ({ def }: { def: MasterDef }) => {
 const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose: () => void }) => {
   const s = useData()
   const [v, setV] = useState<Record<string, string>>(row === 'new' ? {} : row)
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    const errors = rowErrors(def, v, s.masters[def.key])
+    if (errors.length) return say(errors.join('. '), true)
+    setBusy(true)
+    try {
+      const [made] = await saveRows(def.key, [v])
+      say(row === 'new' ? `Saved in the database. The ${def.key === 'vendor' ? 'vendor ID' : 'code'} is ${made.id}.` : made ? 'Saved in the database' : 'Nothing was changed')
+      onClose()
+    } catch (e) { say(why(e), true); setBusy(false) }
+  }
   return (
     <FormView title={row === 'new' ? `Add to ${def.name}` : `Edit ${def.name}`} onClose={onClose}>
-      <Form submit="Save" onSubmit={() => { if (run(d => act.saveMaster(d, def.key, v), id => row === 'new' && def.key === 'vendor' ? `Saved. The vendor ID is ${id}.` : 'Saved')) onClose() }}>
+      <Form submit={busy ? 'Saving…' : 'Save'} disabled={busy} onSubmit={save}>
         {def.fields.map(f => {
           const p = { label: f.optional ? `${f.label} (optional)` : f.label, value: v[f.key] ?? '', onChange: (x: string) => setV({ ...v, [f.key]: x }) }
           if (f.kind === 'ref') return <Select key={f.key} {...p} options={s.masters[f.to!].map(o => ({ id: o.id, name: f.to === 'bin' ? `${o.name}` : o.name }))} />
           if (f.kind === 'choice') return <Select key={f.key} {...p} options={f.choices!.map(c => ({ id: c, name: c }))} />
           if (f.kind === 'number') return <Num key={f.key} {...p} />
-          return <Text key={f.key} {...p} />
+          return <Text key={f.key} {...p} hint={f.secret && row !== 'new' ? 'Leave it blank to keep the old one.' : undefined} />
         })}
       </Form>
-      {row !== 'new' && <History id={`${def.key}/${row.id}`} />}
+      {row !== 'new' && <RowHistory master={def.key} id={row.id} />}
     </FormView>
+  )
+}
+
+/** Who changed what in this row, from the database. */
+const RowHistory = ({ master, id }: { master: string; id: string }) => {
+  const [list, setList] = useState<Awaited<ReturnType<typeof historyOfRow>>>()
+  const [error, setError] = useState('')
+  useEffect(() => { historyOfRow(master, id).then(setList, e => setError(why(e))) }, [master, id])
+  return (
+    <section className="history"><h2>History</h2>
+      {error && <p className="hint">{error}</p>}
+      {list && <ol>{list.map((h, i) => <li key={i}><time dateTime={h.at}>{when(h.at)}</time><span><b>{h.by}</b>: {h.text}</span></li>)}</ol>}
+    </section>
   )
 }
 
@@ -68,6 +96,11 @@ const Upload = ({ def, onClose }: { def: MasterDef; onClose: () => void }) => {
   const s = useData()
   const [rows, setRows] = useState<UploadRow[]>()
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const store = async () => {
+    setBusy(true); setError('')
+    try { const done = await saveRows(def.key, uploadRows(s, def.key, rows!)); say(`${plural(done.length, 'line')} saved in the database`); onClose() } catch (e) { setError(why(e)); setBusy(false) }
+  }
   const pick = async (file: File | undefined) => {
     setRows(undefined); setError('')
     if (!file) return
@@ -90,7 +123,7 @@ const Upload = ({ def, onClose }: { def: MasterDef; onClose: () => void }) => {
           { label: 'Line', cell: r => def.fields.filter(f => f.key !== 'password').map(f => r.cells[f.key]).filter(Boolean).join(', ') }, { label: 'Problem or change', cell: r => r.message },
         ]} />
         {rows.length > 200 && <p className="hint">First 200 lines are shown.</p>}
-        <div className="form-end"><Btn kind="primary" disabled={!save} onClick={() => { if (run(d => act.saveUpload(d, def.key, rows), k => `${plural(k, 'line')} saved`)) onClose() }}>Save {plural(save, 'line')}</Btn></div>
+        <div className="form-end"><Btn kind="primary" disabled={!save || busy} onClick={store}>{busy ? 'Saving…' : `Save ${plural(save, 'line')}`}</Btn></div>
       </>}
     </FormView>
   )

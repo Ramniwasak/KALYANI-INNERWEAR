@@ -8,9 +8,10 @@ import './app/styles.css'
 import { theme } from './app/theme'
 import { Gate } from './login/Gate'
 import { ON_WEB } from './login/server'
+import { Database } from './modules/masters/Database'
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><ThemeProvider theme={theme}><HashRouter><Gate><App /></Gate></HashRouter></ThemeProvider></StrictMode>,
+  <StrictMode><ThemeProvider theme={theme}><HashRouter><Gate><Database><App /></Database></Gate></HashRouter></ThemeProvider></StrictMode>,
 )
 
 // Lets the web page be installed like an app.

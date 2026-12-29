@@ -4,7 +4,7 @@
  * When the backend is ready, these are the calls to move to the server.
  */
 import { clean, combine, fits, materialForJob, materialForLots, round, stockOf, toDispatch, toReceive, total, unitOf } from './logic'
-import { find, label, masterDef, rowErrors, type UploadRow } from './masters'
+import { find, label } from './masters'
 import { NO_SIZE, type FabricType, type FlowType, type Inward, type Issue, type Order, type OrderLine, type Pack, type Qty, type SkuQty, type State } from './types'
 
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -45,35 +45,6 @@ const positive = (q: Qty, message = 'Enter a quantity'): Qty => {
   const out = clean(q)
   if (!total(out)) fail(message)
   return out
-}
-
-// ---- masters
-
-export const saveMaster = (s: State, key: string, row: Record<string, string>): string => {
-  const def = masterDef(key)
-  if (def.readOnly) fail(`${def.name} is made in the FG software`)
-  const tidy = Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v.trim()]))
-  const errors = rowErrors(def, tidy, s.masters[key])
-  if (errors.length) fail(errors.join('. '))
-  const old = tidy.id && find(s, key, tidy.id)
-  if (old) { Object.assign(old, tidy); return old.id }
-  let id: string
-  if (key === 'vendor') {
-    s.seq.vendor = (s.seq.vendor ?? 0) + 1
-    id = `V${String(s.seq.vendor).padStart(3, '0')}`
-  } else id = nextId(s, key)
-  s.masters[key].push({ ...tidy, id })
-  return id
-}
-
-export const saveUpload = (s: State, key: string, rows: UploadRow[]): number => {
-  const good = rows.filter(r => r.result === 'New' || r.result === 'Changed')
-  need(good.length, 'There is nothing new to save')
-  for (const r of good) {
-    const filled = Object.fromEntries(Object.entries(r.row).filter(([, v]) => v))
-    saveMaster(s, key, r.existing ? { ...find(s, key, r.existing), ...filled } : r.row)
-  }
-  return good.length
 }
 
 // ---- orders

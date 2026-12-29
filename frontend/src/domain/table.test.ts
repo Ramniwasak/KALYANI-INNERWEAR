@@ -37,7 +37,7 @@ describe('history', () => {
   })
   it('names masters with their list, and never keeps the password', () => {
     const before = sampleState(), after = structuredClone(before)
-    act.saveMaster(after, 'vendor', { ...after.masters.vendor[0], password: 'secret-1' })
+    after.masters.vendor[0].password = 'secret-1'
     addChange(before, after, 'Saved', '2026-12-25T10:00:00Z')
     expect(after.log![0].ids).toEqual(['vendor/V001'])
     expect(JSON.stringify(after.log)).not.toContain('secret-1')

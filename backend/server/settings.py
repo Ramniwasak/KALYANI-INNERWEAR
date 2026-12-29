@@ -10,6 +10,7 @@ DEBUG = os.environ.get('DEBUG') == '1'
 SECRET_KEY = os.environ.get('SECRET_KEY') or ('only-for-my-own-computer' if DEBUG else '')
 # The https page that may use this server from another address (the screens on GitHub Pages). Empty: none.
 WEB_ORIGIN = os.environ.get('WEB_ORIGIN', '')
+APP_VERSION = os.environ.get('APP_VERSION', '')
 LAPTOP = os.environ.get('LAPTOP') == '1'  # test on one computer, see laptop/: plain http, no hosting
 if not SECRET_KEY:
     raise RuntimeError('Set SECRET_KEY (or DEBUG=1 on your own computer).')
@@ -24,6 +25,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'rest_framework',
     'accounts',
+    'masters.apps.Masters',
 ]
 MIDDLEWARE = [
     'accounts.views.Health',
@@ -40,6 +42,10 @@ ROOT_URLCONF = 'server.urls'
 TEMPLATES = [{'BACKEND': 'django.template.backends.django.DjangoTemplates'}]
 
 DATABASES = {'default': dj_database_url.config(default=f'sqlite:///{BASE_DIR / "data.sqlite3"}')}
+# Dates are stored in Indian time where the database keeps no time zone, so they read right in MySQL Workbench
+if DATABASES['default']['ENGINE'].endswith('mysql'):
+    DATABASES['default']['TIME_ZONE'] = 'Asia/Kolkata'
+DATA_UPLOAD_MAX_MEMORY_SIZE = 30 * 1024 * 1024  # a big Excel sheet of a master comes in one piece
 CACHES = {'default': {'BACKEND': 'django.core.cache.backends.db.DatabaseCache', 'LOCATION': 'cache'}}
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 AUTH_PASSWORD_VALIDATORS = [
