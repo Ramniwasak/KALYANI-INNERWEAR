@@ -48,7 +48,7 @@ def running():
 
 
 def newest():
-    """The folder of the newest version. It gets a newer one from our web page by itself; without internet the last one runs."""
+    """The folder of the newest version. It looks for a newer one on our web page, and gets it only after a yes."""
     def number(folder):
         return int((folder / 'version.txt').read_text())
 
@@ -62,6 +62,9 @@ def newest():
             news = json.loads(page.read())
         version = int(news['version'])
         if version <= number(best):
+            return best
+        answer = input(f'A new version {version} is ready on {WEB_PAGE}\nGet it now? Type y for yes, or only press Enter for later: ')
+        if answer.strip().lower() not in ('y', 'yes'):
             return best
         print(f'Getting the new version {version}...')
         with urllib.request.urlopen(f'{UPDATES}update-{version}.zip', timeout=30) as page:
