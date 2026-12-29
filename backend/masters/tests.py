@@ -8,11 +8,13 @@ from django.contrib.auth.hashers import check_password
 from django.core.cache import cache
 from django.core.management import call_command
 from django.db import connection
-from django.utils import timezone
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from .management.commands.one_database import bring_over, build
+from .management.commands.remove_samples import SAMPLES, find
 from .models import MASTERS, Item, Vendor
+from .views import save_rows, to_json
 
 GOOD = 'green river 42'
 NAMES = {k: [{'id': f'{k}1', 'name': f'{k} one'}, {'id': f'{k}2', 'name': f'{k} two'}] for k in (
@@ -169,6 +171,33 @@ class OldTests(TestCase):
         self.assertEqual(bring_over(item, [given], names), (0, []))
         other = given | {'item_name': 'Other net', 'saved_on': late}
         self.assertEqual(bring_over(item, [other], names), (0, ['Other net']))
+
+
+class SampleTests(TestCase):
+    def setUp(self):
+        samples = json.loads(SAMPLES.read_text())
+        user = get_user_model().objects.create_user('ram', 'sample pass 77')
+        for master in MASTERS:
+            save_rows(master, samples[master], user, copied=True)
+        self.user = user
+
+    def test_untouched_samples_all_go(self):
+        away, stay = find()
+        self.assertEqual((sum(map(len, away.values())), stay), (41, {}))
+
+    def test_own_and_changed_rows_stay_with_what_they_use(self):
+        save_rows('colour', [{'name': 'Teal'}], self.user)
+        save_rows('item', [{'name': 'My net', 'kind': 'Fabric', 'category': 'ca2', 'unit': 'un1', 'colour': 'colour-0001', 'active': 'Active'}], self.user)
+        i5 = to_json([Item.objects.get(pk='i5')], Item)[0]
+        save_rows('item', [i5 | {'gsm': '90'}], self.user)
+        v1 = to_json([Vendor.objects.get(pk='V001')], Vendor)[0]
+        save_rows('vendor', [v1 | {'password': 'a new one 5'}], self.user)
+        away, stay = find()
+        self.assertEqual(stay, {'item': ['Hook 2 x 3'], 'vendor': ['Sample Fabrics'], 'unit': ['mtr', 'pcs'], 'category': ['Lace', 'Hook and eye']})
+        for master, codes in away.items():
+            MASTERS[master].objects.filter(code__in=codes).delete()
+        self.assertEqual(sorted(Item.objects.values_list('code', flat=True)), ['i5', 'item-0001'])
+        self.assertEqual(find()[0], {m: [] for m in MASTERS})
 
 
 class SameListTests(TestCase):
