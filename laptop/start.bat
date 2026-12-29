@@ -1,5 +1,5 @@
 @echo off
-title Kalyani login test
+title Kalyani
 set "V=@VERSION@"
 set "D=%LOCALAPPDATA%\KalyaniMySQL"
 set "KALYANI_DATA=%~dp0data"

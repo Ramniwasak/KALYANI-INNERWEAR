@@ -5,24 +5,30 @@ the database and a MySQL user that can open only that database, and is not kept.
 in the file mysql.json in the folder data.
 """
 import getpass
+import hashlib
+import io
 import json
 import os
 import secrets
+import shutil
+import subprocess
 import sys
 import threading
 import traceback
 import urllib.request
 import webbrowser
+import zipfile
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent
 DATA = Path(os.environ['KALYANI_DATA'])
 URL = 'http://127.0.0.1:8770'
 WEB_PAGE = 'https://ramniwasak.github.io/KALYANI-INNERWEAR/'
+UPDATES = WEB_PAGE + 'laptop/update/'
 WEB_ORIGIN = 'https://ramniwasak.github.io'  # only this web address may use the software on this computer
 VERSION = (APP / 'version.txt').read_text().strip()
-DATABASE, DB_USER = 'kalyani', 'kalyani_app'
-OLD_DATABASE = 'kalyani_test'  # of versions 1 to 4. It is only read, once, and never changed
+DATABASE, DB_USER = 'kalyani_test', 'kalyani_app'
+SECOND_DATABASE = 'kalyani'  # of version 5 only. Its rows are brought over, then it is taken away
 MYSQL = {'host': '127.0.0.1', 'port': 3306, 'connect_timeout': 10}
 
 
@@ -41,6 +47,41 @@ def running():
         return None
 
 
+def newest():
+    """The folder of the newest version. It gets a newer one from our web page by itself; without internet the last one runs."""
+    def number(folder):
+        return int((folder / 'version.txt').read_text())
+
+    def fits(folder):
+        """Libraries come only with the zip file, so an update that needs others must wait for it."""
+        return (folder / 'needs.txt').read_text() == (APP / 'needs.txt').read_text()
+
+    best = max([APP, *(f for f in APP.parent.glob('update-*') if f.name[7:].isdigit() and fits(f))], key=number)
+    try:
+        with urllib.request.urlopen(UPDATES + 'newest.json', timeout=8) as page:
+            news = json.loads(page.read())
+        version = int(news['version'])
+        if version <= number(best):
+            return best
+        print(f'Getting the new version {version}...')
+        with urllib.request.urlopen(f'{UPDATES}update-{version}.zip', timeout=30) as page:
+            packed = page.read()
+        if hashlib.sha256(packed).hexdigest() != news['sha256']:
+            raise ValueError('the file is not complete')
+        folder, part = APP.parent / f'update-{version}', APP.parent / f'part-{version}'
+        shutil.rmtree(part, ignore_errors=True)
+        zipfile.ZipFile(io.BytesIO(packed)).extractall(part)
+        if not fits(part):
+            print('The new version needs a new zip file. Ask Claude for it. The version you have starts now.')
+            return best
+        shutil.rmtree(folder, ignore_errors=True)
+        part.rename(folder)
+        return folder
+    except Exception as error:  # an update must never keep the software from starting
+        print(f'Could not look for a new version ({error}). The version you have starts now.')
+        return best
+
+
 def database_login():
     """The password of our own MySQL user. The first time, makes the database and that user."""
     import pymysql
@@ -53,7 +94,7 @@ def database_login():
         except pymysql.OperationalError as error:
             if error.args[0] not in (1044, 1045, 1049):  # not a refusal: MySQL is off or not reachable
                 raise Stop(NO_ANSWER) from error
-        print(f'\nThis version needs the database "{DATABASE}". To make it, it must connect to MySQL once more.')
+        print(f'\nThe software may not open the database {DATABASE} yet, so it must connect to MySQL once more.')
     print('\nType the MySQL root password that you chose when you installed MySQL.')
     print('Nothing shows while you type. It is used only now and is not saved.\n')
     while True:
@@ -66,7 +107,7 @@ def database_login():
             print('MySQL says this password is wrong. Try again.')
     password = secrets.token_hex(24) + '-Aa1'  # all kinds of letters, in case MySQL checks passwords
     with root, root.cursor() as sql:
-        sql.execute("select count(*), sum(table_name = 'users') from information_schema.tables where table_schema = %s", (DATABASE,))
+        sql.execute("select count(*), sum(table_name in ('users', 'auth_user')) from information_schema.tables where table_schema = %s", (DATABASE,))
         tables, ours = sql.fetchone()
         if tables and not ours:
             raise Stop(f'MySQL already has another database named {DATABASE}. Nothing was changed. Tell Claude about it.')
@@ -75,8 +116,8 @@ def database_login():
             sql.execute(f"create user if not exists '{DB_USER}'@'{host}' identified by %s", (password,))
             sql.execute(f"alter user '{DB_USER}'@'{host}' identified by %s", (password,))
             sql.execute(f"grant all on {DATABASE}.* to '{DB_USER}'@'{host}'")
-            if sql.execute('show databases like %s', (OLD_DATABASE,)):
-                sql.execute(f"grant select on {OLD_DATABASE}.* to '{DB_USER}'@'{host}'")
+            if sql.execute('show databases like %s', (SECOND_DATABASE,)):
+                sql.execute(f"grant all on {SECOND_DATABASE}.* to '{DB_USER}'@'{host}'")
     saved.write_text(json.dumps({'password': password}))
     return password
 
@@ -99,8 +140,7 @@ def prepare():
     import django
     django.setup()
     from django.core.management import call_command
-    call_command('make_tables')
-    call_command('carry_over', OLD_DATABASE)
+    call_command('one_database', SECOND_DATABASE, DATA / 'backup')
 
 
 def first_user():
@@ -124,6 +164,10 @@ def first_user():
 
 
 def main():
+    if 'KALYANI_VERSION_CHOSEN' not in os.environ:
+        folder = newest()
+        if folder != APP:
+            sys.exit(subprocess.call([sys.executable, '-E', '-s', str(folder / 'start.py')], env=os.environ | {'KALYANI_VERSION_CHOSEN': '1'}))
     now = running()
     if now and now != VERSION:
         raise Stop('An older Kalyani window is still open. Close that window, then double-click Start Kalyani again.')

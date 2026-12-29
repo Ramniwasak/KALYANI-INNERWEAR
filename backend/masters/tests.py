@@ -8,9 +8,10 @@ from django.contrib.auth.hashers import check_password
 from django.core.cache import cache
 from django.core.management import call_command
 from django.db import connection
+from django.utils import timezone
 from django.test import TestCase, override_settings
 
-from .management.commands.carry_over import build
+from .management.commands.one_database import bring_over, build
 from .models import MASTERS, Item, Vendor
 
 GOOD = 'green river 42'
@@ -149,6 +150,25 @@ class OldTests(TestCase):
                          {MASTERS['category']: {'c1': 'Lace'}, MASTERS['colour']: {}, MASTERS['unit']: {'u1': 'mtr'}, MASTERS['warehouse']: {}})
             self.assertEqual((item.code, item.name, item.kind, item.category_id, item.colour_id, item.unit_id, item.active, item.saved_on.isoformat()),
                              ('i1', 'Cotton', 'Fabric', 'Lace', None, 'mtr', 'Active', '2026-12-29T18:00:00+05:30'))
+
+
+    def test_two_databases_become_one(self):
+        colour, category, item = MASTERS['colour'], MASTERS['category'], MASTERS['item']
+        early, late = (timezone.make_aware(datetime(2026, 12, 29, h)) for h in (18, 21))
+        saved = {'saved_by': 'ram', 'saved_on': early}
+        colour.objects.create(code='c1', name='Rose', saved_by='ram', saved_on=late)
+        names = {}
+        added = bring_over(colour, [{'code': 'c1', 'name': 'Pink', **saved}, {'code': 'c2', 'name': 'Red', **saved}, {'code': 'c3', 'name': 'ROSE', **saved}], names)
+        self.assertEqual(added, (1, []))  # c1 has a newer name here, c3 is here already
+        bring_over(category, [{'code': 'k1', 'name': 'Lace', **saved}], names)
+        bring_over(MASTERS['unit'], [{'code': 'u1', 'name': 'mtr', **saved}], names)
+        names[MASTERS['warehouse']] = {}
+        given = {'code': 'i1', 'item_name': 'Net', 'fabric_or_material': 'Fabric', 'category_code': 'k1', 'colour_code': 'c1', 'unit_code': 'u1', **saved}
+        self.assertEqual(bring_over(item, [given], names), (1, []))
+        self.assertEqual(item.objects.get().colour_id, 'Rose')
+        self.assertEqual(bring_over(item, [given], names), (0, []))
+        other = given | {'item_name': 'Other net', 'saved_on': late}
+        self.assertEqual(bring_over(item, [other], names), (0, ['Other net']))
 
 
 class SameListTests(TestCase):
