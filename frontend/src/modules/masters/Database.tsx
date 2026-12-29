@@ -49,7 +49,7 @@ export const Database = ({ children }: { children: ReactNode }) => {
       {state === 'old' && <>
         <h1>This laptop needs the new version</h1>
         <p>An older Start Kalyani is running. Your data is safe in MySQL.</p>
-        <ol><li>Close its black window.</li><li>Double-click <b>Start Kalyani</b>. It gets the new version by itself.</li><li>Does this message come again? Then replace the two files in the folder <b>Kalyani MySQL Test</b> on the Desktop with the ones of the newest zip, and start again.</li></ol>
+        <ol><li>Close its black window.</li><li>Double-click <b>Start Kalyani</b>. Type <b>y</b> when it asks to get the new version.</li><li>Does this message come again? Then replace the two files in the folder <b>Kalyani MySQL Test</b> on the Desktop with the ones of the newest zip, and start again.</li></ol>
       </>}
       {state === 'error' && <><h1>Something went wrong</h1><p>{error}</p></>}
       {state === 'empty' && <>
