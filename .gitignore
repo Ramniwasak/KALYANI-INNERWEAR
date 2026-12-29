@@ -1,0 +1,13 @@
+node_modules
+dist
+*.local
+.env*
+.DS_Store
+
+# ERP exports hold real business data: never commit them
+*.xlsx
+*.xls
+*.csv
+__pycache__/
+*.sqlite3
+.venv/

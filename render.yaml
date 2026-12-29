@@ -1,0 +1,25 @@
+# Server and database on Render (free plans). Render asks for the values marked "sync: false"; they are never written here.
+# A free Render database stops 30 days after it is made and has no backups: change its plan before real data goes in.
+services:
+  - type: web
+    name: kalyani-production
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL # any PostgreSQL address works here, so the database can move later
+        fromDatabase:
+          name: kalyani-db
+          property: connectionString
+      - key: ADMIN_USER
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+databases:
+  - name: kalyani-db
+    plan: free
+    region: singapore
+    ipAllowList: [] # only the server can reach it, not the internet
