@@ -3,7 +3,7 @@ import * as act from './actions'
 import type { DataRow } from './formats'
 import { lotsInTwoPlaces } from './godown'
 import { piecesFromFabric, splitBySize, stockOf, toDispatch, toReceive, total, vendorMaterial } from './logic'
-import { checkUpload, eachRow, MASTERS, masterDef, rowErrors, uploadRows } from './masters'
+import { checkUpload, eachRow, sizeNumber, MASTERS, masterDef, rowErrors, uploadRows } from './masters'
 import { REPORTS } from './reports'
 import { sampleState } from '../sample/sample'
 import { softwareSources } from './sources'
@@ -184,6 +184,9 @@ describe('reports', () => {
 })
 
 describe('masters', () => {
+  it('knows the number of a panty size', () => {
+    expect(['XS', 'S', 'M', '5XL', '28'].map(sizeNumber)).toEqual([30, 32, 34, 46, 28])
+  })
   it('makes one article line for each colour and cup', () => {
     const def = masterDef('article')
     expect(eachRow(def, { name: 'N', colour: 'a,b', cup: 'x,y' }).map(r => `${r.name}${r.colour}${r.cup}`)).toEqual(['Nax', 'Nay', 'Nbx', 'Nby'])

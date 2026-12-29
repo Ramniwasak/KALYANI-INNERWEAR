@@ -131,6 +131,12 @@ MASTERS = {
     'category': Category, 'colour': Colour, 'unit': Unit, 'warehouse': Warehouse, 'bin': Bin, 'table': CuttingTable,
     'cup': Cup, 'vendor': Vendor, 'item': Item, 'fgCategory': ArticleCategory, 'article': Article,
 }
+#: The sizes an article can have. A panty size has a number too (S = 32 ... 5XL = 46). The same lists are in
+#: frontend/src/domain/masters.ts.
+SIZES = {
+    'Bra': [str(n) for n in range(28, 53, 2)],
+    'Panty': ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'],
+}
 CHOICES = {
     ('item', 'kind'): ['Fabric', 'Material'], ('item', 'lifoFifo'): ['LIFO', 'FIFO'], ('item', 'qcReq'): ['Yes', 'No'],
     ('item', 'active'): ['Active', 'Deactive'],

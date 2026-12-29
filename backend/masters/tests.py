@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from .management.commands.one_database import bring_over, build
 from .management.commands.remove_samples import SAMPLES, find
-from .models import MASTERS, Item, Vendor
+from .models import MASTERS, SIZES, Item, Vendor
 from .views import save_rows, to_json
 
 GOOD = 'green river 42'
@@ -143,6 +143,18 @@ class MasterTests(TestCase):
         self.assertEqual(sorted(MASTERS['article'].objects.values_list('code', 'mCode')),
                          [('a1', 'M00009'), ('article-0001', 'M00008'), ('article-0002', 'M00010'), ('article-0003', 'M-X1')])
 
+    def test_sizes_of_an_article(self):
+        self.copy()
+        new = {'name': 'NOVA', 'fgCategory': 'fgCategory1', 'colour': 'colour2'}
+        row = self.save('article', new)[1]['rows'][0]
+        for given, kept in (('34, 28,52', '28, 34, 52'), ('xxl,S, 5XL', 'S, 2XL, 5XL'), ('', '')):
+            row = self.save('article', row | {'sizes': given, 'remarks': given})[1]['rows'][0]
+            self.assertEqual(row['sizes'], kept)
+        for wrong, text in (('29', 'Size 29 is not in the list'), ('54, 30', 'Size 54 is'), ('30, S', 'cannot be together')):
+            code, data = self.save('article', row | {'sizes': wrong})
+            self.assertEqual(code, 400)
+            self.assertIn(text, data['message'])
+
     def test_upload_is_all_or_nothing(self):
         self.copy()
         code, data = self.save('colour', {'name': 'Pink'}, {'name': 'colour ONE'})
@@ -240,6 +252,8 @@ class SameListTests(TestCase):
         sheets = re.search(r'SHEETS = \[(.*?)\]', (source / 'navigation/modules.ts').read_text())[1]
         self.assertEqual(sorted(re.findall(r"'(\w+)'", sheets)), sorted(MASTERS))
         text = (source / 'domain/masters.ts').read_text()
+        for sizes in SIZES.values():
+            self.assertIn(' '.join(sizes), text)
         for master, model in MASTERS.items():
             for f in fields_of(model):
                 self.assertRegex(text, rf"['\"]{f.name}['\"]", f'{master}.{f.name}')

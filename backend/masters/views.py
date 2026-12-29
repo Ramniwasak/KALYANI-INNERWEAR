@@ -11,7 +11,7 @@ from rest_framework.response import Response
 
 from accounts.views import Base, Refused
 
-from .models import CHOICES, MASTERS, Article
+from .models import CHOICES, MASTERS, SIZES, Article
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
 LEVEL = 7
@@ -89,6 +89,19 @@ def once(model):
     return [f.name for f in fields_of(model) if f.unique]
 
 
+def read_sizes(text):
+    """'34, 32' -> '32, 34'. All of them bra sizes, or all of them panty sizes."""
+    given = [s.upper() for s in re.split(r'[\s,]+', text) if s]
+    given = {re.sub(r'^X{2,5}L$', lambda m: f'{len(m[0]) - 1}XL', s) for s in given}  # XXL is 2XL
+    for sizes in SIZES.values():
+        if given <= set(sizes):
+            return ', '.join(s for s in sizes if s in given)
+    wrong = sorted(given - {s for sizes in SIZES.values() for s in sizes})
+    if wrong:
+        raise Refused(f'Size {", ".join(wrong)} is not in the list. Bra: 28 to 52, even numbers. Panty: XS to 5XL')
+    raise Refused('Bra sizes and panty sizes cannot be together in one article')
+
+
 def read(master, field, value, links):
     """Checks one value that came from a screen. Raises Refused with a text for the person."""
     text = str(value if value is not None else '').strip()
@@ -120,6 +133,8 @@ def read(master, field, value, links):
         raise Refused(f'{label(field)} must be {" or ".join(CHOICES[master, field.name])}')
     if field.name == 'password':
         return make_password(text)
+    if field.name == 'sizes':
+        return read_sizes(text)
     if field.name == 'mCode':
         text = text.upper()
         if not re.fullmatch(r'M[A-Z0-9\-/]+', text):
