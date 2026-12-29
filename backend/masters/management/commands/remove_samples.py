@@ -24,7 +24,7 @@ def find():
     samples = json.loads(SAMPLES.read_text(encoding='utf-8'))
     away, stay, used = {}, {}, {}
     for master, model in reversed(MASTERS.items()):  # rows that point to others come first
-        made_up = {r['id']: r for r in samples[master]}
+        made_up = {r['id']: r for r in samples.get(master, [])}  # the article masters never had samples
         rows = list(model.objects.all())
         links = [f for f in model._meta.local_fields if isinstance(f, models.ForeignKey)]
         away[master] = []

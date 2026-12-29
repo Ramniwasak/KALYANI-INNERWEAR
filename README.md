@@ -14,7 +14,7 @@ This repository is public. Never put real business data, passwords, keys or a da
 | --- | --- |
 | `frontend/` | Screens: React, TypeScript, Vite, Material UI. More in [its README](frontend/README.md) |
 | `backend/` | Server: Django REST, PostgreSQL. It also hands out the built screens |
-| `sql/tables.sql` | The 10 MySQL tables as SQL, only for reading. Make it again when a table changes |
+| `sql/tables.sql` | The 12 MySQL tables as SQL, only for reading. Make it again when a table changes |
 | `laptop/` | Makes a folder that runs on one Windows computer for testing, with nothing to install |
 | `Dockerfile`, `render.yaml` | For the cloud server |
 
@@ -38,7 +38,7 @@ Checks: `python manage.py test` in `backend/`, and `npm test` in `frontend/`.
 
 After a change, raise `laptop/version.txt`, build again and commit. The build also writes `laptop/update/`, which the live page serves: from version 6 on, Start Kalyani looks there first and offers a newer version. It gets it only when the person types y. So whoever can push to this repository decides what runs on the laptops. A change of Python or `laptop/requirements.txt` still needs the two files copied by hand.
 
-The database has 10 tables and nothing else: `items`, `vendors`, `colours`, `units`, `warehouses`, `bins`, `tables`, `categories`, `cups` and `users`. They show names in place of codes, and who saved a row last and when. The first start of version 6 writes a backup into `data/backup`, brings over the rows of versions 1 to 5 and takes their tables away (`one_database.py`). Version 8 also removes the made-up rows of the first versions, unless somebody changed them or uses them (`remove_samples.py`).
+The database has 12 tables and nothing else: `items`, `vendors`, `colours`, `units`, `warehouses`, `bins`, `tables`, `categories`, `cups`, `articles`, `article_categories` and `users`. One line of `articles` is one article in one colour and cup; it uses the same `colours` and `cups` as the rest. They show names in place of codes, and who saved a row last and when. The first start of version 6 writes a backup into `data/backup`, brings over the rows of versions 1 to 5 and takes their tables away (`one_database.py`). Version 8 also removes the made-up rows of the first versions, unless somebody changed them or uses them (`remove_samples.py`).
 
 Change data only in the software, not in Workbench, or its checks are skipped. The connection is one setting, `DATABASE_URL` (made in `laptop/start.py`), so another MySQL or PostgreSQL can take its place later.
 

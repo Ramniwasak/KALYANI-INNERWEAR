@@ -42,6 +42,7 @@ Unit = simple('Unit', 'units')
 Warehouse = simple('Warehouse', 'warehouses')
 CuttingTable = simple('CuttingTable', 'tables')
 Cup = simple('Cup', 'cups')
+ArticleCategory = simple('ArticleCategory', 'article_categories')
 
 
 class Bin(models.Model):
@@ -102,13 +103,33 @@ class Item(models.Model):
         db_table = 'items'
 
 
+class Article(models.Model):
+    """One line is one article in one colour and one cup, like an item code in the present ERP."""
+    code = code('article_code')
+    name = models.CharField(max_length=200, db_column='article_name')
+    fgCategory = link(ArticleCategory, db_column='category')
+    brand = text('brand')
+    colour = link(Colour, db_column='colour')
+    cup = link(Cup, db_column='cup', null=True)
+    sizes = text('sizes', 200)
+    active = models.CharField(max_length=10, default='Active', db_column='status')
+    remarks = text('remarks', 1000)
+    saved_by = saved_by()
+    saved_on = models.DateTimeField()
+
+    class Meta:
+        db_table = 'articles'
+        constraints = [UniqueConstraint(fields=['name', 'colour', 'cup'], name='articles_once')]
+
+
 #: Name used by the screens -> table. A master stands after the ones it points to.
 MASTERS = {
     'category': Category, 'colour': Colour, 'unit': Unit, 'warehouse': Warehouse, 'bin': Bin, 'table': CuttingTable,
-    'cup': Cup, 'vendor': Vendor, 'item': Item,
+    'cup': Cup, 'vendor': Vendor, 'item': Item, 'fgCategory': ArticleCategory, 'article': Article,
 }
 CHOICES = {
     ('item', 'kind'): ['Fabric', 'Material'], ('item', 'lifoFifo'): ['LIFO', 'FIFO'], ('item', 'qcReq'): ['Yes', 'No'],
     ('item', 'active'): ['Active', 'Deactive'],
+    ('article', 'active'): ['Active', 'Deactive'],
     ('vendor', 'type'): ['Raw material', 'Job work', 'Stitching', 'Finished goods'],
 }

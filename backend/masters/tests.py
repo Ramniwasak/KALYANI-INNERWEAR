@@ -18,12 +18,13 @@ from .views import save_rows, to_json
 
 GOOD = 'green river 42'
 NAMES = {k: [{'id': f'{k}1', 'name': f'{k} one'}, {'id': f'{k}2', 'name': f'{k} two'}] for k in (
-    'category', 'colour', 'unit', 'warehouse', 'table', 'cup')}
+    'category', 'colour', 'unit', 'warehouse', 'table', 'cup', 'fgCategory')}
 BROWSER = NAMES | {
     'bin': [{'id': 'bi1', 'name': 'F-01', 'warehouse': 'warehouse1'}],
     'item': [{'id': 'i1', 'name': 'Cotton', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1', 'colour': 'colour2'},
              {'id': 'i10', 'name': 'Hook', 'kind': 'Material', 'category': 'category2', 'unit': 'unit2', 'colour': ''}],
     'vendor': [{'id': 'V006', 'name': 'Fabrics', 'type': 'Raw material', 'phone': '', 'password': 'demo'}],
+    'article': [{'id': 'a1', 'name': 'KRISTEN', 'fgCategory': 'fgCategory1', 'colour': 'colour1', 'cup': 'cup1'}],
     'msl': [{'id': 'ms1', 'msl': '40'}],  # a master without a table is left out
 }
 
@@ -107,9 +108,25 @@ class MasterTests(TestCase):
             self.assertEqual(self.save('item', item | {'issuePrice': price})[0], 400, price)
         self.assertEqual(self.save('bin', {'name': 'f-01', 'warehouse': 'warehouse1'})[0], 400)
         self.assertEqual(self.save('bin', {'name': 'F-01', 'warehouse': 'warehouse2'})[0], 200)
-        for gone in ('nothing', 'article', 'terms'):
+        for gone in ('nothing', 'brand', 'terms'):
             self.assertEqual(self.save(gone, {'name': 'A'})[0], 404)
         self.assertEqual(self.save('item', 'text')[0], 400)
+
+    def test_article_uses_the_same_colours_and_cups(self):
+        self.copy()
+        new = {'name': 'NOVA', 'fgCategory': 'fgCategory2', 'brand': 'B', 'sizes': '30, 32', 'cup': 'cup2'}
+        code, data = self.save('article', new | {'colour': 'colour1'}, new | {'colour': 'colour2'}, new | {'colour': 'colour2', 'cup': ''})
+        self.assertEqual((code, [r['id'] for r in data['rows']]), (200, ['article-0001', 'article-0002', 'article-0003']))
+        self.assertEqual((data['rows'][2]['cup'], data['rows'][0]['active']), ('', 'Active'))
+        code, again = self.save('article', new | {'colour': 'colour2', 'cup': 'cup1'}, new | {'name': 'nova', 'colour': 'colour2'})
+        self.assertEqual((code, again['message']), (400, 'nova, colour two, cup two: Already in this master. Nothing was saved.'))
+        for change in ({'colour': ''}, {'colour': 'zz'}, {'fgCategory': 'category1'}, {'cup': ''}, {'active': 'Off'}):
+            self.assertEqual(self.save('article', new | {'colour': 'colour2'} | change)[0], 400, change)
+        self.save('colour', {'id': 'colour1', 'name': 'Rose'})
+        self.save('fgCategory', {'id': 'fgCategory2', 'name': 'Bra'})
+        with connection.cursor() as c:
+            c.execute("select article_name, category, colour, cup, sizes, saved_by from articles where article_code = 'article-0001'")
+            self.assertEqual(c.fetchone(), ('NOVA', 'Bra', 'Rose', 'cup two', '30, 32', 'meena'))
 
     def test_upload_is_all_or_nothing(self):
         self.copy()
@@ -178,7 +195,7 @@ class SampleTests(TestCase):
         samples = json.loads(SAMPLES.read_text())
         user = get_user_model().objects.create_user('ram', 'sample pass 77')
         for master in MASTERS:
-            save_rows(master, samples[master], user, copied=True)
+            save_rows(master, samples.get(master, []), user, copied=True)
         self.user = user
 
     def test_untouched_samples_all_go(self):
