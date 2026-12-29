@@ -8,3 +8,6 @@ dist
 *.xlsx
 *.xls
 *.csv
+__pycache__/
+*.sqlite3
+.venv/

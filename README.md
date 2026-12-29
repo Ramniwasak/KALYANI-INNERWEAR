@@ -1,73 +1,53 @@
 # Kalyani Production
 
-Screens of the production software, from masters and purchase order to WIP packing and scan out, with reports and the vendor login. It works on phones and computers.
+Production software for Kalyani. A web app for phones and computers.
 
-**This is the frontend only.** There is no server yet. All data is made-up sample data and is saved only in the browser you use, so two people do not see each other's entries.
+**Working now:** login. Nobody can open the software without a user name and password. The admin adds people, gives new passwords and turns logins off on the Users page. Other screens come one by one.
 
-## Run it
+The new software is in `web/`, `backend/` and `laptop/`. The old screens are in `frontend/` (see [its README](frontend/README.md)). GitHub Pages shows them from the files in the top folder: `index.html`, `assets/`, the icons, `manifest.webmanifest`, `sw.js` and `.nojekyll`. Do not move or delete those, or the live site stops.
 
-Needs Node.js 22 or newer. Run these inside `frontend/`.
-
-```
-npm install
-npm run dev      # open the address it prints
-npm test         # checks the workflow rules
-npm run build    # makes the web page in the top folder of the repository
-```
-
-## Web page
-
-GitHub Pages shows the files in the top folder of this branch and does not build them. So after every change run `npm run build` and commit the files it writes in the top folder too (`index.html`, `assets/`, icons, `manifest.webmanifest`, `sw.js`), or the web page stays old. Do not edit those by hand; the page to edit is `frontend/index.html`.
-
-The page can be installed on a phone or computer and opens without internet after the first visit.
-
-Vendor login (sample): `V001` material, `V003` job work, `V004` stitching. Password `demo`.
-
-## Real figures from the present ERP
-
-**Reports > Your ERP files** opens the Excel and CSV reports of the present ERP: fabric issue, cut plan summary, lot making, Cutted 1, Cutted 2, vendor inline, stock report and all godown shortage. The software knows each file by its column names. The files stay in the browser (IndexedDB) and are never sent anywhere. **Never commit such a file or its figures here.**
-
-The software's own reports use the same column names and size columns, and both go through the same calculation.
-
-## Where things are
-
-Everything is in `frontend/src`.
+This repository is public. Never put real business data, passwords, keys or a database address in it.
 
 | Folder | What is in it |
 | --- | --- |
-| `navigation/modules.ts` | The three levels of tabs: main tab, sub-tab, page, with counts and reports |
-| `app/pages.tsx` | Which screen opens for each page |
-| `app/theme.ts`, `app/styles.css` | Colours, sizes and layout |
-| `layout/` | Top bar, tabs, open pages, search, phone menu |
-| `components/` | Shared parts: data table, forms, scan box, camera, records, Excel |
-| `modules/` | Screens, one folder for each module |
-| `domain/` | Rules without any screen: `actions.ts` (every change), `logic.ts` (BOM, balances, shortages), `reports.ts`, `godown.ts` (All godown report), `files.ts` (ERP files), `types.ts` (shape of the data) |
-| `api/` | Saves data in the browser. The Django REST server will replace this folder |
-| `sample/` | Made-up data |
+| `web/` | Screens: React, TypeScript, Vite |
+| `backend/` | Server: Django REST, PostgreSQL. It also hands out the built screens |
+| `laptop/` | Makes a folder that runs on one Windows computer for testing, with nothing to install |
+| `Dockerfile`, `render.yaml` | For the cloud server |
 
-To add a page, add it to `navigation/modules.ts` and give it a screen in `app/pages.tsx`. To add a report, add it to `domain/reports.ts` and put its id on its page in `navigation/modules.ts`.
+## Run on your own computer
 
-## Before real use
+Needs Python 3.12 or newer and Node 22 or newer.
 
-- The vendor login is a sample. Passwords are kept in the browser and are not safe. The server must check them.
-- There is no login or role for office users yet, so the history of a record shows what was done and when, but not by whom.
-- The server (Django REST with SQL Server) is not started. The browser must never connect to SQL Server directly.
-- Do not put real vendors, articles or stock figures in this repository.
+    cd web && npm install && npm run build
+    cd ../backend && pip install -r requirements.txt
+    export DEBUG=1 ADMIN_USER=me ADMIN_PASSWORD='eight letters or more'
+    python manage.py migrate && python manage.py createcachetable && python manage.py setup_admin
+    python manage.py runserver
 
-## Not decided yet
+Open http://127.0.0.1:8000. Without `DATABASE_URL` the data is in a small SQLite file. While changing screens, run `npm run dev` in `web/` too and open the address it prints.
 
-The screens show the present choice; change it when the rule is decided.
+Checks: `python manage.py test` in `backend/`, and `npm run build` in `web/`.
 
-- These pages are empty until their meaning is decided. They have `confirm` in `navigation/modules.ts`: Final quantity, Fabric average, Fabric consumption, Inline QC, Final QC, Delivery tracking.
-- Main stock, dispatch stock and articles come from the FG software and are only shown here.
-- Rejected job work, stitched goods and imported goods stay on hold. Only raw material has new price or debit note.
-- Imported finished goods follow gate entry, MR and QC.
-- Scan out is for one goods ID at a time, not for a piece, box or carton.
-- Vendors do not see rates.
-- The All godown report uses the formulas of the ERP's shortage report. These rules can be switched on the report itself:
-  - Brands that are not in the shortage report are left out.
-  - ASTER fabric is taken as lining, so it does not add pieces.
-  - A bag with an EntryNo still counts as Inline.
-  - The calculation of the seven empty columns up to Cut_Now is only a proposal and is off at the start.
-- The master code (MChallanNo, M.code) is taken as the person who cuts.
-- Article restriction (M17) is only a list.
+## Test on a Windows laptop
+
+`sh laptop/build.sh OUT` makes `Start Kalyani.bat` and `kalyani-app.zip` in the folder OUT. Copy both to the laptop and double-click the first. It carries its own Python. The data goes to the MySQL on that laptop, in a new database `kalyani_test`. The first start asks for the MySQL root password once, makes the database and a MySQL user for it, and does not keep the root password. The passwords it needs later stay in the folder `data` beside the start file, never in this repository. Only that laptop can open the software. After a change, build again with a higher number in `laptop/version.txt`.
+
+To see the saved users, run this in MySQL Workbench: `select id, username, is_active, last_login from kalyani_test.auth_user;`
+
+## Login rules
+
+- Passwords are stored only as a hash. They need 8 letters or more and cannot be only numbers or a common password.
+- 8 wrong tries on one user name stop that name for 15 minutes.
+- A login ends 12 hours after the last use. A new password or turning a user off ends that person's open logins at once.
+- Every new API view needs a login by default. Only `me` and `login` are open.
+- `ADMIN_USER` and `ADMIN_PASSWORD` make the first user only. If the admin password is lost: `python manage.py changepassword NAME`, with `DATABASE_URL` set.
+
+## Put it in the cloud
+
+GitHub Pages cannot run the server. [Render](https://render.com) runs both the server and the database from `render.yaml`:
+
+1. Open https://render.com/deploy?repo=https://github.com/Ramniwasak/KALYANI-INNERWEAR and log in.
+2. Type `ADMIN_USER` and `ADMIN_PASSWORD` there only, and start it.
+
+The free database stops 30 days after it is made, is deleted 14 days later, and has no backups. Move to a paid plan before real data goes in. To use another PostgreSQL, change `DATABASE_URL` in `render.yaml`.
