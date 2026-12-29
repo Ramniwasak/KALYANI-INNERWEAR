@@ -4,7 +4,7 @@ import type { Row, Sku, State } from './types'
 export interface FieldDef {
   key: string
   label: string
-  kind?: 'text' | 'number' | 'ref' | 'refs' | 'choice' | 'sizes'
+  kind?: 'text' | 'number' | 'ref' | 'refs' | 'choice'
   /** master the value points to (ref, refs) */
   to?: string
   choices?: string[]
@@ -13,9 +13,6 @@ export interface FieldDef {
   secret?: boolean
   /** Offers what other rows already have, but anything can be typed. */
   suggest?: boolean
-  /** In a new row several can be chosen. Each one becomes its own row. */
-  many?: boolean
-  hint?: string
   /** The value of a new row. */
   start?: string
 }
@@ -97,12 +94,12 @@ export const MASTERS: MasterDef[] = [
       ref('warehouse', 'Warehouse', 'warehouse', true), { ...num('minStock', 'Min Stock'), optional: true }, { ...num('reorderQty', 'Reorder Qty'), optional: true },
       { key: 'lifoFifo', label: 'Lifo/Fifo', kind: 'choice', choices: ['LIFO', 'FIFO'], optional: true }, { key: 'qcReq', label: 'QC Req.', kind: 'choice', choices: ['Yes', 'No'], optional: true },
       { key: 'active', label: 'Active/Deactive', kind: 'choice', choices: ['Active', 'Deactive'], optional: true, start: 'Active' }, text('remarks', 'Remarks')] },
-  { key: 'article', no: 'M25', name: 'Article', group: 'Main masters', unique: ['name', 'colour', 'cup', 'type'],
-    note: 'One line is one article in one colour and cup, with its own Article Code. Type tells a finished good from production. Colours and cups come from the Colour and Cup masters.',
-    fields: [{ key: 'type', label: 'Type', kind: 'choice', choices: ['Finished Good', 'Production'] }, text('brand', 'Brand', true), ref('fgCategory', 'Article Category', 'fgCategory'), { key: 'name', label: 'Article Name', suggest: true },
-      { ...ref('colour', 'Colour', 'colour'), many: true }, { ...ref('cup', 'Cup', 'cup', true), many: true },
-      text('hsnCode', 'HSN Code', true), text('packingType', 'Packing Type', true),
-      { ...text('sizes', 'Sizes'), kind: 'sizes' },
+  { key: 'article', no: 'M25', name: 'Article', group: 'Main masters', unique: ['name', 'colour', 'cup', 'type', 'size'],
+    note: 'Every colour and cup of an article has its own Item Code. Every size of it has its own line, with barcode and prices.',
+    fields: [ref('brand', 'Brand', 'brand', true), ref('fgCategory', 'Article Category', 'fgCategory'), text('barcode', 'Barcode'), { key: 'name', label: 'Article Name' },
+      ref('cup', 'Cup', 'cup', true), ref('colour', 'Colour', 'colour'), { key: 'size', label: 'Size', kind: 'choice', choices: [...SIZES.Bra, ...SIZES.Panty] },
+      { ...num('mrp', 'MRP'), optional: true }, { ...num('wsp', 'WSP'), optional: true }, { ...num('boxMrp', 'Box MRP'), optional: true }, { ...num('packingQty', 'Packing Qty'), optional: true },
+      { key: 'type', label: 'Type', kind: 'choice', choices: ['Finished Good', 'Production'] }, text('hsnCode', 'HSN Code', true), text('packingType', 'Packing Type', true),
       { key: 'active', label: 'Active/Deactive', kind: 'choice', choices: ['Active', 'Deactive'], optional: true, start: 'Active' }, text('remarks', 'Remarks')] },
   { key: 'vendor', no: 'M26', name: 'Vendor', group: 'Main masters', unique: ['name'],
     note: 'A new vendor gets a vendor ID by itself. The vendor signs in with that ID and the password you set here.',
@@ -133,9 +130,11 @@ export const fieldText = (s: State, f: FieldDef, row: Row): string => {
   return v
 }
 
-/** The rows of one filled form: one for each colour and cup that was chosen. */
-export const eachRow = (def: MasterDef, v: Record<string, string>): Record<string, string>[] =>
-  def.fields.filter(f => f.many).reduce<Record<string, string>[]>((rows, f) => rows.flatMap(r => (r[f.key] ?? '').split(',').map(id => ({ ...r, [f.key]: id }))), [v])
+/** The details of an article that only one size has. All other details are the same on all sizes of an item code. */
+export const PRICES = ['mrp', 'wsp', 'boxMrp']
+/** The lines of a new article: every colour in every cup in every size. No cup is one line without a cup. */
+export const articleLines = (same: Record<string, string>, colours: string[], cups: string[], sizes: string[], prices: Record<string, Record<string, string>>): Record<string, string>[] =>
+  colours.flatMap(colour => (cups.length ? cups : ['']).flatMap(cup => sizes.map(size => ({ ...same, colour, cup, size, ...prices[size] }))))
 
 /** Problems that stop a row from being saved. `others` are the rows it must not repeat. */
 export const rowErrors = (def: MasterDef, row: Record<string, string>, others: Row[]): string[] => {

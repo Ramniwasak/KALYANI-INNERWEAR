@@ -11,17 +11,19 @@ from rest_framework.response import Response
 
 from accounts.views import Base, Refused
 
+from . import articles
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 7
+LEVEL = 8
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
     'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
     'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)', 'minStock': 'Min Stock', 'reorderQty': 'Reorder Qty',
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
-    'kind': 'Fabric or material', 'fgCategory': 'Article category', 'packingType': 'Packing Type'}
-OWN = ('code', 'saved_by', 'saved_on')
+    'kind': 'Fabric or material', 'fgCategory': 'Article category', 'packingType': 'Packing Type',
+    'mrp': 'MRP', 'wsp': 'WSP', 'boxMrp': 'Box MRP', 'packingQty': 'Packing Qty'}
+OWN = ('code', 'itemCode', 'saved_by', 'saved_on')
 #: One save at a time. The server is one process, so this also gives every new row its own number.
 ONE = threading.Lock()
 
@@ -76,7 +78,7 @@ def to_json(rows, model, codes=None):
         return plain(value) if isinstance(field, models.DecimalField) else str(value)
 
     return [{'id': r.code, **{f.name: show(f, back, r) for f, back in fields}, 'savedBy': r.saved_by,
-             'savedOn': stamp(r.saved_on)} for r in rows]
+             'savedOn': stamp(r.saved_on), **({'itemCode': r.itemCode} if hasattr(r, 'itemCode') else {})} for r in rows]
 
 
 def once(model):
@@ -84,19 +86,6 @@ def once(model):
     if model._meta.constraints:
         return model._meta.constraints[0].fields
     return [f.name for f in fields_of(model) if f.unique]
-
-
-def read_sizes(text):
-    """'34, 32' -> '32, 34'. All of them bra sizes, or all of them panty sizes."""
-    given = [s.upper() for s in re.split(r'[\s,]+', text) if s]
-    given = {re.sub(r'^X{2,5}L$', lambda m: f'{len(m[0]) - 1}XL', s) for s in given}  # XXL is 2XL
-    for sizes in SIZES.values():
-        if given <= set(sizes):
-            return ', '.join(s for s in sizes if s in given)
-    wrong = sorted(given - {s for sizes in SIZES.values() for s in sizes})
-    if wrong:
-        raise Refused(f'Size {", ".join(wrong)} is not in the list. Bra: 28 to 52, even numbers. Panty: XS to 5XL')
-    raise Refused('Bra sizes and panty sizes cannot be together in one article')
 
 
 def read(master, field, value, links):
@@ -123,15 +112,18 @@ def read(master, field, value, links):
             raise Refused(f'{label(field)} cannot be more than 100')
         if number >= 10 ** 10:
             raise Refused(f'{label(field)} is too big')
-        if number != round(number, 4):
-            raise Refused(f'{label(field)} can have only 4 digits after the point')
-        return round(number, 4)
+        places = field.decimal_places
+        if number != round(number, places):
+            raise Refused(f'{label(field)} can have only {places} digits after the point' if places else f'{label(field)} must be a whole number')
+        return round(number, places)
+    if field.name == 'size':
+        text = re.sub(r'^X{2,5}L$', lambda m: f'{len(m[0]) - 1}XL', text.upper())  # XXL is 2XL
+        if not any(text in sizes for sizes in SIZES.values()):
+            raise Refused(f'Size {text} is not in the list. Bra: 28 to 52, even numbers. Panty: XS to 5XL')
     if (master, field.name) in CHOICES and text not in CHOICES[master, field.name]:
         raise Refused(f'{label(field)} must be {" or ".join(CHOICES[master, field.name])}')
     if field.name == 'password':
         return make_password(text)
-    if field.name == 'sizes':
-        return read_sizes(text)
     if len(text) > field.max_length:
         raise Refused(f'{label(field)} is too long: {field.max_length} letters at most')
     return text
@@ -172,7 +164,7 @@ def save_rows(master, rows, user, copied=False):
         return tuple(str(getattr(r, attname[k])).lower() for k in keys)
 
     taken = {same(r): r.code for r in old.values()}
-    add, change, renamed = [], [], []
+    add, change, renamed, before_all = [], [], [], {}
     for data in rows:
         code = str(data.get('id') or '')
         try:
@@ -185,6 +177,8 @@ def save_rows(master, rows, user, copied=False):
                 raise Refused('Wrong code')
             fresh = row is None
             before = None if fresh else same(row)
+            if not fresh:
+                before_all[code] = {a: getattr(row, a) for a in attname.values()}
             row = row or model(code=code)
             changed = False
             for f in fields:
@@ -205,8 +199,8 @@ def save_rows(master, rows, user, copied=False):
             if len(rows) == 1:
                 raise
             what = data.get('name') or code or f'Line {rows.index(data) + 1}'
-            if master == 'article':  # the same name stands on many lines, so say which colour and cup
-                what = ', '.join([what, *(links[k][data[k]] for k in ('colour', 'cup') if data.get(k) in links[k])])
+            if master == 'article':  # the same name stands on many lines, so say which colour, cup and size
+                what = ', '.join([what, *(links[k][data[k]] for k in ('colour', 'cup') if data.get(k) in links[k]), *([str(data['size'])] if data.get('size') else [])])
             raise Refused(f'{what}: {error.message}. Nothing was saved.')
         if before and before != mine:
             del taken[before]
@@ -218,13 +212,18 @@ def save_rows(master, rows, user, copied=False):
     if add and not copied:
         for row, code in zip(add, new_codes(master, model, len(add))):
             row.code = code
+    if master == 'article':
+        for row in articles.settle(add, change, old, before_all, fields, Refused, label):
+            row.saved_by, row.saved_on = by, now
+            change.append(row)
+        articles.number(add + change, [*old.values(), *add])
     try:
         with transaction.atomic():
             model.objects.bulk_create(add, batch_size=500)
             if change:
                 model.objects.bulk_update(change, [f.name for f in fields] + ['saved_by', 'saved_on'], batch_size=200)
     except IntegrityError:
-        raise Refused('A line is already in this master. Nothing was saved.')
+        raise Refused('A line%s is already in this master. Nothing was saved.' % (' or a barcode' if master == 'article' else ''))
     rename_links(model, renamed)
     return add + change
 

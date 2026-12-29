@@ -10,6 +10,14 @@ from django.db import connection, models
 from masters.models import MASTERS
 
 
+def add_columns(cursor, model):
+    there = {c.name for c in connection.introspection.get_table_description(cursor, model._meta.db_table)}
+    for field in model._meta.local_fields:
+        if field.column not in there:
+            with connection.schema_editor() as editor:
+                editor.add_field(model, field)
+
+
 class Command(BaseCommand):
     help = __doc__
 
@@ -20,18 +28,9 @@ class Command(BaseCommand):
                 if table not in connection.introspection.table_names(cursor):
                     with connection.schema_editor() as editor:
                         editor.create_model(model)
-                there = {c.name for c in connection.introspection.get_table_description(cursor, table)}
-                for field in model._meta.local_fields:
-                    if field.column not in there:
-                        with connection.schema_editor() as editor:
-                            editor.add_field(model, field)
+                add_columns(cursor, model)
                 if connection.vendor != 'sqlite':
                     self.links(cursor, model)
-                if table == 'articles' and 'articles_once' in connection.introspection.get_constraints(cursor, table):
-                    # Version 9 had this rule without the type
-                    with connection.schema_editor() as editor:
-                        editor.add_constraint(model, model._meta.constraints[0])
-                        editor.execute('alter table articles drop index articles_once' if connection.vendor == 'mysql' else 'drop index articles_once')
 
     @staticmethod
     def links(cursor, model):

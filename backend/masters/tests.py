@@ -18,7 +18,7 @@ from .views import save_rows, to_json
 
 GOOD = 'green river 42'
 NAMES = {k: [{'id': f'{k}1', 'name': f'{k} one'}, {'id': f'{k}2', 'name': f'{k} two'}] for k in (
-    'category', 'colour', 'unit', 'warehouse', 'table', 'cup', 'fgCategory')}
+    'category', 'colour', 'unit', 'warehouse', 'table', 'cup', 'brand', 'fgCategory')}
 BROWSER = NAMES | {
     'bin': [{'id': 'bi1', 'name': 'F-01', 'warehouse': 'warehouse1'}],
     'item': [{'id': 'i1', 'name': 'Cotton', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1', 'colour': 'colour2'},
@@ -108,46 +108,50 @@ class MasterTests(TestCase):
             self.assertEqual(self.save('item', item | {'issuePrice': price})[0], 400, price)
         self.assertEqual(self.save('bin', {'name': 'f-01', 'warehouse': 'warehouse1'})[0], 400)
         self.assertEqual(self.save('bin', {'name': 'F-01', 'warehouse': 'warehouse2'})[0], 200)
-        for gone in ('nothing', 'brand', 'terms'):
+        for gone in ('nothing', 'season', 'terms'):
             self.assertEqual(self.save(gone, {'name': 'A'})[0], 404)
         self.assertEqual(self.save('item', 'text')[0], 400)
 
-    def test_article_uses_the_same_colours_and_cups(self):
+    def article(self, **more):
+        return {'name': 'NOVA', 'brand': 'brand1', 'fgCategory': 'fgCategory2', 'type': 'Production', 'colour': 'colour1', 'cup': 'cup1', 'size': '30'} | more
+
+    def test_one_item_code_for_each_colour_and_cup(self):
         self.copy()
-        new = {'name': 'NOVA', 'fgCategory': 'fgCategory2', 'brand': 'B', 'sizes': '30, 32', 'cup': 'cup2'}
-        code, data = self.save('article', new | {'colour': 'colour1'}, new | {'colour': 'colour2'}, new | {'colour': 'colour2', 'cup': ''})
-        self.assertEqual((code, [r['id'] for r in data['rows']]), (200, ['article-0001', 'article-0002', 'article-0003']))
-        self.assertEqual((data['rows'][2]['cup'], data['rows'][0]['active']), ('', 'Active'))
-        code, again = self.save('article', new | {'colour': 'colour2', 'cup': 'cup1'}, new | {'name': 'nova', 'colour': 'colour2'})
-        self.assertEqual((code, again['message']), (400, 'nova, colour two, cup two: Already in this master. Nothing was saved.'))
-        for change in ({'colour': ''}, {'colour': 'zz'}, {'fgCategory': 'category1'}, {'cup': ''}, {'active': 'Off'}):
-            self.assertEqual(self.save('article', new | {'colour': 'colour2'} | change)[0], 400, change)
+        lines = [self.article(colour=c, cup=u, size=z, mrp=m, wsp='200.5', boxMrp='2400', packingQty='6')
+                 for c in ('colour1', 'colour2') for u in ('cup1', 'cup2') for z, m in (('30', '299'), ('32', '319'))]
+        code, data = self.save('article', *lines)
+        rows = data['rows']
+        self.assertEqual((code, [r['itemCode'] for r in rows]), (200, ['A0002', 'A0002', 'A0003', 'A0003', 'A0004', 'A0004', 'A0005', 'A0005']))
+        self.assertEqual([(r['size'], r['mrp'], r['wsp'], r['boxMrp'], r['packingQty']) for r in rows[:2]], [('30', '299', '200.5', '2400', '6'), ('32', '319', '200.5', '2400', '6')])
+        self.assertEqual(len({r['barcode'] for r in rows}), 8)
+        self.assertEqual(rows[0]['barcode'], '2900000000025')  # EAN-13 with its check digit
+        code, again = self.save('article', self.article(name='nova', size='34'), self.article(name='nova'))
+        self.assertEqual((code, again['message']), (400, 'nova, colour one, cup one, 30: Already in this master. Nothing was saved.'))
+        for change in ({'colour': ''}, {'fgCategory': 'category1'}, {'brand': 'zz'}, {'size': '29'}, {'type': 'M'}, {'mrp': '-1'}, {'mrp': '1.234'}, {'packingQty': '1.5'}):
+            self.assertEqual(self.save('article', self.article(size='36') | change)[0], 400, change)
         self.save('colour', {'id': 'colour1', 'name': 'Rose'})
-        self.save('fgCategory', {'id': 'fgCategory2', 'name': 'Bra'})
+        self.save('brand', {'id': 'brand1', 'name': 'Kalyani'})
         with connection.cursor() as c:
-            c.execute("select article_name, category, colour, cup, sizes, saved_by from articles where article_code = 'article-0001'")
-            self.assertEqual(c.fetchone(), ('NOVA', 'Bra', 'Rose', 'cup two', '30, 32', 'meena'))
+            c.execute("select brand, category, item_code, article_name, cup, colour, size, saved_by from articles where barcode = '2900000000025'")
+            self.assertEqual(c.fetchone(), ('Kalyani', 'fgCategory two', 'A0002', 'NOVA', 'cup one', 'Rose', '30', 'meena'))
 
-    def test_type_of_an_article(self):
+    def test_the_sizes_of_an_item_stay_the_same(self):
         self.copy()
-        new = {'name': 'NOVA', 'fgCategory': 'fgCategory2', 'colour': 'colour1', 'hsnCode': '6212', 'packingType': 'Box'}
-        rows = self.save('article', new | {'type': 'Production'}, new | {'type': 'Finished Good'})[1]['rows']
-        self.assertEqual([(r['type'], r['hsnCode'], r['packingType']) for r in rows], [('Production', '6212', 'Box'), ('Finished Good', '6212', 'Box')])
-        self.assertEqual(self.save('article', new | {'type': 'Finished Good'})[0], 400)
-        code, data = self.save('article', new | {'colour': 'colour2', 'type': 'M'})
-        self.assertEqual((code, data['message']), (400, 'Type must be Finished Good or Production'))
-
-    def test_sizes_of_an_article(self):
-        self.copy()
-        new = {'name': 'NOVA', 'fgCategory': 'fgCategory1', 'colour': 'colour2'}
-        row = self.save('article', new)[1]['rows'][0]
-        for given, kept in (('34, 28,52', '28, 34, 52'), ('xxl,S, 5XL', 'S, 2XL, 5XL'), ('', '')):
-            row = self.save('article', row | {'sizes': given, 'remarks': given})[1]['rows'][0]
-            self.assertEqual(row['sizes'], kept)
-        for wrong, text in (('29', 'Size 29 is not in the list'), ('54, 30', 'Size 54 is'), ('30, S', 'cannot be together')):
-            code, data = self.save('article', row | {'sizes': wrong})
-            self.assertEqual(code, 400)
-            self.assertIn(text, data['message'])
+        a, b = self.save('article', self.article(mrp='1'), self.article(size='32', mrp='2', barcode='890123'))[1]['rows']
+        self.assertEqual(b['barcode'], '890123')
+        rows = self.save('article', a | {'name': 'NOVA 2', 'packingType': 'Box', 'mrp': '9'})[1]['rows']  # goes to the other size too
+        self.assertEqual([(r['itemCode'], r['name'], r['packingType'], r['mrp'], r['size']) for r in rows], [(a['itemCode'], 'NOVA 2', 'Box', '9', '30'), (a['itemCode'], 'NOVA 2', 'Box', '2', '32')])
+        a, b = rows
+        code, data = self.save('article', self.article(name='nova 2', brand='', size='xxl'))  # a new size of the same item
+        c = data['rows'][0]
+        self.assertEqual((code, c['itemCode'], c['name'], c['size'], c['brand'], c['packingType']), (200, a['itemCode'], 'NOVA 2', '2XL', 'brand1', 'Box'))
+        self.assertIn('Brand is not the same as on', self.save('article', self.article(name='NOVA 2', brand='brand2', size='38'))[1]['message'])
+        self.assertIn('is not the same on all sizes', self.save('article', a | {'remarks': 'x'}, b | {'remarks': 'y'})[1]['message'])
+        self.assertIn('or a barcode', self.save('article', a | {'barcode': '890123'})[1]['message'])
+        other = self.save('article', self.article(cup='cup2', size='40'))[1]['rows'][0]
+        self.assertIn('already there in this colour', self.save('article', other | {'name': 'NOVA 2', 'cup': 'cup1'})[1]['message'])
+        self.assertEqual(self.save('article', a | {'barcode': ''})[1]['rows'][0]['size'], '30')
+        self.assertEqual(self.save('article', self.article(type='Finished Good'))[1]['rows'][0]['itemCode'], 'A0004')
 
     def test_upload_is_all_or_nothing(self):
         self.copy()

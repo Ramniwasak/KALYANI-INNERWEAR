@@ -143,6 +143,7 @@ def prepare():
     import django
     django.setup()
     from django.core.management import call_command
+    call_command('articles_by_size', DATA / 'backup')
     call_command('one_database', SECOND_DATABASE, DATA / 'backup')
     call_command('remove_samples', DATA / 'backup')
 
