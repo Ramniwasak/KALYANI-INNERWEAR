@@ -6,6 +6,9 @@ from django.core.cache import cache
 from django.core.management import CommandError, call_command
 from django.test import Client, TestCase, override_settings
 
+from .models import UserRight
+from .rights import PAGES
+
 User = get_user_model()
 GOOD = 'green river 42'
 
@@ -25,14 +28,14 @@ class LoginTests(TestCase):
         return self.send('post', 'login', {'user': name, 'password': password}, client)
 
     def test_nothing_opens_without_login(self):
-        self.assertEqual(self.send('get', 'me'), (200, {'user': None, 'admin': False}))
+        self.assertEqual(self.send('get', 'me'), (200, {'user': None, 'admin': False, 'rights': {}}))
         self.assertEqual(self.send('get', 'users')[0], 403)
         self.assertEqual(self.send('post', 'users', {'name': 'x', 'password': GOOD})[0], 403)
         self.assertEqual(self.send('patch', f'users/{self.staff.pk}', {'active': False})[0], 403)
         self.assertEqual(self.send('post', 'logout', {})[0], 403)
 
     def test_login_and_logout(self):
-        self.assertEqual(self.login(' Meena '), (200, {'user': 'meena', 'admin': False}))
+        self.assertEqual(self.login(' Meena '), (200, {'user': 'meena', 'admin': False, 'rights': {}}))
         self.assertEqual(self.send('get', 'me')[1]['user'], 'meena')
         self.assertEqual(self.send('post', 'logout', {})[0], 200)
         self.assertIsNone(self.send('get', 'me')[1]['user'])
@@ -90,6 +93,45 @@ class LoginTests(TestCase):
         self.assertEqual(self.send('get', 'me')[1]['user'], 'boss')
         self.assertEqual(self.login('meena', client=other)[0], 400)
         self.assertEqual(self.login('meena', 'blue river 43', other)[0], 200)
+
+    def give(self, user, **rights):
+        return self.send('put', f'users/{user.pk}/rights', {'rights': {f'/masters/{k}': v.split() for k, v in rights.items()}})
+
+    def test_main_admin_gives_rights(self):
+        self.login('boss')
+        code, data = self.give(self.staff, vendor='add', colour='view', cup='admin')
+        want = {'/masters/vendor': ['view', 'add'], '/masters/colour': ['view'], '/masters/cup': ['view', 'add', 'update', 'delete', 'admin']}
+        self.assertEqual((code, data['rights']), (200, want))
+        line = UserRight.objects.get(page='/masters/vendor')
+        self.assertEqual((line.user, line.tab, line.sub_tab, line.sheet, line.can_add, line.can_delete, line.saved_by), ('meena', 'Masters', 'General', 'Vendor', True, False, 'boss'))
+        self.give(self.staff, colour='')  # only this page changes
+        del want['/masters/colour']
+        self.assertEqual(self.send('get', 'users')[1]['users'][1]['rights'], want)
+        self.assertEqual(self.login('meena', client=Client())[1]['rights'], want)
+        self.assertEqual(len(self.send('get', 'me')[1]['rights']), len(PAGES))
+        for user, rights in ((self.admin, {'cup': ''}), (self.staff, {'nothing': 'view'}), (self.staff, {'cup': 'fly'})):
+            self.assertEqual(self.give(user, **rights)[0], 400)
+        self.assertEqual(self.send('put', f'users/{self.staff.pk}/rights', {'rights': 'x'})[0], 400)
+
+    def test_admin_of_one_sheet(self):
+        ravi, other = (User.objects.create_user(n, password=GOOD) for n in ('ravi', 'sita'))
+        self.login('boss')
+        self.give(self.staff, vendor='admin', colour='view')
+        self.give(ravi, unit='view', vendor='view')
+        self.give(other, vendor='admin')
+        self.login('meena')
+        code, data = self.send('get', 'users')
+        self.assertEqual((code, data['pages'], [u['name'] for u in data['users']]), (200, ['/masters/vendor'], ['ravi', 'sita']))
+        self.assertEqual(data['users'][0]['rights'], {'/masters/vendor': ['view']})  # nothing about unit
+        self.assertEqual(self.give(ravi, vendor='view delete')[1]['rights'], {'/masters/vendor': ['view', 'delete']})
+        for user, rights in ((ravi, {'colour': 'view'}), (ravi, {'vendor': '', 'unit': ''}), (ravi, {'vendor': 'admin'}), (other, {'vendor': 'view'}), (self.staff, {'vendor': 'view'}), (self.admin, {'vendor': 'view'})):
+            self.assertEqual(self.give(user, **rights)[0], 400, rights)
+        self.assertEqual(UserRight.objects.filter(user='ravi').count(), 2)
+        self.assertEqual(self.send('post', 'users', {'name': 'x', 'password': GOOD})[0], 403)
+        self.assertEqual(self.send('patch', f'users/{ravi.pk}', {'password': GOOD})[0], 403)
+        self.login('ravi')
+        self.assertEqual(self.send('get', 'users')[0], 403)
+        self.assertEqual(self.give(other, vendor='')[0], 403)
 
     def test_setup_admin(self):
         User.objects.all().delete()

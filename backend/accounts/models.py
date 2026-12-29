@@ -41,3 +41,23 @@ class Backend:
 
     def get_user(self, pk):
         return User.objects.filter(pk=pk, is_active=True).first()
+
+
+class UserRight(models.Model):
+    """What one user may do on one page. No line, or no mark, means no. The main admin (users.is_admin) needs no line."""
+    user = models.CharField(max_length=150, db_column='user_name')
+    tab = models.CharField(max_length=60)
+    sub_tab = models.CharField(max_length=60)
+    sheet = models.CharField(max_length=60)
+    page = models.CharField(max_length=80)  # address of the page in the software: the part that is checked
+    can_view = models.BooleanField(default=False)
+    can_add = models.BooleanField(default=False)
+    can_update = models.BooleanField(default=False)
+    can_delete = models.BooleanField(default=False)
+    is_admin = models.BooleanField(default=False)  # may do all of it, and may give these rights to others
+    saved_by = models.CharField(max_length=150)
+    saved_on = models.DateTimeField()
+
+    class Meta:
+        db_table = 'user_rights'
+        constraints = [models.UniqueConstraint(fields=['user', 'page'], name='user_rights_once')]

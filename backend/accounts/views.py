@@ -12,11 +12,15 @@ from django.db import IntegrityError, connection, transaction
 from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from .models import UserRight
+from .rights import ALL, COLUMNS, PAGES, complete, my_rights, rights_of
 
 User = get_user_model()
 
@@ -68,7 +72,7 @@ def clean_name(value):
 
 
 def me_json(user):
-    return {'user': user.get_username(), 'admin': user.is_superuser}
+    return {'user': user.get_username(), 'admin': user.is_superuser, 'rights': my_rights(user)}
 
 
 class MeView(Base):
@@ -77,7 +81,7 @@ class MeView(Base):
 
     def get(self, request):
         get_token(request)
-        return Response(me_json(request.user) if request.user.is_authenticated else {'user': None, 'admin': False})
+        return Response(me_json(request.user) if request.user.is_authenticated else {'user': None, 'admin': False, 'rights': {}})
 
 
 @method_decorator(csrf_protect, name='dispatch')
@@ -112,9 +116,21 @@ class IsAdmin(BasePermission):
         return bool(request.user and request.user.is_authenticated and request.user.is_superuser)
 
 
-def user_json(user):
+def managed_pages(user):
+    """The pages whose rights this person may give to others."""
+    return [page for page, has in my_rights(user).items() if 'admin' in has]
+
+
+class ManagesUsers(BasePermission):
+    """The main admin, or the admin of at least one page."""
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and managed_pages(request.user))
+
+
+def user_json(user, rights=None):
     return {'id': user.pk, 'name': user.get_username(), 'admin': user.is_superuser, 'active': user.is_active,
-            'lastLogin': user.last_login}
+            'lastLogin': user.last_login, 'rights': rights or {}}
 
 
 def set_password(user, password):
@@ -127,10 +143,17 @@ def set_password(user, password):
 
 
 class UsersView(Base):
-    permission_classes = [IsAdmin]
+    def get_permissions(self):
+        return [ManagesUsers() if self.request.method == 'GET' else IsAdmin()]
 
     def get(self, request):
-        return Response({'users': [user_json(u) for u in User.objects.order_by('username')]})
+        """The admin of some pages sees the other users, and only their rights on those pages."""
+        users, pages = User.objects.order_by('username'), managed_pages(request.user)
+        if not request.user.is_superuser:
+            users = users.filter(is_superuser=False, is_active=True).exclude(pk=request.user.pk)
+        rights = rights_of([u.get_username() for u in users])
+        return Response({'users': [user_json(u, {p: has for p, has in rights.get(u.get_username(), {}).items() if p in pages})
+                                   for u in users], 'pages': pages})
 
     def post(self, request):
         user = User(username=clean_name(request.data.get('name')))
@@ -168,3 +191,40 @@ class UserView(Base):
             if user == request.user:
                 update_session_auth_hash(request, user)
         return Response(user_json(user))
+
+
+class UserRightsView(Base):
+    """Sets the rights of one user on the pages that are sent. Other pages stay as they are."""
+    permission_classes = [ManagesUsers]
+
+    def put(self, request, pk):
+        given = request.data.get('rights')
+        if not isinstance(given, dict) or not all(isinstance(has, list) and all(r in ALL for r in has) for has in given.values()):
+            raise Refused('Wrong data')
+        with transaction.atomic():
+            # One at a time for each user, so that two admins cannot mix their changes
+            user = get_object_or_404(User.objects.select_for_update(), pk=pk)
+            name, main = user.get_username(), request.user.is_superuser
+            if user.is_superuser:
+                raise Refused('The main admin always has all rights.')
+            if user == request.user:
+                raise Refused('You cannot change your own rights.')
+            mine, old = managed_pages(request.user), rights_of([name]).get(name, {})
+            for page, has in given.items():
+                has = complete(has)
+                if page not in mine:
+                    sheet = PAGES[page][2] if page in PAGES else page
+                    raise Refused(f'You are not the admin of {sheet}. Nothing was saved.')
+                if has == old.get(page, []):
+                    continue
+                tab, sub_tab, sheet = PAGES[page]
+                if not main and 'admin' in [*has, *old.get(page, [])]:
+                    raise Refused(f'Only the main admin can make or change an admin of {sheet}. Nothing was saved.')
+                if not has:
+                    UserRight.objects.filter(user=name, page=page).delete()
+                    continue
+                UserRight.objects.update_or_create(user=name, page=page, defaults={
+                    'tab': tab, 'sub_tab': sub_tab, 'sheet': sheet, **{column: r in has for r, column in COLUMNS.items()},
+                    'saved_by': request.user.get_username(), 'saved_on': timezone.now()})
+        rights = rights_of([name]).get(name, {})
+        return Response(user_json(user, {p: has for p, has in rights.items() if p in mine}))

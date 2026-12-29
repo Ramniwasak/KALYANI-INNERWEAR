@@ -1,4 +1,4 @@
--- The 13 tables of the Kalyani software, as MySQL 8.0 shows them (version 12 of Start Kalyani).
+-- The 14 tables of the Kalyani software, as MySQL 8.0 shows them (version 13 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py and
@@ -17,6 +17,25 @@ CREATE TABLE IF NOT EXISTS `users` (
   `last_login` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `user_name` (`user_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- What each user may do on each sheet. No line means no right. The main admin (users.is_admin) needs no line
+CREATE TABLE IF NOT EXISTS `user_rights` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `user_name` varchar(150) NOT NULL,
+  `tab` varchar(60) NOT NULL,
+  `sub_tab` varchar(60) NOT NULL,
+  `sheet` varchar(60) NOT NULL,
+  `page` varchar(80) NOT NULL,
+  `can_view` tinyint(1) NOT NULL,
+  `can_add` tinyint(1) NOT NULL,
+  `can_update` tinyint(1) NOT NULL,
+  `can_delete` tinyint(1) NOT NULL,
+  `is_admin` tinyint(1) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `user_rights_once` (`user_name`,`page`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Category

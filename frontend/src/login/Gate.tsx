@@ -3,13 +3,14 @@ import { Activity, createContext, useCallback, useContext, useEffect, useRef, us
 import { useLocation } from 'react-router-dom'
 import { onSaved } from '../api/store'
 import { Btn, Field } from '../components/kit'
-import { leaveAll } from '../layout/workspace'
+import { keepOnlyMine, leaveAll } from '../layout/workspace'
+import { setRights, type Rights } from '../navigation/modules'
 import logo from './logo.png'
 import { allowed, api, ApiError, forget, ON_WEB, onProblem, why, type Me } from './server'
 
 /** connect: the browser will ask for permission, so it waits for a press. off: no server. blocked: permission refused. */
 type State = 'opening' | 'connect' | 'off' | 'blocked' | 'error' | 'login' | 'in'
-interface Person { user: string; admin: boolean; logout: () => void }
+interface Person { user: string; admin: boolean; rights: Rights; logout: () => void }
 
 const Who = createContext<Person | null>(null)
 export const usePerson = () => useContext(Who)!
@@ -23,7 +24,7 @@ const CHECK_AGAIN = 60_000
  */
 export const Gate = ({ children }: { children: ReactNode }) => {
   const [state, setState] = useState<State>('opening')
-  const [me, setMe] = useState<{ user: string; admin: boolean } | null>(null)
+  const [me, setMe] = useState<Omit<Person, 'logout'> | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const last = useRef(0)
@@ -31,7 +32,11 @@ export const Gate = ({ children }: { children: ReactNode }) => {
 
   const enter = useCallback((m: Me) => {
     last.current = Date.now()
-    if (m.user) { setMe({ user: m.user, admin: m.admin }); setState('in') } else { forget(); setState('login') }
+    if (m.user) {
+      const next = { user: m.user, admin: m.admin, rights: m.rights ?? {} }
+      if (setRights(next)) keepOnlyMine()
+      setMe(next); setState('in')
+    } else { forget(); setState('login') }
   }, [])
   const check = useCallback(async () => {
     try { enter(await api<Me>('me')) } catch (e) { if ((e as ApiError).status > 0) { setError(why(e)); setState('error') } }

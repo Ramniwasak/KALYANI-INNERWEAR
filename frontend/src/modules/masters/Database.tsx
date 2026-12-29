@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { copyFromBrowser, loadMasters, typedRows } from '../../api/masters'
 import { Btn, plural } from '../../components/kit'
+import { usePerson } from '../../login/Gate'
 import { ApiError, why } from '../../login/server'
 
 const READ_AGAIN = 30_000
@@ -14,18 +15,23 @@ export const Database = ({ children }: { children: ReactNode }) => {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const last = useRef(0)
+  const { admin, rights } = usePerson()
+  const mine = JSON.stringify(rights)
   const { pathname } = useLocation()
 
   const read = useCallback(async () => {
     last.current = Date.now()
-    try { setState(await loadMasters() || startEmpty || !typedRows().typed ? 'ready' : 'empty'); setError('') } catch (e) {
+    try { setState(await loadMasters() || !admin || startEmpty || !typedRows().typed ? 'ready' : 'empty'); setError('') } catch (e) {
       const status = (e as ApiError).status
       last.current = 0
       // When the server does not answer or the login has ended, the gate covers everything by itself.
       if (status > 0 && status !== 403) setState(s => (status === 404 ? 'old' : s === 'ready' ? s : 'error'))
       setError(why(e))
     }
-  }, [])
+  }, [admin])
+  // Other rights: other rows may be seen. The page that is open stays, so typed work is kept.
+  const before = useRef(mine)
+  useEffect(() => { if (before.current !== mine) { before.current = mine; read() } }, [mine, read])
   useEffect(() => {
     const maybe = () => { if (!document.hidden && Date.now() - last.current > READ_AGAIN) read() }
     maybe()

@@ -2,7 +2,7 @@
 
 Production software for Kalyani. A web app for phones and computers.
 
-**Working now:** login, and after it the Masters. Nobody can open the software without a user name and password. The admin adds people, gives new passwords and turns logins off on the Users page. The other tabs are ready in the code but not shown for now: see `SHOWN` in `frontend/src/navigation/modules.ts`.
+**Working now:** login, and after it the Masters. Nobody can open the software without a user name and password. The main admin adds people, gives new passwords, turns logins off and gives rights in the tab Manage users. The other tabs are ready in the code but not shown for now: see `SHOWN` in `frontend/src/navigation/modules.ts`.
 
 **Live page:** https://ramniwasak.github.io/KALYANI-INNERWEAR/ . GitHub Pages only gives the screens. The login is checked by the server on the laptop (see below), so for now the page works only on that laptop, while the server runs there.
 
@@ -14,7 +14,7 @@ This repository is public. Never put real business data, passwords, keys or a da
 | --- | --- |
 | `frontend/` | Screens: React, TypeScript, Vite, Material UI. More in [its README](frontend/README.md) |
 | `backend/` | Server: Django REST, PostgreSQL. It also hands out the built screens |
-| `sql/tables.sql` | The 13 MySQL tables as SQL, only for reading. Make it again when a table changes |
+| `sql/tables.sql` | The 14 MySQL tables as SQL, only for reading. Make it again when a table changes |
 | `laptop/` | Makes a folder that runs on one Windows computer for testing, with nothing to install |
 | `Dockerfile`, `render.yaml` | For the cloud server |
 
@@ -38,7 +38,7 @@ Checks: `python manage.py test` in `backend/`, and `npm test` in `frontend/`.
 
 After a change, raise `laptop/version.txt`, build again and commit. The build also writes `laptop/update/`, which the live page serves: from version 6 on, Start Kalyani looks there first and offers a newer version. It gets it only when the person types y. So whoever can push to this repository decides what runs on the laptops. A change of Python or `laptop/requirements.txt` still needs the two files copied by hand.
 
-The database has 13 tables and nothing else: `items`, `vendors`, `colours`, `units`, `warehouses`, `bins`, `tables`, `categories`, `cups`, `brands`, `articles`, `article_categories` and `users`. One line of `articles` is one size, with its barcode, MRP, WSP and box MRP. All sizes of one article in one colour, cup and type have the same `item_code` and the same other details; `backend/masters/articles.py` keeps that true. A barcode left blank is made by the software: article code, cup code, colour code and size, such as 10010200432. The cup and colour codes are the `code` of `cups` and `colours`. How it looks is at the top of `articles.py`. Its `type` is Finished Good or Production. They show names in place of codes, and who saved a row last and when. The first start of version 6 writes a backup into `data/backup`, brings over the rows of versions 1 to 5 and takes their tables away (`one_database.py`). Version 8 also removes the made-up rows of the first versions, unless somebody changed them or uses them (`remove_samples.py`).
+The database has 14 tables and nothing else: `items`, `vendors`, `colours`, `units`, `warehouses`, `bins`, `tables`, `categories`, `cups`, `brands`, `articles`, `article_categories`, `users` and `user_rights`. One line of `articles` is one size, with its barcode, MRP, WSP and box MRP. All sizes of one article in one colour, cup and type have the same `item_code` and the same other details; `backend/masters/articles.py` keeps that true. A barcode left blank is made by the software: article code, cup code, colour code and size, such as 10010200432. The cup and colour codes are the `code` of `cups` and `colours`. How it looks is at the top of `articles.py`. Its `type` is Finished Good or Production. They show names in place of codes, and who saved a row last and when. The first start of version 6 writes a backup into `data/backup`, brings over the rows of versions 1 to 5 and takes their tables away (`one_database.py`). Version 8 also removes the made-up rows of the first versions, unless somebody changed them or uses them (`remove_samples.py`).
 
 Change data only in the software, not in Workbench, or its checks are skipped. The connection is one setting, `DATABASE_URL` (made in `laptop/start.py`), so another MySQL or PostgreSQL can take its place later.
 
@@ -47,6 +47,14 @@ Change data only in the software, not in Workbench, or its checks are skipped. T
 `backend/masters/models.py` has the tables, `frontend/src/domain/masters.ts` the screens: a new field goes in both, and a new master also in `SHEETS` in `frontend/src/navigation/modules.ts`. A test checks that. `python manage.py make_tables` adds missing tables and columns; it is used in place of Django's `migrate`, which would add tables of its own. When the screens need something new from the server, raise `LEVEL` on both sides: the page then asks for the new laptop version instead of losing data.
 
 Vendor passwords are kept only as a hash. Open logins are kept in the memory of the server, so a restart asks everybody to log in again, and the server must be one process.
+
+## Rights
+
+Every sheet has five rights: view, add, update, delete and admin. The table `user_rights` has one line for each user and sheet; no line means no right, so a new user and a new sheet start with nothing. The main admin (`users.is_admin`) may do everything. The admin of a sheet may do everything there and give view, add, update and delete on it to others; only the main admin makes such an admin. The server checks each call (`backend/accounts/rights.py`), the screens only hide what is not allowed. A missing right answers 400, because the screens read 403 as "log in again". Somebody who may see Article but not Colour gets only the names of the colours, for the lists.
+
+A new page needs a line in `PAGES` in `rights.py` and in `modules.ts`, and its API must check the right.
+
+A row that another master uses cannot be deleted. A deleted number can be given again, so an article with printed labels should be made Deactive instead.
 
 ## Login rules
 
