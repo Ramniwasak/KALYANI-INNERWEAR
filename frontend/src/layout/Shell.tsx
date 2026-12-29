@@ -15,8 +15,9 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useFiles } from '../api/files'
 import { resetSample, useData } from '../api/store'
 import { Btn, PopUp, ToastBox } from '../components/kit'
+import { usePerson } from '../login/Gate'
 import { alertsOf } from '../modules/dashboard/dashboard'
-import { choose, MODULES, placeOf, TASKS, type MainTab, type Place, type SubTab } from '../navigation/modules'
+import { choose, HOME, MODULES, placeOf, shown, TASKS, type MainTab, type Place, type SubTab } from '../navigation/modules'
 import { search, type Hit } from './search'
 import { closePage, mayLeave, setSideMenu, useQuestion, useWorkspace, visit } from './workspace'
 
@@ -39,7 +40,7 @@ const GlobalSearch = ({ onDone, auto }: { onDone?: () => void; auto?: boolean })
       inputValue={text} value={null} autoHighlight onInputChange={(_, v, why) => { if (why !== 'reset') setText(v) }}
       onChange={(_, h) => { if (h && typeof h !== 'string') { setText(''); go(h.to); onDone?.() } }}
       renderOption={({ key, ...props }, h) => <li key={key} {...props}><span className="hit"><b>{h.text}</b><small>{h.more}</small></span></li>}
-      renderInput={p => <OutlinedInput {...p.slotProps.input} inputProps={{ ...p.slotProps.htmlInput, 'aria-label': 'Search everything' }} fullWidth size="small" autoFocus={auto} placeholder="Search LOT, article, vendor or page" startAdornment={<InputAdornment position="start"><Search size={18} /></InputAdornment>} />} />
+      renderInput={p => <OutlinedInput {...p.slotProps.input} inputProps={{ ...p.slotProps.htmlInput, 'aria-label': 'Search everything' }} fullWidth size="small" autoFocus={auto} placeholder={shown('/lots') ? 'Search LOT, article, vendor or page' : 'Search vendor or page'} startAdornment={<InputAdornment position="start"><Search size={18} /></InputAdornment>} />} />
   )
 }
 
@@ -56,14 +57,17 @@ const LinkMenu = ({ label, icon, paths, empty }: { label: string; icon: ReactNod
 const UserMenu = () => {
   const [at, setAt] = useState<Element | null>(null)
   const [reset, setReset] = useState(false)
+  const person = usePerson()
   const close = () => setAt(null)
   return <>
     <Tooltip title="User and settings"><IconButton color="inherit" aria-label="User and settings" aria-haspopup="menu" onClick={e => setAt(e.currentTarget)}><User size={21} /></IconButton></Tooltip>
     <Menu anchorEl={at} open={!!at} onClose={close}>
-      <MenuItem disabled>Office user. Login comes with the server.</MenuItem>
+      <MenuItem disabled>{person.user}{person.admin && ' (admin)'}</MenuItem>
+      {person.admin && <MenuItem component={Link} to="/users" onClick={close}>Users</MenuItem>}
       {install && <MenuItem onClick={() => { install!.prompt(); install = null; close() }}>Install as an app</MenuItem>}
-      <MenuItem component={Link} to="/vendor" onClick={close}>Vendor login</MenuItem>
+      {shown('/stitching') && <MenuItem component={Link} to="/vendor" onClick={close}>Vendor login</MenuItem>}
       <MenuItem onClick={() => { close(); setReset(true) }}>Reset sample data</MenuItem>
+      <MenuItem onClick={() => { close(); person.logout() }}>Logout</MenuItem>
     </Menu>
     {reset && <PopUp title="Reset sample data?" onClose={() => setReset(false)}>
       <p>Everything you entered in this browser will be removed, and the first sample data comes back. Your ERP files stay.</p>
@@ -118,13 +122,13 @@ export const Shell = ({ children }: { children: ReactNode }) => {
     <div className="office">
       <button className="skip" onClick={() => main.current?.focus()}>Go to the page</button>
       <header className="topbar">
-        <Link to="/" className="brand">Kalyani Production</Link>
+        <Link to={HOME} className="brand">Kalyani Production</Link>
         <div className="desk-only wide-search"><GlobalSearch /></div>
         <div className="top-icons">
           <span className="phone-only"><IconButton color="inherit" aria-label="Search" onClick={() => setSheet('search')}><Search size={21} /></IconButton></span>
           <span className="desk-only"><LinkMenu label="Favourites" icon={<Star size={21} />} paths={w.favourites} empty="Press the star on a page to keep it here" /></span>
           <span className="desk-only"><LinkMenu label="Recent pages" icon={<Clock size={21} />} paths={w.recent} empty="No page opened yet" /></span>
-          <Tooltip title="Notifications"><IconButton color="inherit" component={Link} to="/notifications" aria-label={`Notifications, ${alerts.length}`}><Badge badgeContent={alerts.length} color="error"><Bell size={21} /></Badge></IconButton></Tooltip>
+          {shown('/notifications') && <Tooltip title="Notifications"><IconButton color="inherit" component={Link} to="/notifications" aria-label={`Notifications, ${alerts.length}`}><Badge badgeContent={alerts.length} color="error"><Bell size={21} /></Badge></IconButton></Tooltip>}
           <UserMenu />
         </div>
       </header>
@@ -149,9 +153,9 @@ export const Shell = ({ children }: { children: ReactNode }) => {
         <main ref={main} tabIndex={-1}>{children}</main>
       </div>
       <nav className="bottom-bar phone-only" aria-label="Bottom bar">
-        <Link to="/" aria-current={pathname === '/' ? 'page' : undefined}><House size={21} />Home</Link>
-        <Link to="/pending" aria-current={pathname === '/pending' ? 'page' : undefined}><Badge badgeContent={waiting} color="primary" max={99}><ListTodo size={21} /></Badge>Pending</Link>
-        <ScanMenu />
+        <Link to={HOME} aria-current={pathname === HOME ? 'page' : undefined}><House size={21} />Home</Link>
+        {shown('/pending') && <Link to="/pending" aria-current={pathname === '/pending' ? 'page' : undefined}><Badge badgeContent={waiting} color="primary" max={99}><ListTodo size={21} /></Badge>Pending</Link>}
+        {SCAN_PAGES.every(shown) && <ScanMenu />}
         <button aria-expanded={sheet === 'open'} onClick={() => setSheet('open')}><Layers size={21} />Open</button>
         <button aria-expanded={sheet === 'menu'} onClick={() => setSheet('menu')}><LayoutGrid size={21} />Menu</button>
       </nav>

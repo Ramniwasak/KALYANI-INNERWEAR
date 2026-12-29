@@ -3,7 +3,7 @@ import { skuName } from '../domain/logic'
 import { codeOf, label } from '../domain/masters'
 import { FORMATS } from '../domain/formats'
 import type { State } from '../domain/types'
-import { PLACES } from '../navigation/modules'
+import { PLACES, shown } from '../navigation/modules'
 
 export interface Hit { group: string; text: string; more: string; to: string }
 const EACH = 6
@@ -17,7 +17,7 @@ export const search = (s: State, files: Files, text: string): Hit[] => {
     let n = 0
     for (const r of rows) {
       const all = `${line(r)} ${more(r)}`.toLowerCase()
-      if (!words.every(w => all.includes(w))) continue
+      if (!words.every(w => all.includes(w)) || !shown(to(r))) continue
       hits.push({ group, text: line(r), more: more(r), to: to(r) })
       if (++n === EACH) break
     }
@@ -34,7 +34,7 @@ export const search = (s: State, files: Files, text: string): Hit[] => {
   add('Articles', s.masters.itemCode, c => c.id, c => skuName(s, { article: c.article, colour: c.colour, cup: c.cup }), c => `/reports/all-godown?find=${c.id}`)
   for (const f of FORMATS) {
     const rows = files[f.kind]?.rows
-    if (!rows) continue
+    if (!rows || !shown(`/reports/${f.report}`)) continue
     const n = rows.reduce((k, r) => { const all = `${r.no ?? ''} ${r.code ?? ''} ${r.name ?? ''} ${r.colour ?? ''} ${r.vendor ?? ''}`.toLowerCase(); return k + Number(words.every(w => all.includes(w))) }, 0)
     if (n) hits.push({ group: 'Your ERP files', text: f.name, more: `${n.toLocaleString('en-IN')} ${n === 1 ? 'line' : 'lines'}`, to: `/reports/${f.report}?find=${encodeURIComponent(text.trim())}` })
   }

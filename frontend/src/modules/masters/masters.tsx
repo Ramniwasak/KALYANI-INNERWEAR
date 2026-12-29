@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { run, useData } from '../../api/store'
 import { DataTable, Table } from '../../components/DataTable'
 import { readExcel } from '../../components/excel'
+import { shown } from '../../navigation/modules'
 import { Btn, Form, FormView, History, Num, Page, plural, ReportLink, Select, Status, Text, useParam } from '../../components/kit'
 import * as act from '../../domain/actions'
 import { checkUpload, fieldText, label, MASTERS, masterDef, type FieldDef, type MasterDef, type UploadRow } from '../../domain/masters'
@@ -25,7 +26,7 @@ const Master = ({ def }: { def: MasterDef }) => {
     <Page about={def.note ? `${def.no}. ${def.note}` : def.no} action={<>
       {!def.readOnly && <><Btn onClick={() => setUploading(true)}>Upload Excel</Btn><Btn kind="primary" onClick={() => setOpen('new')}>Add new</Btn></>}
     </>}>
-      {def.key === 'msl' && <div className="report-links"><ReportLink id="msl-check" /><ReportLink id="all-godown" /></div>}
+      {def.key === 'msl' && shown('/reports/msl-check') && <div className="report-links"><ReportLink id="msl-check" /><ReportLink id="all-godown" /></div>}
       <DataTable name={def.name} rows={rows} id={r => r.id} empty="This master is empty." onOpen={def.readOnly ? undefined : r => setOpen(r.id)}
         cols={[...(def.key === 'vendor' ? [{ label: 'Vendor ID', val: (r: Row) => r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) }))]} />
       {def.key === 'article' && <>

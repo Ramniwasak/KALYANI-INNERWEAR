@@ -31,7 +31,13 @@ const rep = (id: string, name: string): PageDef => page(`/reports/${id}`, name)
 const ask = (path: string, name: string, confirm: string, more = {}): PageDef => page(path, name, { confirm, ...more })
 const masters = (name: string, keys: string): SubTab => sub(name, ...keys.split(' ').map(k => page(`/masters/${k}`, MASTERS.find(m => m.key === k)!.name, { fg: k === 'article' })))
 
-export const MODULES: MainTab[] = [
+/**
+ * Only these main tabs are shown for now. Their pages, links, search results and phone buttons all follow this list.
+ * To bring a tab back, add its name here. An empty list shows every tab.
+ */
+const SHOWN: string[] = ['Masters']
+
+export const ALL_MODULES: MainTab[] = [
   { name: 'Dashboard', subs: [sub('Overview', page('/', 'Overview')), sub('Pending tasks', page('/pending', 'Pending tasks')), sub('Notifications', page('/notifications', 'Notifications'))] },
   { name: 'Masters', subs: [
     masters('General', 'item vendor category colour unit warehouse bin table terms'),
@@ -99,14 +105,21 @@ export const MODULES: MainTab[] = [
   ] },
 ]
 
+export const MODULES = ALL_MODULES.filter(m => !SHOWN.length || SHOWN.includes(m.name))
+
 export interface Place { main: MainTab; sub: SubTab; page: PageDef }
-export const PLACES: Place[] = MODULES.flatMap(main => main.subs.flatMap(s => s.pages.map(p => ({ main, sub: s, page: p }))))
+export const placesOf = (modules: MainTab[]): Place[] => modules.flatMap(main => main.subs.flatMap(s => s.pages.map(p => ({ main, sub: s, page: p }))))
+export const PLACES = placesOf(MODULES)
 
 /** A page can be listed under two tabs. The place it was last opened from is remembered here. */
 const chosen = new Map<string, Place>()
 export const choose = (place: Place) => { chosen.set(place.page.path, place) }
 export const placeOf = (path: string): Place | undefined => chosen.get(path) ?? PLACES.find(p => p.page.path === path)
+/** Is this address, such as /lots?open=NK-1, one of the pages shown now? */
+export const shown = (to: string): boolean => !!placeOf(to.split('?')[0])
+/** The first page after login. */
+export const HOME = shown('/') ? '/' : PLACES[0].page.path
 
 /** Pages with waiting work, in the order of the work. */
-const FLOW_ORDER = ['/po', '/gate', '/mr', '/qc', '/approval', '/rejected', '/stock-in', '/scan-cutting', '/cut-plan', '/lots', '/cutted-1', '/cutted-2', '/material-order', '/unpack', '/branding', '/wip', '/scan-out']
-export const TASKS = FLOW_ORDER.map(path => PLACES.find(p => p.page.path === path)!)
+export const FLOW_ORDER = ['/po', '/gate', '/mr', '/qc', '/approval', '/rejected', '/stock-in', '/scan-cutting', '/cut-plan', '/lots', '/cutted-1', '/cutted-2', '/material-order', '/unpack', '/branding', '/wip', '/scan-out']
+export const TASKS = FLOW_ORDER.flatMap(path => PLACES.find(p => p.page.path === path) ?? [])

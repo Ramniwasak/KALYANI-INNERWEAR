@@ -1,25 +1,30 @@
 import { Activity, useState } from 'react'
-import { Link, Route, Routes, useLocation, type Location } from 'react-router-dom'
-import { Page } from '../components/kit'
+import { Navigate, Route, Routes, useLocation, type Location } from 'react-router-dom'
 import { Shell } from '../layout/Shell'
 import { setDirty, useWorkspace } from '../layout/workspace'
+import { usePerson } from '../login/Gate'
+import { Users } from '../login/Users'
 import { MasterPage } from '../modules/masters/masters'
 import { ReportPage } from '../modules/reports/reports'
 import { VendorApp } from '../modules/vendor/vendor'
-import { PLACES } from '../navigation/modules'
+import { HOME, placeOf, PLACES, shown } from '../navigation/modules'
 import { screenOf } from './pages'
 
 const paths = [...new Set(PLACES.map(p => p.page.path))].filter(p => !p.startsWith('/masters/') && !p.startsWith('/reports/'))
-const NotFound = () => <Page title="Page not found"><p className="empty"><Link to="/">Go to the dashboard</Link></p></Page>
+/** An address that does not exist, or a page of a tab that is not shown now. */
+const ToHome = () => <Navigate to={HOME} replace />
+const ReportOrHome = () => (placeOf(useLocation().pathname) ? <ReportPage /> : <ToHome />)
 
-const Screen = ({ location }: { location: Partial<Location> & { pathname: string } }) => (
-  <Routes location={location}>
-    {paths.map(p => { const S = screenOf(p) ?? NotFound; return <Route key={p} path={p} element={<S />} /> })}
+const Screen = ({ location }: { location: Partial<Location> & { pathname: string } }) => {
+  const { admin } = usePerson()
+  return <Routes location={location}>
+    {paths.map(p => { const S = screenOf(p) ?? ToHome; return <Route key={p} path={p} element={<S />} /> })}
     <Route path="/masters/:key" element={<MasterPage />} />
-    <Route path="/reports/:id" element={<ReportPage />} />
-    <Route path="*" element={<NotFound />} />
+    <Route path="/reports/:id" element={<ReportOrHome />} />
+    {admin && <Route path="/users" element={<Users />} />}
+    <Route path="*" element={<ToHome />} />
   </Routes>
-)
+}
 
 /** Every open page stays in memory, so typed work is still there after looking at another page. */
 const OpenPages = () => {
@@ -47,5 +52,5 @@ const OpenPages = () => {
 
 export const App = () => {
   const { pathname } = useLocation()
-  return pathname === '/vendor' ? <VendorApp /> : <Shell><OpenPages /></Shell>
+  return pathname === '/vendor' && shown('/stitching') ? <VendorApp /> : <Shell><OpenPages /></Shell>
 }

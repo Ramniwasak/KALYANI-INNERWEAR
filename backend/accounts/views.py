@@ -38,7 +38,7 @@ class Health:
 def page(request):
     """The empty shell of the screens. It holds no data; data comes only from the API after login."""
     if not settings.WEB.exists():
-        return HttpResponse('Run `npm run build` in web/ first.', status=503)
+        return HttpResponse('Run `npm run build:server` in frontend/ first.', status=503)
     response = HttpResponse((settings.WEB / 'index.html').read_bytes())
     response['Cache-Control'] = 'no-cache'
     return response

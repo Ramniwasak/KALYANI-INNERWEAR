@@ -6,10 +6,12 @@ import '@fontsource-variable/ibm-plex-sans'
 import { App } from './app/App'
 import './app/styles.css'
 import { theme } from './app/theme'
+import { Gate } from './login/Gate'
+import { ON_WEB } from './login/server'
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><ThemeProvider theme={theme}><HashRouter><App /></HashRouter></ThemeProvider></StrictMode>,
+  <StrictMode><ThemeProvider theme={theme}><HashRouter><Gate><App /></Gate></HashRouter></ThemeProvider></StrictMode>,
 )
 
-// Lets the software be installed like an app, and open without internet.
-if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js').catch(() => { /* works as a normal page */ })
+// Lets the web page be installed like an app.
+if (ON_WEB && 'serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js').catch(() => { /* works as a normal page */ })

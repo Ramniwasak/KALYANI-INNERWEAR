@@ -100,3 +100,55 @@ class LoginTests(TestCase):
             call_command('setup_admin', verbosity=0)
         self.assertEqual(User.objects.get().username, 'ram')
         self.assertTrue(User.objects.get().is_superuser)
+
+
+WEB = 'https://pages.example'
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, WEB_ORIGIN=WEB)
+class WebPageTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        User.objects.create_superuser('boss', password=GOOD)
+
+    def ask(self, method, path, body=None, key='', origin=WEB):
+        headers = {'Origin': origin, **({'Authorization': 'Login ' + key} if key else {})}
+        return getattr(Client(enforce_csrf_checks=True), method)('/api/' + path, body, content_type='application/json', headers=headers)
+
+    def login(self):
+        return self.ask('post', 'login', {'user': 'boss', 'password': GOOD})
+
+    def test_login_with_a_key_and_no_cookie(self):
+        r = self.login()
+        self.assertEqual((r.status_code, r['Access-Control-Allow-Origin'], len(r.cookies)), (200, WEB, 0))
+        key = r['X-Login']
+        self.assertEqual(self.ask('get', 'me', key=key).json()['user'], 'boss')
+        self.assertEqual(self.ask('post', 'users', {'name': 'ravi', 'password': GOOD}, key).status_code, 201)
+        self.assertEqual(self.ask('post', 'logout', {}, key).status_code, 200)
+        self.assertIsNone(self.ask('get', 'me', key=key).json()['user'])
+
+    def test_nothing_opens_without_the_key(self):
+        self.login()
+        for key in ('', 'wrong'):
+            self.assertIsNone(self.ask('get', 'me', key=key).json()['user'])
+            self.assertEqual(self.ask('get', 'users', key=key).status_code, 403)
+        r = self.ask('post', 'login', {'user': 'boss', 'password': 'wrong'})
+        self.assertEqual((r.status_code, 'X-Login' in r), (400, False))
+
+    def test_another_site_gets_nothing(self):
+        key = self.login()['X-Login']
+        for origin in ('https://evil.example', 'null', WEB + '.evil.example'):
+            r = self.ask('get', 'me', key=key, origin=origin)
+            self.assertIsNone(r.json()['user'])
+            self.assertNotIn('Access-Control-Allow-Origin', r)
+            self.assertEqual(self.ask('post', 'login', {'user': 'boss', 'password': GOOD}, origin=origin).status_code, 403)
+
+    def test_the_browser_may_ask_first(self):
+        r = self.ask('options', 'login')
+        self.assertEqual((r.status_code, r['Access-Control-Allow-Origin']), (204, WEB))
+        self.assertIn('authorization', r['Access-Control-Allow-Headers'])
+
+    @override_settings(WEB_ORIGIN='')
+    def test_off_when_no_page_is_set(self):
+        self.assertNotIn('Access-Control-Allow-Origin', self.ask('options', 'login', origin=WEB))
+        self.assertNotIn('Access-Control-Allow-Origin', self.ask('get', 'me', origin=''))

@@ -17,7 +17,7 @@ import { label } from '../domain/masters'
 import { report } from '../domain/reports'
 import { NO_SIZE, type Qty, type Row, type Sku, type State } from '../domain/types'
 import { mayLeave, setDirty, toggleFavourite, useWorkspace } from '../layout/workspace'
-import { choose, placeOf, PLACES } from '../navigation/modules'
+import { choose, placeOf, PLACES, shown } from '../navigation/modules'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const showDate = (iso: string | undefined | null): string => {
@@ -47,6 +47,7 @@ export const Shape = ({ kind }: { kind: 'triangle' | 'circle' }) => (
   </svg>
 )
 export const ReportLink = ({ id, query = '' }: { id: string; query?: string }) => {
+  if (!shown(`/reports/${id}`)) return null
   const r = report(id)!
   return <Link className="report-link" to={`/reports/${id}${query}`}><Shape kind={r.shape} />{r.name}</Link>
 }
@@ -274,7 +275,7 @@ export const Facts = ({ facts }: { facts: [string, ReactNode][] }) => (
   <dl className="facts">{facts.filter(([, v]) => v !== '' && v !== null && v !== undefined).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
 )
 
-/** Who changed what comes with the office login. Until then: what was changed, and when. */
+/** What was changed, and when. Who did it comes when the data is on the server too. */
 export const History = ({ id }: { id: string }) => {
   const s = useData()
   const list = historyOf(s, id)
