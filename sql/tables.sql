@@ -1,0 +1,146 @@
+-- The 10 tables of the Kalyani software, as MySQL 8.0 shows them (version 8 of Start Kalyani).
+-- Only the structure: no rows and no passwords.
+--
+-- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py and
+-- backend/accounts/models.py, so a change in this file changes nothing in the software.
+
+create database if not exists kalyani_test character set utf8mb4;
+use kalyani_test;
+
+-- People who can log in. Only a hash of the password is kept, never the password
+CREATE TABLE IF NOT EXISTS `users` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `user_name` varchar(150) NOT NULL,
+  `password_hash` varchar(128) NOT NULL,
+  `is_admin` tinyint(1) NOT NULL,
+  `active` tinyint(1) NOT NULL,
+  `last_login` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `user_name` (`user_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Category
+CREATE TABLE IF NOT EXISTS `categories` (
+  `code` varchar(60) NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Colour
+CREATE TABLE IF NOT EXISTS `colours` (
+  `code` varchar(60) NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Unit
+CREATE TABLE IF NOT EXISTS `units` (
+  `code` varchar(60) NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Warehouse
+CREATE TABLE IF NOT EXISTS `warehouses` (
+  `code` varchar(60) NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Bin, in a warehouse
+CREATE TABLE IF NOT EXISTS `bins` (
+  `code` varchar(60) NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `warehouse` varchar(200) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `bins_once` (`name`,`warehouse`),
+  KEY `bins_warehouse_b324ed2c` (`warehouse`),
+  CONSTRAINT `bins_warehouse` FOREIGN KEY (`warehouse`) REFERENCES `warehouses` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Cutting table
+CREATE TABLE IF NOT EXISTS `tables` (
+  `code` varchar(60) NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Cup
+CREATE TABLE IF NOT EXISTS `cups` (
+  `code` varchar(60) NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Vendor
+CREATE TABLE IF NOT EXISTS `vendors` (
+  `vendor_id` varchar(60) NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `work` varchar(20) NOT NULL,
+  `phone` varchar(40) NOT NULL,
+  `password_hash` varchar(128) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`vendor_id`),
+  UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Item (raw material)
+CREATE TABLE IF NOT EXISTS `items` (
+  `item_code` varchar(60) NOT NULL,
+  `item_name` varchar(200) NOT NULL,
+  `technical_name` varchar(200) NOT NULL,
+  `ref_code` varchar(100) NOT NULL,
+  `hsn_code` varchar(20) NOT NULL,
+  `fabric_or_material` varchar(20) NOT NULL,
+  `category` varchar(200) NOT NULL,
+  `sub_category_1` varchar(100) NOT NULL,
+  `sub_category_2` varchar(100) NOT NULL,
+  `colour` varchar(200) DEFAULT NULL,
+  `unit` varchar(200) NOT NULL,
+  `attribute_type` varchar(100) NOT NULL,
+  `item_type` varchar(100) NOT NULL,
+  `gsm` varchar(40) NOT NULL,
+  `width` varchar(40) NOT NULL,
+  `m_issue_price` decimal(14,4) DEFAULT NULL,
+  `gst_percent` decimal(14,4) DEFAULT NULL,
+  `warehouse` varchar(200) DEFAULT NULL,
+  `min_stock` decimal(14,4) DEFAULT NULL,
+  `reorder_qty` decimal(14,4) DEFAULT NULL,
+  `lifo_fifo` varchar(10) NOT NULL,
+  `qc_required` varchar(10) NOT NULL,
+  `status` varchar(10) NOT NULL,
+  `remarks` varchar(1000) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`item_code`),
+  UNIQUE KEY `item_name` (`item_name`),
+  KEY `items_category_afc9965c` (`category`),
+  KEY `items_colour_2c6e37f2` (`colour`),
+  KEY `items_unit_9ae0b5b0` (`unit`),
+  KEY `items_warehouse_0c3580f8` (`warehouse`),
+  CONSTRAINT `items_category` FOREIGN KEY (`category`) REFERENCES `categories` (`name`) ON UPDATE CASCADE,
+  CONSTRAINT `items_colour` FOREIGN KEY (`colour`) REFERENCES `colours` (`name`) ON UPDATE CASCADE,
+  CONSTRAINT `items_unit` FOREIGN KEY (`unit`) REFERENCES `units` (`name`) ON UPDATE CASCADE,
+  CONSTRAINT `items_warehouse` FOREIGN KEY (`warehouse`) REFERENCES `warehouses` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -14,6 +14,7 @@ This repository is public. Never put real business data, passwords, keys or a da
 | --- | --- |
 | `frontend/` | Screens: React, TypeScript, Vite, Material UI. More in [its README](frontend/README.md) |
 | `backend/` | Server: Django REST, PostgreSQL. It also hands out the built screens |
+| `sql/tables.sql` | The 10 MySQL tables as SQL, only for reading. Make it again when a table changes |
 | `laptop/` | Makes a folder that runs on one Windows computer for testing, with nothing to install |
 | `Dockerfile`, `render.yaml` | For the cloud server |
 
