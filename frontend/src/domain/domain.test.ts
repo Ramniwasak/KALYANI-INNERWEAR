@@ -191,7 +191,7 @@ describe('masters', () => {
     const def = masterDef('article')
     expect(eachRow(def, { name: 'N', colour: 'a,b', cup: 'x,y' }).map(r => `${r.name}${r.colour}${r.cup}`)).toEqual(['Nax', 'Nay', 'Nbx', 'Nby'])
     expect(eachRow(def, { name: 'N', colour: 'a' })).toEqual([{ name: 'N', colour: 'a', cup: '' }])
-    expect(rowErrors(def, eachRow(def, { name: 'N', fgCategory: 'c' })[0], [])).toEqual(['Colour is blank'])
+    expect(rowErrors(def, eachRow(def, { name: 'N', fgCategory: 'c', type: 'Production' })[0], [])).toEqual(['Colour is blank'])
   })
   it('has M1 to M26, each with data', () => {
     expect(MASTERS.map(m => m.no)).toEqual(Array.from({ length: 26 }, (_, i) => `M${i + 1}`))

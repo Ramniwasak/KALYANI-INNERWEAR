@@ -103,15 +103,10 @@ class Item(models.Model):
         db_table = 'items'
 
 
-#: Tells finished goods (M-A0001) from production (A0001). After a change, make_tables brings all articles to it.
-M_MARK = 'M-'
-
-
 class Article(models.Model):
-    """One line is one article in one colour and one cup, like an item code in the present ERP."""
+    """One line is one article in one colour, one cup and one type, like an item code in the present ERP."""
     code = code('article_code')
-    #: The same article as finished goods: M_MARK and the article code. It is always made from the code, never typed.
-    mCode = models.CharField(max_length=30, unique=True, null=True, db_column='m_code')
+    type = models.CharField(max_length=20, default='Production', db_column='type')
     brand = text('brand')
     fgCategory = link(ArticleCategory, db_column='category')
     name = models.CharField(max_length=200, db_column='article_name')
@@ -127,7 +122,7 @@ class Article(models.Model):
 
     class Meta:
         db_table = 'articles'
-        constraints = [UniqueConstraint(fields=['name', 'colour', 'cup'], name='articles_once')]
+        constraints = [UniqueConstraint(fields=['name', 'colour', 'cup', 'type'], name='articles_once_in_type')]
 
 
 #: Name used by the screens -> table. A master stands after the ones it points to.
@@ -144,6 +139,6 @@ SIZES = {
 CHOICES = {
     ('item', 'kind'): ['Fabric', 'Material'], ('item', 'lifoFifo'): ['LIFO', 'FIFO'], ('item', 'qcReq'): ['Yes', 'No'],
     ('item', 'active'): ['Active', 'Deactive'],
-    ('article', 'active'): ['Active', 'Deactive'],
+    ('article', 'type'): ['Finished Good', 'Production'], ('article', 'active'): ['Active', 'Deactive'],
     ('vendor', 'type'): ['Raw material', 'Job work', 'Stitching', 'Finished goods'],
 }

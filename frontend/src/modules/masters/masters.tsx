@@ -35,7 +35,7 @@ const Master = ({ def }: { def: MasterDef }) => {
     </>}>
       {def.key === 'msl' && shown('/reports/msl-check') && <div className="report-links"><ReportLink id="msl-check" /><ReportLink id="all-godown" /></div>}
       <DataTable name={def.name} rows={rows} id={r => r.id} empty="This master is empty." onOpen={def.readOnly ? undefined : r => setOpen(r.id)}
-        cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.id }] : []), ...(def.key === 'article' ? [{ label: 'FG Code (M)', val: (r: Row) => r.mCode }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
+        cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
       {editing && <Edit key={open} def={def} row={editing} onClose={() => setOpen('')} />}
       {uploading && <Upload def={def} onClose={() => setUploading(false)} />}
     </Page>
@@ -55,7 +55,7 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
     setBusy(true)
     try {
       const done = await saveRows(def.key, rows), [made] = done
-      say(done.length > 1 ? `${plural(done.length, 'line')} saved in the database` : row === 'new' ? `Saved in the database. The ${CODE[def.key] ?? 'code'} is ${made.id}${made.mCode ? `, and ${made.mCode} for finished goods` : ''}.` : made ? 'Saved in the database' : 'Nothing was changed')
+      say(done.length > 1 ? `${plural(done.length, 'line')} saved in the database` : row === 'new' ? `Saved in the database. The ${CODE[def.key] ?? 'code'} is ${made.id}.` : made ? 'Saved in the database' : 'Nothing was changed')
       onClose()
     } catch (e) { say(why(e), true); setBusy(false) }
   }

@@ -1,16 +1,13 @@
-"""Makes the tables that are missing, and adds columns that are new. It never removes or changes
-anything else than the codes of articles from before version 10.
+"""Makes the tables that are missing, and adds columns that are new. It never removes or changes a row.
 
 Used in place of Django's migrate, which would add tables of its own. A change that this cannot do, such as another
 name for a column, needs its own lines here.
 """
-import re
-
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.db import connection, models
 
-from masters.models import M_MARK, MASTERS, Article
+from masters.models import MASTERS
 
 
 class Command(BaseCommand):
@@ -30,10 +27,11 @@ class Command(BaseCommand):
                             editor.add_field(model, field)
                 if connection.vendor != 'sqlite':
                     self.links(cursor, model)
-        for old, m_code in list(Article.objects.values_list('code', 'mCode')):
-            new = re.sub(r'^article-(?=\d+$)', 'A', old)  # version 9 wrote article-0001. Nothing points to an article yet
-            if (new, M_MARK + new) != (old, m_code):
-                Article.objects.filter(code=old).update(code=new, mCode=M_MARK + new)
+                if table == 'articles' and 'articles_once' in connection.introspection.get_constraints(cursor, table):
+                    # Version 9 had this rule without the type
+                    with connection.schema_editor() as editor:
+                        editor.add_constraint(model, model._meta.constraints[0])
+                        editor.execute('alter table articles drop index articles_once' if connection.vendor == 'mysql' else 'drop index articles_once')
 
     @staticmethod
     def links(cursor, model):

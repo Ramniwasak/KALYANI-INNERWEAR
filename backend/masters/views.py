@@ -11,7 +11,7 @@ from rest_framework.response import Response
 
 from accounts.views import Base, Refused
 
-from .models import CHOICES, M_MARK, MASTERS, SIZES
+from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
 LEVEL = 7
@@ -21,7 +21,7 @@ LABELS = {
     'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)', 'minStock': 'Min Stock', 'reorderQty': 'Reorder Qty',
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
     'kind': 'Fabric or material', 'fgCategory': 'Article category', 'packingType': 'Packing Type'}
-OWN = ('code', 'mCode', 'saved_by', 'saved_on')
+OWN = ('code', 'saved_by', 'saved_on')
 #: One save at a time. The server is one process, so this also gives every new row its own number.
 ONE = threading.Lock()
 
@@ -76,7 +76,7 @@ def to_json(rows, model, codes=None):
         return plain(value) if isinstance(field, models.DecimalField) else str(value)
 
     return [{'id': r.code, **{f.name: show(f, back, r) for f, back in fields}, 'savedBy': r.saved_by,
-             'savedOn': stamp(r.saved_on), **({'mCode': r.mCode} if hasattr(r, 'mCode') else {})} for r in rows]
+             'savedOn': stamp(r.saved_on)} for r in rows]
 
 
 def once(model):
@@ -138,8 +138,8 @@ def read(master, field, value, links):
 
 
 def new_codes(master, model, count):
-    """The next free numbers: V007 for a vendor, A0012 for an article, item-0010 for an item."""
-    prefix, digits = {'vendor': ('V', 3), 'article': ('A', 4), 'fgCategory': ('article-category-', 4)}.get(master, (master + '-', 4))
+    """The next free numbers: V007 for a vendor, item-0010 for an item."""
+    prefix, digits = {'vendor': ('V', 3), 'fgCategory': ('article-category-', 4)}.get(master, (master + '-', 4))
     used = [int(m[1]) for c in model.objects.filter(code__startswith=prefix).values_list('code', flat=True)
             if (m := re.fullmatch(re.escape(prefix) + r'(\d{1,9})', c))]
     start = max(used, default=0)
@@ -218,9 +218,6 @@ def save_rows(master, rows, user, copied=False):
     if add and not copied:
         for row, code in zip(add, new_codes(master, model, len(add))):
             row.code = code
-    if master == 'article':
-        for row in add:
-            row.mCode = M_MARK + row.code
     try:
         with transaction.atomic():
             model.objects.bulk_create(add, batch_size=500)
