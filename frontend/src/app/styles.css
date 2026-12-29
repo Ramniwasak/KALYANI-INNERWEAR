@@ -72,6 +72,8 @@ tbody tr:hover { background: #f8fafc }
 input[type=file] { font: inherit; width: 100%; padding: 10px; border: 1px dashed #94a3b8; border-radius: 8px; background: #fff }
 .check { display: inline-flex; align-items: center; min-height: 34px; cursor: pointer; margin-left: -8px }
 .several { grid-column: 1 / -1; border: 0; padding: 0; margin: 0 0 14px; min-width: 0 } .several > div { display: flex; flex-wrap: wrap; gap: 0 22px; padding-left: 4px; max-height: 210px; overflow-y: auto }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0 14px }
+.prices { overflow-x: auto; margin: 0 0 14px } .prices table { border-collapse: collapse; margin-bottom: 10px } .prices th, .prices td { padding: 4px 10px; vertical-align: middle; text-align: left; font-weight: 500; font-size: 14.5px } .prices td { min-width: 96px; max-width: 150px }
 .size-row { border: 0; padding: 2px 0; margin: 0; min-width: 0 } .size-row > legend { font-size: 13.5px } .size-row > div { display: flex; flex-wrap: wrap; gap: 0 18px; padding-left: 4px } .size-row:disabled { opacity: .45 }
 .grid, .line { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 14px }
 fieldset { border: 0; padding: 0; margin: 0 }

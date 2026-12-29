@@ -3,7 +3,7 @@ import * as act from './actions'
 import type { DataRow } from './formats'
 import { lotsInTwoPlaces } from './godown'
 import { piecesFromFabric, splitBySize, stockOf, toDispatch, toReceive, total, vendorMaterial } from './logic'
-import { checkUpload, eachRow, sizeNumber, MASTERS, masterDef, rowErrors, uploadRows } from './masters'
+import { articleLines, checkUpload, sizeNumber, MASTERS, masterDef, rowErrors, uploadRows } from './masters'
 import { REPORTS } from './reports'
 import { sampleState } from '../sample/sample'
 import { softwareSources } from './sources'
@@ -187,11 +187,13 @@ describe('masters', () => {
   it('knows the number of a panty size', () => {
     expect(['XS', 'S', 'M', '5XL', '28'].map(sizeNumber)).toEqual([30, 32, 34, 46, 28])
   })
-  it('makes one article line for each colour and cup', () => {
-    const def = masterDef('article')
-    expect(eachRow(def, { name: 'N', colour: 'a,b', cup: 'x,y' }).map(r => `${r.name}${r.colour}${r.cup}`)).toEqual(['Nax', 'Nay', 'Nbx', 'Nby'])
-    expect(eachRow(def, { name: 'N', colour: 'a' })).toEqual([{ name: 'N', colour: 'a', cup: '' }])
-    expect(rowErrors(def, eachRow(def, { name: 'N', fgCategory: 'c', type: 'Production' })[0], [])).toEqual(['Colour is blank'])
+  it('makes a line for every colour, cup and size', () => {
+    const lines = articleLines({ name: 'N', fgCategory: 'c', type: 'Production' }, ['red', 'blue', 'green', 'black'], ['B', 'C', 'D'], ['30', '32'], { 30: { mrp: '299' } })
+    expect(lines.length).toBe(24)
+    expect(new Set(lines.map(l => l.colour + l.cup)).size).toBe(12)
+    expect(lines[0]).toEqual({ name: 'N', fgCategory: 'c', type: 'Production', colour: 'red', cup: 'B', size: '30', mrp: '299' })
+    expect(articleLines({}, ['red'], [], ['S'], {})).toEqual([{ colour: 'red', cup: '', size: 'S' }])
+    expect(rowErrors(masterDef('article'), lines[0], [])).toEqual([])
   })
   it('has M1 to M26, each with data', () => {
     expect(MASTERS.map(m => m.no)).toEqual(Array.from({ length: 26 }, (_, i) => `M${i + 1}`))

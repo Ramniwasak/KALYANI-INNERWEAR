@@ -151,7 +151,7 @@ class Command(BaseCommand):
                     if user_table in full:
                         bring_over(User, rows(cursor, database, user_table), names)
                     for master, model in MASTERS.items():
-                        given = rows(cursor, database, name(master)) if name(master) in full and master != 'article' else []  # old articles were only samples, in another shape
+                        given = rows(cursor, database, name(master)) if name(master) in full and master not in ('article', 'brand') else []  # those were only samples
                         added, clash = bring_over(model, given, names)
                         count += added
                         clashes += clash

@@ -1,4 +1,4 @@
--- The 12 tables of the Kalyani software, as MySQL 8.0 shows them (version 10 of Start Kalyani).
+-- The 13 tables of the Kalyani software, as MySQL 8.0 shows them (version 11 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py and
@@ -155,27 +155,47 @@ CREATE TABLE IF NOT EXISTS `article_categories` (
   UNIQUE KEY `name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Article: one line for one colour and one cup. Colour and cup come from colours and cups
+-- Brand
+CREATE TABLE IF NOT EXISTS `brands` (
+  `code` varchar(60) NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Article: one line for one size. All sizes of one article in one colour, cup and type have the same item_code
 CREATE TABLE IF NOT EXISTS `articles` (
-  `article_code` varchar(60) NOT NULL,
-  `article_name` varchar(200) NOT NULL,
+  `line_code` varchar(60) NOT NULL,
+  `brand` varchar(200) DEFAULT NULL,
   `category` varchar(200) NOT NULL,
-  `brand` varchar(100) NOT NULL,
-  `colour` varchar(200) NOT NULL,
+  `item_code` varchar(60) NOT NULL,
+  `barcode` varchar(60) DEFAULT NULL,
+  `article_name` varchar(200) NOT NULL,
   `cup` varchar(200) DEFAULT NULL,
-  `sizes` varchar(200) NOT NULL,
+  `colour` varchar(200) NOT NULL,
+  `size` varchar(10) NOT NULL,
+  `mrp` decimal(14,2) DEFAULT NULL,
+  `wsp` decimal(14,2) DEFAULT NULL,
+  `box_mrp` decimal(14,2) DEFAULT NULL,
+  `packing_qty` decimal(14,0) DEFAULT NULL,
+  `type` varchar(20) NOT NULL,
+  `hsn_code` varchar(20) NOT NULL,
+  `packing_type` varchar(100) NOT NULL,
   `status` varchar(10) NOT NULL,
   `remarks` varchar(1000) NOT NULL,
   `saved_by` varchar(150) NOT NULL,
   `saved_on` datetime(6) NOT NULL,
-  `type` varchar(20) NOT NULL,
-  `hsn_code` varchar(20) NOT NULL,
-  `packing_type` varchar(100) NOT NULL,
-  PRIMARY KEY (`article_code`),
-  UNIQUE KEY `articles_once_in_type` (`article_name`,`colour`,`cup`,`type`),
+  PRIMARY KEY (`line_code`),
+  UNIQUE KEY `barcode` (`barcode`),
+  UNIQUE KEY `articles_once_in_size` (`article_name`,`colour`,`cup`,`type`,`size`),
   KEY `articles_category_b613b311` (`category`),
   KEY `articles_colour_455f58e1` (`colour`),
   KEY `articles_cup_457489cc` (`cup`),
+  KEY `articles_item_code_fcead4c9` (`item_code`),
+  KEY `articles_brand` (`brand`),
+  CONSTRAINT `articles_brand` FOREIGN KEY (`brand`) REFERENCES `brands` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `articles_category` FOREIGN KEY (`category`) REFERENCES `article_categories` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `articles_colour` FOREIGN KEY (`colour`) REFERENCES `colours` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `articles_cup` FOREIGN KEY (`cup`) REFERENCES `cups` (`name`) ON UPDATE CASCADE

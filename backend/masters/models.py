@@ -11,8 +11,8 @@ def link(to, **more):
     return models.ForeignKey(to, models.PROTECT, to_field='name', related_name='+', db_constraint=False, **more)
 
 
-def number(column):
-    return models.DecimalField(max_digits=14, decimal_places=4, null=True, db_column=column)
+def number(column, places=4):
+    return models.DecimalField(max_digits=14, decimal_places=places, null=True, db_column=column)
 
 
 def text(column, length=100):
@@ -42,6 +42,7 @@ Unit = simple('Unit', 'units')
 Warehouse = simple('Warehouse', 'warehouses')
 CuttingTable = simple('CuttingTable', 'tables')
 Cup = simple('Cup', 'cups')
+Brand = simple('Brand', 'brands')
 ArticleCategory = simple('ArticleCategory', 'article_categories')
 
 
@@ -104,17 +105,23 @@ class Item(models.Model):
 
 
 class Article(models.Model):
-    """One line is one article in one colour, one cup and one type, like an item code in the present ERP."""
-    code = code('article_code')
-    type = models.CharField(max_length=20, default='Production', db_column='type')
-    brand = text('brand')
+    """One line is one size of an article in one colour, cup and type. See articles.py for what the sizes share."""
+    code = code('line_code')
+    brand = link(Brand, db_column='brand', null=True)
     fgCategory = link(ArticleCategory, db_column='category')
+    itemCode = models.CharField(max_length=60, db_index=True, default='', db_column='item_code')
+    barcode = models.CharField(max_length=60, unique=True, null=True, db_column='barcode')
     name = models.CharField(max_length=200, db_column='article_name')
-    colour = link(Colour, db_column='colour')
     cup = link(Cup, db_column='cup', null=True)
+    colour = link(Colour, db_column='colour')
+    size = text('size', 10)
+    mrp = number('mrp', 2)
+    wsp = number('wsp', 2)
+    boxMrp = number('box_mrp', 2)
+    packingQty = number('packing_qty', 0)
+    type = models.CharField(max_length=20, default='Production', db_column='type')
     hsnCode = text('hsn_code', 20)
     packingType = text('packing_type')
-    sizes = text('sizes', 200)
     active = models.CharField(max_length=10, default='Active', db_column='status')
     remarks = text('remarks', 1000)
     saved_by = saved_by()
@@ -122,13 +129,13 @@ class Article(models.Model):
 
     class Meta:
         db_table = 'articles'
-        constraints = [UniqueConstraint(fields=['name', 'colour', 'cup', 'type'], name='articles_once_in_type')]
+        constraints = [UniqueConstraint(fields=['name', 'colour', 'cup', 'type', 'size'], name='articles_once_in_size')]
 
 
 #: Name used by the screens -> table. A master stands after the ones it points to.
 MASTERS = {
     'category': Category, 'colour': Colour, 'unit': Unit, 'warehouse': Warehouse, 'bin': Bin, 'table': CuttingTable,
-    'cup': Cup, 'vendor': Vendor, 'item': Item, 'fgCategory': ArticleCategory, 'article': Article,
+    'cup': Cup, 'vendor': Vendor, 'item': Item, 'brand': Brand, 'fgCategory': ArticleCategory, 'article': Article,
 }
 #: The sizes an article can have. A panty size has a number too (S = 32 ... 5XL = 46). The same lists are in
 #: frontend/src/domain/masters.ts.
