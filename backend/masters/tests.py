@@ -1,7 +1,9 @@
 import json
 import re
+import tempfile
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password
@@ -123,7 +125,7 @@ class MasterTests(TestCase):
         rows = data['rows']
         self.assertEqual((code, [r['itemCode'] for r in rows]), (200, [f'1002-cup{u}-colour{c}' for c in '12' for u in '12' for _ in '12']))
         self.assertEqual([(r['size'], r['mrp'], r['wsp'], r['boxMrp'], r['packingQty']) for r in rows[:2]], [('30', '299', '200.5', '2400', '6'), ('32', '319', '200.5', '2400', '6')])
-        self.assertEqual([r['barcode'] for r in rows], [f"{r['itemCode']}-{r['size']}" for r in rows])
+        self.assertEqual([r['barcode'] for r in rows], [r['itemCode'].replace('-', '') + r['size'] for r in rows])
         code, again = self.save('article', self.article(name='nova', size='34'), self.article(name='nova'))
         self.assertEqual((code, again['message']), (400, 'nova, colour one, cup one, 30: Already in this master. Nothing was saved.'))
         for change in ({'colour': ''}, {'fgCategory': 'category1'}, {'brand': 'zz'}, {'size': '29'}, {'type': 'M'}, {'mrp': '-1'}, {'mrp': '1.234'}, {'packingQty': '1.5'}):
@@ -131,7 +133,7 @@ class MasterTests(TestCase):
         self.save('colour', {'id': 'colour1', 'name': 'Rose'})
         self.save('brand', {'id': 'brand1', 'name': 'Kalyani'})
         with connection.cursor() as c:
-            c.execute("select brand, category, item_code, article_name, cup, colour, size, saved_by from articles where barcode = '1002-cup1-colour1-30'")
+            c.execute("select brand, category, item_code, article_name, cup, colour, size, saved_by from articles where barcode = '1002cup1colour130'")
             self.assertEqual(c.fetchone(), ('Kalyani', 'fgCategory two', '1002-cup1-colour1', 'NOVA', 'cup one', 'Rose', '30', 'meena'))
 
     def test_the_sizes_of_an_item_stay_the_same(self):
@@ -159,15 +161,16 @@ class MasterTests(TestCase):
         self.assertEqual([r['id'] for r in colours + cups], ['001', '002', '01', '02'])
         a, b, c = self.save('article', self.article(cup='02', colour='001', size='32'), self.article(cup='02', colour='001', size='34', barcode='8901'),
                             self.article(cup='', colour='001', size='xl'))[1]['rows']
-        self.assertEqual([r['barcode'] for r in (a, b, c)], ['1002-02-001-32', '8901', '1002-00-001-38'])
+        self.assertEqual([r['barcode'] for r in (a, b, c)], ['10020200132', '8901', '10020000138'])
         rows = self.save('article', a | {'size': '36', 'colour': '002'})[1]['rows']
-        self.assertEqual([(r['itemCode'], r['barcode']) for r in rows], [('1002-02-002', '1002-02-002-36'), ('1002-02-002', '8901')])
+        self.assertEqual([(r['itemCode'], r['barcode']) for r in rows], [('1002-02-002', '10020200236'), ('1002-02-002', '8901')])
         rows = self.save('article', c | {'name': 'NOVA 2'})[1]['rows']  # the name is of the whole article
         self.assertEqual({(r['name'], r['itemCode']) for r in rows}, {('NOVA 2', '1002-02-002'), ('NOVA 2', '1002-00-001')})
         self.save('colour', colours[1] | {'name': 'Rani'})
-        self.assertEqual({r['barcode'] for r in self.send('')[1]['masters']['article'] if r['name'] == 'NOVA 2'}, {'1002-02-002-36', '8901', '1002-00-001-38'})
+        self.assertEqual({r['barcode'] for r in self.send('')[1]['masters']['article'] if r['name'] == 'NOVA 2'}, {'10020200236', '8901', '10020000138'})
 
-    def test_codes_for_what_version_11_saved(self):
+    @patch('masters.management.commands.fill_codes.order_columns')  # MySQL would end the transaction of the test
+    def test_codes_for_what_version_11_saved(self, _):
         self.copy()
         for master, code, name in (('colour', 'colour-0003', 'Black'), ('cup', 'cup-0002', 'B')):
             self.save(master, {'name': name})
@@ -176,11 +179,13 @@ class MasterTests(TestCase):
         table = MASTERS['article'].objects.exclude(pk='a1').order_by('code')
         for row, bar in zip(table, ('2900000000018', '2900000000019')):  # the second has no right check digit: typed
             table.filter(pk=row.pk).update(articleCode='', itemCode='A0001', barcode=bar)
+        backups = tempfile.TemporaryDirectory()
+        self.addCleanup(backups.cleanup)
         for _ in range(2):  # a second start changes nothing
-            call_command('fill_codes', 'unused')
-            self.assertEqual(list(table.values_list('itemCode', 'barcode')), [('1002-02-003', '1002-02-003-32'), ('1003-02-003', '2900000000019')])
+            call_command('fill_codes', backups.name)
+            self.assertEqual(list(table.values_list('itemCode', 'barcode')), [('1002-02-003', '10020200332'), ('1003-02-003', '2900000000019')])
         self.assertEqual(sorted(MASTERS['colour'].objects.values_list('code', flat=True)), ['003', '004', '005'])
-        self.assertEqual(MASTERS['article'].objects.get(pk='a1').barcode, '1001-03-004')
+        self.assertEqual(MASTERS['article'].objects.get(pk='a1').barcode, '100103004')
 
     def test_upload_is_all_or_nothing(self):
         self.copy()

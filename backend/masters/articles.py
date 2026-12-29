@@ -2,7 +2,7 @@
 
     article code   1001              one article in one type
     item code      1001-02-004       the article in one cup and colour (the master code). Without a cup: 1001-00-004
-    barcode        1001-02-004-32    one size of it. A panty size gives its number: S is 32
+    barcode        10010200432       one size of it. A panty size gives its number: S is 32
 
 02 and 004 are the codes of the cup and the colour in their own masters. All of it is made here and follows a change of
 its parts. Only a barcode that a person typed stays as it is. This file also keeps the details that the lines of one
@@ -14,7 +14,7 @@ from django.db import transaction
 
 from .models import SIZES, Article, Colour, Cup
 
-BETWEEN = '-'
+BETWEEN = '-'  # in the item code. The barcode is without it, as ram chose
 FIRST = 1001
 NO_CUP = '00'
 #: How many digits a new cup or colour code has. The codes stand in barcodes, so they are short.
@@ -34,7 +34,7 @@ def item_of(row):
 def made_barcode(item_code, size):
     if size in SIZES['Panty']:
         size = str(30 + 2 * SIZES['Panty'].index(size))
-    return BETWEEN.join(x for x in (item_code, size) if x)
+    return item_code.replace(BETWEEN, '') + size
 
 
 def give_codes(rows, everything, sizes_before=()):
