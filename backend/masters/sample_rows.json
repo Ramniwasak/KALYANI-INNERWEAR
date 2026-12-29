@@ -1,0 +1,61 @@
+{
+ "item": [
+  {"id":"i1","name":"Cotton knit black","kind":"Fabric","category":"ca1","unit":"un1","colour":"co3"},
+  {"id":"i2","name":"Cotton knit red","kind":"Fabric","category":"ca1","unit":"un1","colour":"co4"},
+  {"id":"i3","name":"Cotton knit grey","kind":"Fabric","category":"ca1","unit":"un1","colour":"co1"},
+  {"id":"i4","name":"Stretch lace white","kind":"Fabric","category":"ca2","unit":"un1","colour":"co2"},
+  {"id":"i9","name":"Lining net white","kind":"Fabric","category":"ca1","unit":"un1","colour":"co2"},
+  {"id":"i5","name":"Hook 2 x 3","kind":"Material","category":"ca4","unit":"un2","colour":""},
+  {"id":"i6","name":"Elastic 10 mm","kind":"Material","category":"ca3","unit":"un1","colour":"co3"},
+  {"id":"i7","name":"Brand label","kind":"Material","category":"ca5","unit":"un2","colour":""},
+  {"id":"i8","name":"Code label","kind":"Material","category":"ca5","unit":"un2","colour":""}
+ ],
+ "vendor": [
+  {"id":"V001","name":"Sample Fabrics","type":"Raw material","phone":"","password":"demo"},
+  {"id":"V002","name":"Sample Trims","type":"Raw material","phone":"","password":"demo"},
+  {"id":"V003","name":"Sample Dyeing","type":"Job work","phone":"","password":"demo"},
+  {"id":"V004","name":"Sample Stitching A","type":"Stitching","phone":"","password":"demo"},
+  {"id":"V005","name":"Sample Stitching B","type":"Stitching","phone":"","password":"demo"},
+  {"id":"V006","name":"Sample Imports","type":"Finished goods","phone":"","password":"demo"}
+ ],
+ "category": [
+  {"id":"ca1","name":"Knit fabric"},
+  {"id":"ca2","name":"Lace"},
+  {"id":"ca3","name":"Elastic"},
+  {"id":"ca4","name":"Hook and eye"},
+  {"id":"ca5","name":"Label"}
+ ],
+ "colour": [
+  {"id":"co1","name":"Grey (undyed)"},
+  {"id":"co2","name":"White"},
+  {"id":"co3","name":"Black"},
+  {"id":"co4","name":"Red"},
+  {"id":"co5","name":"Skin"}
+ ],
+ "unit": [
+  {"id":"un1","name":"mtr"},
+  {"id":"un2","name":"pcs"},
+  {"id":"un3","name":"kg"}
+ ],
+ "warehouse": [
+  {"id":"wh1","name":"Fabric store"},
+  {"id":"wh2","name":"Material store"}
+ ],
+ "bin": [
+  {"id":"bi1","name":"F-01","warehouse":"wh1"},
+  {"id":"bi2","name":"F-02","warehouse":"wh1"},
+  {"id":"bi3","name":"F-03","warehouse":"wh1"},
+  {"id":"bi4","name":"M-01","warehouse":"wh2"},
+  {"id":"bi5","name":"M-02","warehouse":"wh2"}
+ ],
+ "table": [
+  {"id":"ta1","name":"Table 1"},
+  {"id":"ta2","name":"Table 2"},
+  {"id":"ta3","name":"Table 3"}
+ ],
+ "cup": [
+  {"id":"cu1","name":"B"},
+  {"id":"cu2","name":"C"},
+  {"id":"cu3","name":"D"}
+ ]
+}

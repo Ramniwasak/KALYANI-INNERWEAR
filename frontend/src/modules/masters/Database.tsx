@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
-import { copyFromBrowser, inBrowser, loadMasters } from '../../api/masters'
+import { copyFromBrowser, loadMasters, typedRows } from '../../api/masters'
 import { Btn, plural } from '../../components/kit'
 import { ApiError, why } from '../../login/server'
 
@@ -18,7 +18,7 @@ export const Database = ({ children }: { children: ReactNode }) => {
 
   const read = useCallback(async () => {
     last.current = Date.now()
-    try { setState(await loadMasters() || startEmpty ? 'ready' : 'empty'); setError('') } catch (e) {
+    try { setState(await loadMasters() || startEmpty || !typedRows().typed ? 'ready' : 'empty'); setError('') } catch (e) {
       const status = (e as ApiError).status
       last.current = 0
       // When the server does not answer or the login has ended, the gate covers everything by itself.
@@ -42,7 +42,7 @@ export const Database = ({ children }: { children: ReactNode }) => {
     }
     setBusy(false)
   }
-  const { lines, typed } = state === 'empty' ? inBrowser() : { lines: 0, typed: 0 }
+  const typed = state === 'empty' ? typedRows().typed : 0
   return (
     <main className="gate"><section className="gate-box" aria-live="polite">
       {state === 'reading' && <p>Opening the masters…</p>}
@@ -54,7 +54,7 @@ export const Database = ({ children }: { children: ReactNode }) => {
       {state === 'error' && <><h1>Something went wrong</h1><p>{error}</p></>}
       {state === 'empty' && <>
         <h1>The masters are empty</h1>
-        <p>The database has no rows yet. You can start empty, or copy what this browser has. It has {plural(lines, 'line')}: {typed ? <><b>{plural(typed, 'line')}</b> typed or changed by you, the rest is sample data.</> : 'all of it is sample data.'}</p>
+        <p>The database has no rows yet. This browser still has <b>{plural(typed, 'line')}</b> that you typed or changed before. You can start empty, or copy them. Sample data is not copied.</p>
         {error && <p className="note bad" role="alert">{error}</p>}
       </>}
       {state === 'empty' ? <><Btn kind="primary" disabled={busy} onClick={() => { startEmpty = true; setState('ready') }}>Start empty</Btn><Btn kind="primary" disabled={busy} onClick={copy}>{busy ? 'Copying…' : 'Copy to MySQL'}</Btn></>

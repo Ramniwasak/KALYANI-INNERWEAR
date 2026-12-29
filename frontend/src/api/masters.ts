@@ -1,5 +1,6 @@
 import { SHEETS } from '../navigation/modules'
 import { changedIds } from '../domain/history'
+import { masterDef } from '../domain/masters'
 import type { Row, State } from '../domain/types'
 import { api, ApiError } from '../login/server'
 import { sampleState } from '../sample/sample'
@@ -37,14 +38,22 @@ export const saveRows = async (master: string, rows: Record<string, string>[]): 
   return got
 }
 
-/** What this browser kept from before the database: all lines, and how many of them a person typed or changed. */
-export const inBrowser = () => {
-  const s = browserState()
-  return { lines: SHEETS.reduce((n, k) => n + s.masters[k].length, 0), typed: changedIds(sampleState(), s).filter(id => SHEETS.includes(id.split('/')[0])).length }
+/** The rows a person typed or changed in this browser before the database was there, with the rows that those use. No other sample rows. */
+export const typedRows = (now = browserState()): { masters: Masters; typed: number } => {
+  const ids = changedIds(sampleState(), now).filter(id => SHEETS.includes(id.split('/')[0]))
+  const take = new Set<string>()
+  const add = (key: string, id: string) => {
+    const row = now.masters[key].find(r => r.id === id)
+    if (!row || take.has(`${key}/${id}`)) return
+    take.add(`${key}/${id}`)
+    for (const f of masterDef(key).fields) if (f.kind === 'ref' && row[f.key]) add(f.to!, row[f.key])
+  }
+  for (const id of ids) add(id.slice(0, id.indexOf('/')), id.slice(id.indexOf('/') + 1))
+  return { masters: Object.fromEntries(SHEETS.map(k => [k, now.masters[k].filter(r => take.has(`${k}/${r.id}`))])), typed: ids.length }
 }
 /** Once, for an empty database. The browser keeps its own copy as it was. */
 export const copyFromBrowser = async () => {
-  const { masters } = await api<{ masters: Masters }>('masters/copy', 'POST', { masters: browserState().masters })
+  const { masters } = await api<{ masters: Masters }>('masters/copy', 'POST', { masters: typedRows().masters })
   saves++
   current = masters
   setMasters(masters)
