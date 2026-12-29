@@ -15,7 +15,7 @@ from . import articles
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 8
+LEVEL = 9
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
     'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
@@ -23,7 +23,7 @@ LABELS = {
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
     'kind': 'Fabric or material', 'fgCategory': 'Article category', 'packingType': 'Packing Type',
     'mrp': 'MRP', 'wsp': 'WSP', 'boxMrp': 'Box MRP', 'packingQty': 'Packing Qty'}
-OWN = ('code', 'itemCode', 'saved_by', 'saved_on')
+OWN = ('code', 'articleCode', 'itemCode', 'saved_by', 'saved_on')
 #: One save at a time. The server is one process, so this also gives every new row its own number.
 ONE = threading.Lock()
 
@@ -130,8 +130,8 @@ def read(master, field, value, links):
 
 
 def new_codes(master, model, count):
-    """The next free numbers: V007 for a vendor, item-0010 for an item."""
-    prefix, digits = {'vendor': ('V', 3), 'fgCategory': ('article-category-', 4)}.get(master, (master + '-', 4))
+    """The next free numbers: V007 for a vendor, 02 for a cup, 004 for a colour, item-0010 for an item."""
+    prefix, digits = {'vendor': ('V', 3), 'cup': ('', articles.DIGITS[MASTERS['cup']]), 'colour': ('', articles.DIGITS[MASTERS['colour']]), 'fgCategory': ('article-category-', 4)}.get(master, (master + '-', 4))
     used = [int(m[1]) for c in model.objects.filter(code__startswith=prefix).values_list('code', flat=True)
             if (m := re.fullmatch(re.escape(prefix) + r'(\d{1,9})', c))]
     start = max(used, default=0)
@@ -216,12 +216,12 @@ def save_rows(master, rows, user, copied=False):
         for row in articles.settle(add, change, old, before_all, fields, Refused, label):
             row.saved_by, row.saved_on = by, now
             change.append(row)
-        articles.number(add + change, [*old.values(), *add])
+        articles.give_codes(add + change, old.values(), [(c, b['size']) for c, b in before_all.items()])
     try:
         with transaction.atomic():
             model.objects.bulk_create(add, batch_size=500)
             if change:
-                model.objects.bulk_update(change, [f.name for f in fields] + ['saved_by', 'saved_on'], batch_size=200)
+                model.objects.bulk_update(change, [f.name for f in fields] + (['articleCode', 'itemCode'] if master == 'article' else []) + ['saved_by', 'saved_on'], batch_size=200)
     except IntegrityError:
         raise Refused('A line%s is already in this master. Nothing was saved.' % (' or a barcode' if master == 'article' else ''))
     rename_links(model, renamed)

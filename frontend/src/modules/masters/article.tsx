@@ -132,7 +132,7 @@ export const NewArticle = ({ def, onClose }: { def: MasterDef; onClose: () => vo
           </table>
           {sizes.length > 1 && <Btn onClick={() => setPrices(old => ({ ...old, ...Object.fromEntries(sizes.map(z => [z, old[sizes[0]] ?? {}])) }))}>Copy the prices of {sizes[0]} to all sizes</Btn>}
         </div>}
-        <p className="hint" aria-live="polite">{items ? `${cups.length ? `${plural(cups.length, 'cup')} x ` : ''}${plural(colours.length, 'colour')} = ${plural(items, 'item code')}${sizes.length ? `, with ${plural(lines.length, 'line')} for the sizes` : ''}. ` : ''}Item codes and barcodes come by themselves. To use your own barcode, open the line after saving, or upload an Excel sheet.</p>
+        <p className="hint" aria-live="polite">{items ? `${cups.length ? `${plural(cups.length, 'cup')} x ` : ''}${plural(colours.length, 'colour')} = ${plural(items, 'item code')}${sizes.length ? `, with ${plural(lines.length, 'line')} for the sizes` : ''}. ` : ''}Item codes and barcodes come by themselves: article code, cup code, colour code and size, such as 10010200432. To use your own barcode, open the line after saving, or upload an Excel sheet.</p>
       </Form>
     </FormView>
   )

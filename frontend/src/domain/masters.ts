@@ -95,7 +95,7 @@ export const MASTERS: MasterDef[] = [
       { key: 'lifoFifo', label: 'Lifo/Fifo', kind: 'choice', choices: ['LIFO', 'FIFO'], optional: true }, { key: 'qcReq', label: 'QC Req.', kind: 'choice', choices: ['Yes', 'No'], optional: true },
       { key: 'active', label: 'Active/Deactive', kind: 'choice', choices: ['Active', 'Deactive'], optional: true, start: 'Active' }, text('remarks', 'Remarks')] },
   { key: 'article', no: 'M25', name: 'Article', group: 'Main masters', unique: ['name', 'colour', 'cup', 'type', 'size'],
-    note: 'Every colour and cup of an article has its own Item Code. Every size of it has its own line, with barcode and prices.',
+    note: 'Every colour and cup of an article has its own Item Code. Every size of it has its own line, with prices and a barcode: article code, cup code, colour code and size.',
     fields: [ref('brand', 'Brand', 'brand', true), ref('fgCategory', 'Article Category', 'fgCategory'), text('barcode', 'Barcode'), { key: 'name', label: 'Article Name' },
       ref('cup', 'Cup', 'cup', true), ref('colour', 'Colour', 'colour'), { key: 'size', label: 'Size', kind: 'choice', choices: [...SIZES.Bra, ...SIZES.Panty] },
       { ...num('mrp', 'MRP'), optional: true }, { ...num('wsp', 'WSP'), optional: true }, { ...num('boxMrp', 'Box MRP'), optional: true }, { ...num('packingQty', 'Packing Qty'), optional: true },

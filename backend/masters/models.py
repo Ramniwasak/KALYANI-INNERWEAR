@@ -105,10 +105,11 @@ class Item(models.Model):
 
 
 class Article(models.Model):
-    """One line is one size of an article in one colour, cup and type. See articles.py for what the sizes share."""
+    """One line is one size of an article in one colour, cup and type. See articles.py for the codes."""
     code = code('line_code')
     brand = link(Brand, db_column='brand', null=True)
     fgCategory = link(ArticleCategory, db_column='category')
+    articleCode = models.CharField(max_length=20, db_index=True, default='', db_column='article_code')
     itemCode = models.CharField(max_length=60, db_index=True, default='', db_column='item_code')
     barcode = models.CharField(max_length=60, unique=True, null=True, db_column='barcode')
     name = models.CharField(max_length=200, db_column='article_name')
