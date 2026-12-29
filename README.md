@@ -4,7 +4,7 @@ Production software for Kalyani. A web app for phones and computers.
 
 **Working now:** login. Nobody can open the software without a user name and password. The admin adds people, gives new passwords and turns logins off on the Users page. Other screens come one by one.
 
-This is the new software, on its own branch `claude/project-thread-45404g`. The branch `claude/project-thread-kwzw0g` holds the old screens and the live site; nothing here changes it.
+The new software is in `web/`, `backend/` and `laptop/`. The old screens are in `frontend/` (see [its README](frontend/README.md)). GitHub Pages shows them from the files in the top folder: `index.html`, `assets/`, the icons, `manifest.webmanifest`, `sw.js` and `.nojekyll`. Do not move or delete those, or the live site stops.
 
 This repository is public. Never put real business data, passwords, keys or a database address in it.
 
@@ -47,7 +47,7 @@ To see the saved users, run this in MySQL Workbench: `select id, username, is_ac
 
 GitHub Pages cannot run the server. [Render](https://render.com) runs both the server and the database from `render.yaml`:
 
-1. Open https://render.com/deploy?repo=https://github.com/Ramniwasak/KALYANI-INNERWEAR/tree/claude/project-thread-45404g and log in.
+1. Open https://render.com/deploy?repo=https://github.com/Ramniwasak/KALYANI-INNERWEAR and log in.
 2. Type `ADMIN_USER` and `ADMIN_PASSWORD` there only, and start it.
 
 The free database stops 30 days after it is made, is deleted 14 days later, and has no backups. Move to a paid plan before real data goes in. To use another PostgreSQL, change `DATABASE_URL` in `render.yaml`.

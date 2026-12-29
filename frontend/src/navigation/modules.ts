@@ -1,0 +1,112 @@
+import { MASTERS } from '../domain/masters'
+import { openLines } from '../domain/sources'
+import type { InwardStage, State } from '../domain/types'
+
+/**
+ * The one list of modules. Main tabs, sub-tabs, pages, breadcrumbs, search and the phone menu all come from it.
+ * To rename, move, add or remove something, change it here. A new page also needs its screen in app/pages.tsx.
+ */
+export interface PageDef {
+  path: string
+  name: string
+  /** Work waiting on this page. */
+  count?: (s: State) => number
+  /** Reports that belong to this step, as in the workflow diagram. */
+  reports?: string[]
+  /** The data comes from the FG software. */
+  fg?: boolean
+  /** The meaning is not agreed yet. The text is our guess. */
+  confirm?: string
+}
+export interface SubTab { name: string; pages: PageDef[] }
+export interface MainTab { name: string; subs: SubTab[] }
+
+const inward = (stage: InwardStage) => (s: State) => s.inwards.filter(i => i.stage === stage && !(stage === 'reject' && i.type !== 'raw')).length
+const lots = (loc: string) => (s: State) => s.lots.filter(l => l.loc === loc).length
+const packs = (loc: string) => (s: State) => s.packs.filter(p => p.loc === loc).length
+
+const sub = (name: string, ...pages: PageDef[]): SubTab => ({ name, pages })
+const page = (path: string, name: string, more: Omit<PageDef, 'path' | 'name'> = {}): PageDef => ({ path, name, ...more })
+const rep = (id: string, name: string): PageDef => page(`/reports/${id}`, name)
+const ask = (path: string, name: string, confirm: string, more = {}): PageDef => page(path, name, { confirm, ...more })
+const masters = (name: string, keys: string): SubTab => sub(name, ...keys.split(' ').map(k => page(`/masters/${k}`, MASTERS.find(m => m.key === k)!.name, { fg: k === 'article' })))
+
+export const MODULES: MainTab[] = [
+  { name: 'Dashboard', subs: [sub('Overview', page('/', 'Overview')), sub('Pending tasks', page('/pending', 'Pending tasks')), sub('Notifications', page('/notifications', 'Notifications'))] },
+  { name: 'Masters', subs: [
+    masters('General', 'item vendor category colour unit warehouse bin table terms'),
+    masters('Finished goods', 'article brand fgColour cup size fgCategory season msl restriction barcode'),
+    masters('BOM', 'bomFabric cutRatio bomJob bomMaterial'),
+    masters('Rates', 'vendorRate jobRate stitchRate'),
+  ] },
+  { name: 'Purchase', subs: [
+    sub('Orders',
+      page('/po', 'Purchase order', { count: s => s.orders.filter(o => o.type === 'raw' && (o.status === 'draft' || o.status === 'approved')).length, reports: ['po-pending'] }),
+      page('/fg-purchase', 'FG purchase')),
+    sub('Receiving',
+      page('/gate', 'Gate entry', { count: s => s.orders.reduce((n, o) => n + o.dispatches.filter(d => !d.entered).length, 0) }),
+      page('/mr', 'MR', { count: inward('mr'), reports: ['step-pending'] }),
+      page('/stock-in', 'Stock in', { count: inward('stock'), reports: ['step-pending', 'stock-in'] })),
+  ] },
+  { name: 'Fabric', subs: [
+    sub('Fabric issue',
+      page('/challan', 'Fabric challan', { reports: ['stock', 'stock-item'] }),
+      page('/scan-cutting', 'Scan to cutting', { count: s => s.challans.filter(c => !c.issuedOn).length, reports: ['article-fabric-issue'] })),
+    sub('Fabric received', page('/fabric-received', 'Fabric received', { reports: ['stock-in'] })),
+    sub('Fabric stock', page('/fabric-stock', 'Roll wise', { reports: ['stock'] }), page('/fabric-stock-item', 'Item wise', { reports: ['stock-item'] })),
+    sub('Job work', page('/job-work', 'Subcontracting order', { reports: ['job-pending', 'vendor-material'] })),
+    sub('Consumption', ask('/fabric-consumption', 'Fabric consumption', 'Total fabric used for each article.')),
+    sub('Fabric average', ask('/fabric-average', 'Fabric average', 'Fabric used for one piece, against the BOM for fabric.')),
+  ] },
+  { name: 'Production', subs: [
+    sub('Cutting',
+      page('/cut-plan', 'Cut plan', { count: s => s.challans.filter(c => c.issuedOn && !c.plannedOn).length, reports: ['article-fabric-issue', 'cut-inline'] }),
+      ask('/final-quantity', 'Final quantity', 'Pieces really cut, against the cut plan.'),
+      page('/lots', 'LOT making', { count: s => openLines(s).filter(x => x.p.type === 'MAIN').length, reports: ['cut-plan', 'cut-inline'] }),
+      page('/cutted-1', 'Cutting stage 1', { count: lots('ready'), reports: ['ready-lot', 'cutted-1', 'cut-inline'] }),
+      page('/cutted-2', 'Cutting stage 2', { count: lots('cutted1'), reports: ['cutted-2'] })),
+    sub('Vendor issue',
+      page('/material-order', 'Material order by LOT', { count: lots('cutted2'), reports: ['stock'] }),
+      page('/manual-issue', 'Manual issue', { reports: ['stock', 'vendor-material'] })),
+    sub('Vendor inline', page('/stitching', 'Stitching orders', { reports: ['stitching-pending', 'vendor-material'] })),
+    sub('Unpack', page('/unpack', 'Unpack store', { count: packs('unpack') }), page('/branding', 'Branding', { count: packs('branding') })),
+  ] },
+  { name: 'Quality', subs: [
+    sub('Quality check', page('/qc', 'QC check', { count: inward('qc'), reports: ['step-pending'] }), page('/approval', 'QC approval', { count: inward('approval'), reports: ['step-pending'] })),
+    sub('Rejection', page('/rejected', 'QC rejected', { count: inward('reject'), reports: ['qc-reject'] })),
+    sub('Inline QC', ask('/inline-qc', 'Inline QC', 'Check at the stitching vendor, before the goods come back.')),
+    sub('Final QC', ask('/final-qc', 'Final QC', 'Check after unpack, before packing.')),
+  ] },
+  { name: 'Inventory', subs: [
+    sub('Raw material', rep('stock', 'Stock report'), rep('vendor-material', 'Vendor material balance')),
+    sub('Cutting stock', rep('cutted-1', 'Cutted 1'), rep('cutted-2', 'Cutted 2')),
+    sub('WIP stock', page('/wip-stock', 'WIP stock')),
+    sub('Main and dispatch', page('/main-stock', 'Main stock', { fg: true }), page('/dispatch-stock', 'Dispatch stock', { fg: true })),
+    sub('Stock transfer', page('/stock-transfer', 'WIP to main godown')),
+    sub('Shortage', rep('all-godown', 'All godown report'), rep('msl-check', 'MSL check')),
+  ] },
+  { name: 'Dispatch', subs: [
+    sub('Packing', page('/wip', 'WIP packing', { count: packs('wip') }), page('/scan-out', 'Scan out', { count: packs('packed'), reports: ['wip-godown', 'all-godown'] })),
+    sub('Dispatch', page('/dispatched', 'Dispatched goods', { fg: true })),
+    sub('Delivery tracking', ask('/delivery', 'Delivery tracking', 'Where each parcel is after dispatch.', { fg: true })),
+  ] },
+  { name: 'Reports', subs: [
+    sub('Production', rep('article-fabric-issue', 'Article fabric issue'), rep('cut-plan', 'Cut plan report'), rep('ready-lot', 'Ready lot report'), rep('cut-inline', 'Total cut inline')),
+    sub('Vendor', rep('stitching-pending', 'Stitching pending'), rep('job-pending', 'Job work pending')),
+    sub('Pending', rep('po-pending', 'PO pending'), rep('step-pending', 'Step pending'), rep('qc-reject', 'QC reject')),
+    sub('Stock', rep('stock-in', 'Stock in report'), rep('stock-item', 'Stock by item'), rep('wip-godown', 'WIP to godown'), rep('all-godown', 'All godown report')),
+    sub('Your ERP files', page('/files', 'Your ERP files')),
+  ] },
+]
+
+export interface Place { main: MainTab; sub: SubTab; page: PageDef }
+export const PLACES: Place[] = MODULES.flatMap(main => main.subs.flatMap(s => s.pages.map(p => ({ main, sub: s, page: p }))))
+
+/** A page can be listed under two tabs. The place it was last opened from is remembered here. */
+const chosen = new Map<string, Place>()
+export const choose = (place: Place) => { chosen.set(place.page.path, place) }
+export const placeOf = (path: string): Place | undefined => chosen.get(path) ?? PLACES.find(p => p.page.path === path)
+
+/** Pages with waiting work, in the order of the work. */
+const FLOW_ORDER = ['/po', '/gate', '/mr', '/qc', '/approval', '/rejected', '/stock-in', '/scan-cutting', '/cut-plan', '/lots', '/cutted-1', '/cutted-2', '/material-order', '/unpack', '/branding', '/wip', '/scan-out']
+export const TASKS = FLOW_ORDER.map(path => PLACES.find(p => p.page.path === path)!)
