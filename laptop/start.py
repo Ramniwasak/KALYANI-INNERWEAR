@@ -20,6 +20,7 @@ DATA = Path(os.environ['KALYANI_DATA'])
 URL = 'http://127.0.0.1:8770'
 WEB_PAGE = 'https://ramniwasak.github.io/KALYANI-INNERWEAR/'
 WEB_ORIGIN = 'https://ramniwasak.github.io'  # only this web address may use the software on this computer
+VERSION = (APP / 'version.txt').read_text().strip()
 DATABASE, DB_USER = 'kalyani_test', 'kalyani_app'
 MYSQL = {'host': '127.0.0.1', 'port': 3306, 'connect_timeout': 10}
 
@@ -32,10 +33,11 @@ class Stop(Exception):
 
 
 def running():
+    """The version that runs now, or None."""
     try:
-        return urllib.request.urlopen(URL + '/health', timeout=2).status == 200
-    except OSError:
-        return False
+        return json.loads(urllib.request.urlopen(URL + '/health', timeout=2).read()).get('version', 'old')
+    except (OSError, ValueError):
+        return None
 
 
 def database_login():
@@ -83,7 +85,7 @@ def prepare():
     pymysql.version_info = (2, 2, 1, 'final', 0)  # Django asks for this version of mysqlclient; PyMySQL stands in for it
     pymysql.install_as_MySQLdb()
     os.environ.update(
-        LAPTOP='1', WEB_ORIGIN=WEB_ORIGIN, SECRET_KEY=key.read_text(), DJANGO_SETTINGS_MODULE='server.settings',
+        LAPTOP='1', APP_VERSION=VERSION, WEB_ORIGIN=WEB_ORIGIN, SECRET_KEY=key.read_text(), DJANGO_SETTINGS_MODULE='server.settings',
         DATABASE_URL=f"mysql://{DB_USER}:{password}@{MYSQL['host']}:{MYSQL['port']}/{DATABASE}")
     os.environ.pop('DEBUG', None)
     sys.path.insert(0, str(APP / 'backend'))
@@ -115,7 +117,10 @@ def first_user():
 
 
 def main():
-    if running():
+    now = running()
+    if now and now != VERSION:
+        raise Stop('An older Kalyani window is still open. Close that window, then double-click Start Kalyani again.')
+    if now:
         webbrowser.open(URL)
         return
     prepare()

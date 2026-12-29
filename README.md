@@ -4,7 +4,7 @@ Production software for Kalyani. A web app for phones and computers.
 
 **Working now:** login, and after it the Masters. Nobody can open the software without a user name and password. The admin adds people, gives new passwords and turns logins off on the Users page. The other tabs are ready in the code but not shown for now: see `SHOWN` in `frontend/src/navigation/modules.ts`.
 
-**Live page:** https://ramniwasak.github.io/KALYANI-INNERWEAR/ . GitHub Pages only gives the screens. The login is checked by the server on the laptop (see below), so for now the page works only on that laptop, while the server runs there. What is typed in the Masters is still kept in the browser, not in the database.
+**Live page:** https://ramniwasak.github.io/KALYANI-INNERWEAR/ . GitHub Pages only gives the screens. The login is checked by the server on the laptop (see below), so for now the page works only on that laptop, while the server runs there.
 
 GitHub Pages shows the files in the top folder: `index.html`, `assets/`, the icons, `manifest.webmanifest`, `sw.js` and `.nojekyll`. `npm run build` in `frontend/` writes them. Do not move or delete them, or the live page stops.
 
@@ -35,7 +35,18 @@ Checks: `python manage.py test` in `backend/`, and `npm test` in `frontend/`.
 
 `sh laptop/build.sh OUT` makes `Start Kalyani.bat` and `kalyani-app.zip` in the folder OUT. Copy both to the laptop and double-click the first. It carries its own Python. The data goes to the MySQL on that laptop, in a new database `kalyani_test`. The first start asks for the MySQL root password once, makes the database and a MySQL user for it, and does not keep the root password. The passwords it needs later stay in the folder `data` beside the start file, never in this repository. Only that laptop can open the software, at http://127.0.0.1:8770 or on the live page. The server answers no other web address (`WEB_ORIGIN`, `backend/accounts/web.py`). After a change, build again with a higher number in `laptop/version.txt`.
 
-To see the saved users, run this in MySQL Workbench: `select id, username, is_active, last_login from kalyani_test.auth_user;`
+To look into the database, open `kalyani_test` in MySQL Workbench:
+
+- **Views**, such as `view_item`, `view_vendor`, `view_msl`: one for each master, with names in place of codes, and who saved the row and when.
+- `master_history`: one line for every row that was added or changed, with who, when and what.
+- `master_item`, `master_vendor` and so on: the tables themselves. A `..._code` column points to another master.
+- `auth_user`: the people who can log in.
+
+Change data only in the software, not in Workbench, or the checks and the history are skipped. The connection is one setting, `DATABASE_URL` (made in `laptop/start.py`), so another MySQL or PostgreSQL can take its place later.
+
+## Masters
+
+`backend/masters/models.py` has the tables, `frontend/src/domain/masters.ts` the screens: a new master or field goes in both, and a test checks that. The first person to log in on an empty database copies the masters of that browser into it, once. Vendor passwords are kept only as a hash. Article and item code can only be seen, because the FG software makes them.
 
 ## Login rules
 

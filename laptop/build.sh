@@ -16,7 +16,7 @@ python3 -m pip install -q --platform win_amd64 --python-version 3.13 --only-bina
 cp -r backend "$T/app/backend"
 rm -f "$T/app/backend/"*.sqlite3
 cp -r frontend/dist "$T/app/frontend/dist"
-cp laptop/start.py "$T/app/"
+cp laptop/start.py laptop/version.txt "$T/app/"
 find "$T/app" -name __pycache__ -type d -prune -exec rm -rf {} +
 rm -f "$OUT/kalyani-app.zip"
 (cd "$T/app" && python3 -m zipfile -c "$OUT/kalyani-app.zip" *)

@@ -1,0 +1,63 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
+import { copyFromBrowser, inBrowser, loadMasters } from '../../api/masters'
+import { Btn, plural } from '../../components/kit'
+import { ApiError, why } from '../../login/server'
+
+const READ_AGAIN = 30_000
+
+/** After login: reads the masters from the database before any page opens, and again now and then for what others saved. */
+export const Database = ({ children }: { children: ReactNode }) => {
+  const [state, setState] = useState<'reading' | 'ready' | 'empty' | 'old' | 'error'>('reading')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const last = useRef(0)
+  const { pathname } = useLocation()
+
+  const read = useCallback(async () => {
+    last.current = Date.now()
+    try { setState(await loadMasters() ? 'ready' : 'empty'); setError('') } catch (e) {
+      const status = (e as ApiError).status
+      last.current = 0
+      // When the server does not answer or the login has ended, the gate covers everything by itself.
+      if (status > 0 && status !== 403) setState(s => (s === 'ready' ? s : status === 404 ? 'old' : 'error'))
+      setError(why(e))
+    }
+  }, [])
+  useEffect(() => {
+    const maybe = () => { if (!document.hidden && Date.now() - last.current > READ_AGAIN) read() }
+    maybe()
+    document.addEventListener('visibilitychange', maybe)
+    return () => document.removeEventListener('visibilitychange', maybe)
+  }, [read, pathname])
+
+  if (state === 'ready') return children
+  const copy = async () => {
+    setBusy(true); setError('')
+    try { await copyFromBrowser(); setState('ready') } catch (e) {
+      if ((e as ApiError).status === 409) await read()
+      else setError(why(e))
+    }
+    setBusy(false)
+  }
+  const { lines, typed } = state === 'empty' ? inBrowser() : { lines: 0, typed: 0 }
+  return (
+    <main className="gate"><section className="gate-box" aria-live="polite">
+      {state === 'reading' && <p>Opening the masters…</p>}
+      {state === 'old' && <>
+        <h1>Start Kalyani again</h1>
+        <p>An older version is running on the laptop.</p>
+        <ol><li>Close its black window.</li><li>Open the folder <b>Kalyani MySQL Test</b> on the Desktop.</li><li>Double-click <b>Start Kalyani</b>.</li></ol>
+      </>}
+      {state === 'error' && <><h1>Something went wrong</h1><p>{error}</p></>}
+      {state === 'empty' && <>
+        <h1>Put the masters in MySQL</h1>
+        <p>The database has no masters yet. This browser has {plural(lines, 'line')}: {typed ? <><b>{plural(typed, 'line')}</b> typed or changed by you, the rest is sample data.</> : 'all of it is sample data.'}</p>
+        <p>This is done only once. After that everything is saved in MySQL.</p>
+        {error && <p className="note bad" role="alert">{error}</p>}
+      </>}
+      {state === 'empty' ? <Btn kind="primary" disabled={busy} onClick={copy}>{busy ? 'Copying…' : 'Copy to MySQL'}</Btn>
+        : state !== 'reading' && <Btn kind="primary" onClick={() => { setState('reading'); read() }}>Try again</Btn>}
+    </section></main>
+  )
+}

@@ -9,6 +9,8 @@ export interface FieldDef {
   to?: string
   choices?: string[]
   optional?: boolean
+  /** The server keeps it unreadable and never sends it. Left blank in an old row, it stays as it was. */
+  secret?: boolean
 }
 
 export interface MasterDef {
@@ -79,7 +81,7 @@ export const MASTERS: MasterDef[] = [
   { key: 'vendor', no: 'M26', name: 'Vendor', group: 'Main masters', unique: ['name'],
     note: 'A new vendor gets a vendor ID by itself. The vendor signs in with that ID and the password you set here.',
     fields: [name, { key: 'type', label: 'Work', kind: 'choice', choices: ['Raw material', 'Job work', 'Stitching', 'Finished goods'] },
-      { key: 'phone', label: 'Phone', optional: true }, { key: 'password', label: 'Password' }] },
+      { key: 'phone', label: 'Phone', optional: true }, { key: 'password', label: 'Password', secret: true }] },
 ]
 
 export const masterDef = (key: string): MasterDef => {
@@ -111,7 +113,7 @@ export const rowErrors = (def: MasterDef, row: Record<string, string>, others: R
   for (const f of def.fields) {
     const v = (row[f.key] ?? '').trim()
     if (!v) {
-      if (!f.optional) errors.push(`${f.label} is blank`)
+      if (!f.optional && !(f.secret && row.id)) errors.push(`${f.label} is blank`)
     } else if (f.kind === 'number' && !(Number(v) >= 0)) errors.push(`${f.label} must be a number, 0 or more`)
   }
   const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').trim().toLowerCase()).join('|')
@@ -128,12 +130,17 @@ export interface UploadRow {
   existing?: string
 }
 
+/** The rows of a checked sheet that are to be saved. */
+export const uploadRows = (s: State, key: string, rows: UploadRow[]): Record<string, string>[] => rows.filter(r => r.result === 'New' || r.result === 'Changed').map(r =>
+  // An optional cell left blank keeps the old value.
+  r.existing ? { ...find(s, key, r.existing), ...Object.fromEntries(Object.entries(r.row).filter(([, v]) => v)) } : r.row)
+
 /** Compares the rows of an Excel sheet with a master. Nothing is saved here. */
 export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRow[] => {
   const def = masterDef(key)
   const norm = (v: unknown) => String(v ?? '').trim()
   const head = (sheet[0] ?? []).map(h => norm(h).toLowerCase())
-  const missing = def.fields.filter(f => !f.optional && !head.includes(f.label.toLowerCase()))
+  const missing = def.fields.filter(f => !f.optional && !f.secret && !head.includes(f.label.toLowerCase()))
   if (missing.length) throw new Error(`The sheet has no column named: ${missing.map(f => f.label).join(', ')}`)
   const seen = new Set<string>()
   const out: UploadRow[] = []
@@ -162,7 +169,7 @@ export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRo
     }
     const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').toLowerCase()).join('|')
     const existing = s.masters[key].find(r => keyOf(r) === keyOf(row))
-    if (!errors.length) errors.push(...rowErrors(def, row, []))
+    if (!errors.length) errors.push(...rowErrors(def, { ...row, id: existing?.id ?? '' }, []))
     if (!errors.length && seen.has(keyOf(row))) errors.push('Same row is two times in the sheet')
     seen.add(keyOf(row))
     // An optional cell left blank keeps the old value.
@@ -170,7 +177,7 @@ export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRo
     out.push({
       line: i + 2, cells, row, existing: existing?.id,
       result: errors.length ? 'Wrong' : !existing ? 'New' : changes.length ? 'Changed' : 'Same',
-      message: errors.length ? errors.join('. ') : changes.map(f => `${f.label}: ${fieldText(s, f, existing!)} → ${cells[f.key]}`).join(', '),
+      message: errors.length ? errors.join('. ') : changes.map(f => f.secret ? `New ${f.label.toLowerCase()}` : `${f.label}: ${fieldText(s, f, existing!)} → ${cells[f.key]}`).join(', '),
     })
   })
   return out

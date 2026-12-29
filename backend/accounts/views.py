@@ -32,7 +32,7 @@ class Health:
             return self.get_response(request)
         with connection.cursor() as cursor:
             cursor.execute('select 1')
-        return JsonResponse({'ok': True})
+        return JsonResponse({'ok': True, 'version': settings.APP_VERSION})
 
 
 def page(request):

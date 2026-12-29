@@ -1,0 +1,136 @@
+import json
+from pathlib import Path
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import check_password
+from django.core.cache import cache
+from django.db import connection
+from django.test import TestCase, override_settings
+
+from .models import MASTERS, History, Item, Vendor
+
+GOOD = 'green river 42'
+NAMES = {k: [{'id': f'{k}1', 'name': f'{k} one'}, {'id': f'{k}2', 'name': f'{k} two'}] for k in (
+    'category', 'colour', 'unit', 'terms', 'warehouse', 'table', 'season', 'cup', 'fgColour', 'brand', 'fgCategory', 'size')}
+BROWSER = NAMES | {
+    'bin': [{'id': 'bi1', 'name': 'F-01', 'warehouse': 'warehouse1'}],
+    'item': [{'id': 'i1', 'name': 'Cotton', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1', 'colour': 'colour2'},
+             {'id': 'i2', 'name': 'Hook', 'kind': 'Material', 'category': 'category2', 'unit': 'unit2', 'colour': ''}],
+    'vendor': [{'id': 'V006', 'name': 'Fabrics', 'type': 'Raw material', 'phone': '', 'password': 'demo'}],
+    'article': [{'id': 'a1', 'name': 'Daisy', 'brand': 'brand1', 'category': 'fgCategory1', 'season': 'season1',
+                 'colours': 'fgColour2,fgColour1', 'cups': '', 'sizes': 'size1,size2'}],
+    'itemCode': [{'id': 'D111', 'name': 'D111', 'article': 'a1', 'colour': 'fgColour1', 'cup': ''}],
+    'vendorRate': [{'id': 'vr1', 'vendor': 'V006', 'item': 'i1', 'rate': '145'}],
+    'bomFabric': [{'id': 'bf1', 'article': 'a1', 'item': 'i1', 'perPc': '0.25', 'type': 'MAIN'}],
+    'msl': [{'id': 'ms1', 'code': 'D111', 'size': 'size1', 'msl': '40'}],
+}
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class MasterTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client.force_login(get_user_model().objects.create_user('meena', password=GOOD))
+
+    def send(self, path, body=None):
+        r = self.client.post('/api/masters' + path, body, content_type='application/json') if body is not None else self.client.get('/api/masters' + path)
+        return r.status_code, r.json()
+
+    def copy(self):
+        code, data = self.send('/copy', {'masters': BROWSER})
+        self.assertEqual(code, 200, data)
+        return data['masters']
+
+    def save(self, master, *rows):
+        return self.send('/' + master, {'rows': rows})
+
+    def test_needs_login(self):
+        self.client.logout()
+        for path, body in [('', None), ('/copy', {'masters': BROWSER}), ('/item', {'rows': []}), ('/item/history/i1', None)]:
+            self.assertEqual(self.send(path, body)[0], 403)
+
+    def test_copy_from_the_browser_once(self):
+        got = self.copy()
+        self.assertEqual(set(got), set(MASTERS))
+        for master, rows in BROWSER.items():
+            for want in rows:
+                row = next(r for r in got[master] if r['id'] == want['id'])
+                self.assertEqual({k: row[k] for k in want if k != 'password'}, {k: v for k, v in want.items() if k != 'password'})
+                self.assertEqual(row['savedBy'], 'meena')
+        self.assertEqual(got, self.send('')[1]['masters'])
+        self.assertEqual(self.send('/copy', {'masters': BROWSER})[0], 409)
+
+    def test_a_bad_copy_saves_nothing(self):
+        for change in ({'item': [{'id': 'i1', 'name': 'X', 'kind': 'Fabric', 'category': 'nope', 'unit': 'unit1'}]}, {'bin': 'x'}, {'unit': NAMES['unit'][:1] * 2}):
+            self.assertEqual(self.send('/copy', {'masters': BROWSER | change})[0], 400)
+            self.assertFalse(any(m.objects.exists() for m in MASTERS.values()))
+
+    def test_add_and_change(self):
+        self.copy()
+        new = {'name': ' Lace ', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1', 'colour': ''}
+        code, data = self.save('item', new)
+        row = data['rows'][0]
+        self.assertEqual((code, row['id'], row['name'], row['colour'], row['savedBy']), (200, 'item-0001', 'Lace', '', 'meena'))
+        code, data = self.save('item', row | {'colour': 'colour1', 'name': 'Lace 2'})
+        self.assertEqual((code, Item.objects.get(pk='item-0001').colour_id), (200, 'colour1'))
+        lines = self.send('/item/history/item-0001')[1]['history']
+        self.assertEqual([h['text'] for h in lines], ['Name: Lace → Lace 2, Colour: blank → colour one', 'Added'])
+        self.assertEqual(lines[0]['by'], 'meena')
+        code, data = self.save('item', row | {'name': 'Old screen'})  # opened before the last change
+        self.assertEqual(code, 400)
+        self.assertIn('changed this row meanwhile', data['message'])
+
+    def test_wrong_rows(self):
+        self.copy()
+        item = {'name': 'New', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1'}
+        for change in ({'name': ''}, {'name': 'COTTON'}, {'kind': 'Other'}, {'category': 'zz'}, {'unit': None}, {'name': 'x' * 201}, {'id': 'gone'}):
+            self.assertEqual(self.save('item', item | change)[0], 400, change)
+        for rate in ('-1', 'abc', 'NaN', '1e30', '0.00001', ''):
+            self.assertEqual(self.save('vendorRate', {'vendor': 'V006', 'item': 'i2', 'rate': rate})[0], 400, rate)
+        self.assertEqual(self.save('vendorRate', {'vendor': 'V006', 'item': 'i1', 'rate': '1'})[0], 400)
+        self.assertEqual(self.save('article', {'name': 'A'})[0], 400)
+        self.assertEqual(self.save('nothing', {'name': 'A'})[0], 404)
+        self.assertEqual(self.save('item', 'text')[0], 400)
+
+    def test_upload_is_all_or_nothing(self):
+        self.copy()
+        code, data = self.save('colour', {'name': 'Pink'}, {'name': 'colour ONE'})
+        self.assertEqual((code, data['message']), (400, 'colour ONE: Already in this master. Nothing was saved.'))
+        self.assertEqual(len(self.send('')[1]['masters']['colour']), 2)
+        code, data = self.save('colour', {'name': 'Pink'}, {'name': 'Blue'}, {'id': 'colour1', 'name': 'Sky'}, {'id': 'colour2', 'name': 'colour two'})
+        self.assertEqual([r['id'] for r in data['rows']], ['colour-0001', 'colour-0002', 'colour1'])
+        self.assertEqual(History.objects.filter(master='colour', what='Added').count(), 2)
+
+    def test_vendor_password_is_never_shown_or_kept_as_text(self):
+        self.copy()
+        code, data = self.save('vendor', {'name': 'Stitch', 'type': 'Stitching', 'phone': '1', 'password': 'secret one'})
+        row = data['rows'][0]
+        self.assertEqual((row['id'], row['password']), ('V007', ''))
+        self.assertEqual(self.save('vendor', row | {'phone': '2'})[0], 200)
+        self.assertTrue(check_password('secret one', Vendor.objects.get(pk='V007').password))
+        self.assertNotIn('secret one', json.dumps(self.send('/vendor/history/V007')[1]) + json.dumps(self.send('')[1]))
+        self.assertEqual(self.save('vendor', {'name': 'No password', 'type': 'Stitching'})[0], 400)
+
+    def test_readable_views(self):
+        self.copy()
+        with connection.cursor() as c:
+            c.execute("select name, type, category, colour, unit, saved_by from view_item where code = 'i1'")
+            self.assertEqual(c.fetchone(), ('Cotton', 'Fabric', 'category one', 'colour two', 'unit one', 'meena'))
+            c.execute('select item, size, msl from view_msl')
+            self.assertEqual(c.fetchone()[:2], ('D111', 'size one'))
+            for model in MASTERS.values():
+                c.execute('select * from ' + model._meta.db_table.replace('master_', 'view_', 1))
+                self.assertNotIn('password_hash', [d[0] for d in c.description])
+
+
+class SameListTests(TestCase):
+    def test_the_screens_and_the_tables_have_the_same_masters(self):
+        """A new master or field must be added on both sides."""
+        from .views import MANY, fields_of, key_of
+        text = (Path(__file__).resolve().parents[2] / 'frontend/src/domain/masters.ts').read_text()
+        for master, model in MASTERS.items():
+            if master != 'itemCode':
+                self.assertRegex(text, rf"(simple\('{master}'|key: '{master}')")
+            for f in fields_of(model):
+                self.assertRegex(text, rf"['\"]{key_of(f)}['\"]", f'{master}.{key_of(f)}')
+        self.assertTrue(all(f"'{m}'" in text for m in MANY))

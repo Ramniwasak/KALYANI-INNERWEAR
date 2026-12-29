@@ -2,7 +2,7 @@
 
 Screens of the production software, from masters and purchase order to WIP packing and scan out, with reports and the vendor login. It works on phones and computers.
 
-**The login comes from the server in `backend/`** (`src/login/`). All other data is made-up sample data and is saved only in the browser you use, so two people do not see each other's entries.
+**The login comes from the server in `backend/`** (`src/login/`). The masters are saved in its database (`src/api/masters.ts`). All other data is made-up sample data and is saved only in the browser you use, so two people do not see each other's entries.
 
 **Only the Masters are shown for now.** To bring a tab back, add its name to `SHOWN` in `src/navigation/modules.ts`.
 
