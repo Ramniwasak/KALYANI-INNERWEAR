@@ -3,14 +3,15 @@ import { MASTERS } from '../domain/masters'
 import { REPORTS } from '../domain/reports'
 import { search } from '../layout/search'
 import { sampleState } from '../sample/sample'
-import { ALL_MODULES, FLOW_ORDER, HOME, MODULES, placesOf, PLACES, shown, TASKS } from './modules'
+import { ALL_MODULES, FLOW_ORDER, HOME, MODULES, placesOf, PLACES, SHEETS, shown, TASKS } from './modules'
 
 const ALL = placesOf(ALL_MODULES)
 
 describe('module list', () => {
   const paths = ALL.map(p => p.page.path)
-  it('has every master once', () => {
-    expect(paths.filter(p => p.startsWith('/masters/')).sort()).toEqual(MASTERS.map(m => `/masters/${m.key}`).sort())
+  it('has every master with a table once, and no other', () => {
+    expect(paths.filter(p => p.startsWith('/masters/')).sort()).toEqual(SHEETS.map(k => `/masters/${k}`).sort())
+    expect(SHEETS.every(k => MASTERS.some(m => m.key === k))).toBe(true)
   })
   it('has every report, and no report that does not exist', () => {
     const ids = new Set(paths.filter(p => p.startsWith('/reports/')).map(p => p.slice(9)))

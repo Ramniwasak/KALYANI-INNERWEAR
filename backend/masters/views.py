@@ -1,28 +1,29 @@
 """Read and save the masters. Every call needs a login (see REST_FRAMEWORK in settings.py)."""
 import re
+import threading
 from datetime import UTC
 from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth.hashers import make_password
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, connection, models, transaction
 from django.utils import timezone
 from rest_framework.response import Response
 
 from accounts.views import Base, Refused
 
-from .models import CHOICES, MASTERS, READ_ONLY, Counter, History
+from .models import CHOICES, MASTERS
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 4
+LEVEL = 5
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
     'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
     'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)', 'minStock': 'Min Stock', 'reorderQty': 'Reorder Qty',
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
-    'kind': 'Fabric or material', 'perPc': 'Qty for 1 piece', 'perUnit': 'Sent for 1 unit back', 'output': 'Item we get back',
-    'input': 'Item we send', 'item_code': 'Item Code', 'msl': 'MSL', 'note': 'Restriction'}
-OWN = ('code', 'added_by', 'added_on', 'saved_by', 'saved_on')
-MANY = ('colours', 'cups', 'sizes')
+    'kind': 'Fabric or material'}
+OWN = ('code', 'saved_by', 'saved_on')
+#: One save at a time. The server is one process, so this also gives every new row its own number.
+ONE = threading.Lock()
 
 
 def label(field):
@@ -31,11 +32,6 @@ def label(field):
 
 def fields_of(model):
     return [f for f in model._meta.fields if f.name not in OWN]
-
-
-def key_of(field):
-    """The name of a field in the screens."""
-    return 'code' if field.name == 'item_code' else field.name
 
 
 def plain(number):
@@ -48,28 +44,39 @@ def stamp(moment):
     return moment.astimezone(UTC).isoformat()
 
 
-def show(field, row):
-    """A value as the screens keep it: always text. A password never leaves the server."""
-    if field.name == 'password':
-        return ''
-    value = getattr(row, field.attname)
-    return '' if value is None else plain(value) if isinstance(field, models.DecimalField) else str(value)
+class Codes:
+    """The screens point to a master by its code, the tables by its name. Read once for each call."""
+
+    def __init__(self):
+        self.known = {}
+
+    def pairs(self, model):
+        if model not in self.known:
+            self.known[model] = list(model.objects.values_list('code', 'name'))
+        return self.known[model]
+
+    def names(self, model):
+        return dict(self.pairs(model))
+
+    def codes(self, model):
+        return {name.lower(): code for code, name in self.pairs(model)}
 
 
-def to_json(rows, model):
-    fields = [(key_of(f), f) for f in fields_of(model)]
-    out = [{'id': r.code, **{k: show(f, r) for k, f in fields}, 'savedBy': r.saved_by,
-            'savedOn': stamp(r.saved_on)} for r in rows]
-    if model is MASTERS['article']:
-        for name in MANY:
-            field = model._meta.get_field(name)
-            lists = {}
-            links = field.remote_field.through.objects.order_by('pk')
-            for article, code in links.values_list('article_id', field.m2m_reverse_field_name() + '_id'):
-                lists.setdefault(article, []).append(code)
-            for row in out:
-                row[name] = ','.join(lists.get(row['id'], []))
-    return out
+def to_json(rows, model, codes=None):
+    """Rows as the screens keep them: every value is text. A password never leaves the server."""
+    codes = codes or Codes()
+    fields = [(f, codes.codes(f.related_model) if isinstance(f, models.ForeignKey) else None) for f in fields_of(model)]
+
+    def show(field, back, row):
+        value = getattr(row, field.attname)
+        if value is None or field.name == 'password':
+            return ''
+        if back is not None:
+            return back.get(value.lower(), value)
+        return plain(value) if isinstance(field, models.DecimalField) else str(value)
+
+    return [{'id': r.code, **{f.name: show(f, back, r) for f, back in fields}, 'savedBy': r.saved_by,
+             'savedOn': stamp(r.saved_on)} for r in rows]
 
 
 def once(model):
@@ -79,19 +86,7 @@ def once(model):
     return [f.name for f in fields_of(model) if f.unique]
 
 
-class Names:
-    """Codes and names of the masters that rows point to, read once for each save."""
-
-    def __init__(self):
-        self.known = {}
-
-    def __call__(self, model):
-        if model not in self.known:
-            self.known[model] = dict(model.objects.values_list('code', 'name'))
-        return self.known[model]
-
-
-def read(master, field, value, names):
+def read(master, field, value, links):
     """Checks one value that came from a screen. Raises Refused with a text for the person."""
     text = str(value if value is not None else '').strip()
     if not text:
@@ -101,9 +96,9 @@ def read(master, field, value, names):
             return field.get_default()
         raise Refused(f'{label(field)} is blank')
     if isinstance(field, models.ForeignKey):
-        if text not in names(field.related_model):
+        if text not in links[field.name]:
             raise Refused(f'{label(field)} "{text}" is not in its master')
-        return text
+        return links[field.name][text]
     if isinstance(field, models.DecimalField):
         try:
             number = Decimal(text)
@@ -127,40 +122,34 @@ def read(master, field, value, names):
     return text
 
 
-def in_words(field, value, names):
-    if value in (None, ''):
-        return 'blank'
-    if isinstance(field, models.ForeignKey):
-        return names(field.related_model).get(value, value)
-    return plain(value) if isinstance(value, Decimal) else str(value)
-
-
 def new_codes(master, model, count):
     """The next free numbers: V007 for a vendor, item-0010 for the others."""
     prefix, digits = ('V', 3) if master == 'vendor' else (master + '-', 4)
-    counter = Counter.objects.get(pk=master)
     used = [int(m[1]) for c in model.objects.filter(code__startswith=prefix).values_list('code', flat=True)
             if (m := re.fullmatch(re.escape(prefix) + r'(\d{1,9})', c))]
-    start = max([counter.last, *used])
-    counter.last = start + count
-    counter.save()
+    start = max(used, default=0)
     return [f'{prefix}{start + i + 1:0{digits}}' for i in range(count)]
 
 
-def lock(master):
-    """Two people who save the same master at once wait for each other."""
-    Counter.objects.get_or_create(pk=master)
-    Counter.objects.select_for_update().get(pk=master)
+def rename_links(model, names):
+    """A name that was changed is changed in the rows that point to it. MySQL does it by itself (see make_tables.py)."""
+    if connection.vendor != 'sqlite':
+        return
+    for other in MASTERS.values():
+        for f in other._meta.local_fields:
+            if isinstance(f, models.ForeignKey) and f.related_model is model:
+                for was, now in names:
+                    other.objects.filter(**{f.attname: was}).update(**{f.attname: now})
 
 
 def save_rows(master, rows, user, copied=False):
     """Saves all rows or none. With `copied`, rows keep the codes they had in the browser."""
     model = MASTERS[master]
-    now, by, names = timezone.now(), user.get_username(), Names()
-    lock(master)
+    now, by, codes = timezone.now(), user.get_username(), Codes()
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         raise Refused('Wrong data')
     fields, keys = fields_of(model), once(model)
+    links = {f.name: codes.names(f.related_model) for f in fields if isinstance(f, models.ForeignKey)}
     old = {r.code: r for r in model.objects.all()}
     attname = {f.name: f.attname for f in fields}
 
@@ -168,7 +157,7 @@ def save_rows(master, rows, user, copied=False):
         return tuple(str(getattr(r, attname[k])).lower() for k in keys)
 
     taken = {same(r): r.code for r in old.values()}
-    add, change, log = [], [], []
+    add, change, renamed = [], [], []
     for data in rows:
         code = str(data.get('id') or '')
         try:
@@ -181,20 +170,19 @@ def save_rows(master, rows, user, copied=False):
                 raise Refused('Wrong code')
             fresh = row is None
             before = None if fresh else same(row)
-            row = row or model(code=code, added_by=by, added_on=now)
-            said = []
+            row = row or model(code=code)
+            changed = False
             for f in fields:
-                value = data.get(key_of(f))
+                value = data.get(f.name)
                 if f.name == 'password' and not fresh and not str(value or '').strip():
                     continue  # left blank: the old password stays
-                value = read(master, f, value, names)
+                value = read(master, f, value, links)
                 was = getattr(row, f.attname)
                 if fresh or was != value:
                     setattr(row, f.attname, value)
-                    if f.name == 'password':
-                        said.append('New password')
-                    elif not fresh:
-                        said.append(f'{label(f)}: {in_words(f, was, names)} → {in_words(f, value, names)}')
+                    changed = True
+                    if f.name == 'name' and not fresh:
+                        renamed.append((was, value))
             mine = same(row)
             if mine != before and mine in taken:
                 raise Refused('Already in this master')
@@ -206,11 +194,10 @@ def save_rows(master, rows, user, copied=False):
         if before and before != mine:
             del taken[before]
         taken[mine] = code or 'new'
-        if not fresh and not said:
+        if not changed:
             continue
         row.saved_by, row.saved_on = by, now
         (add if fresh else change).append(row)
-        log.append((row, 'Copied from the browser' if copied else 'Added' if fresh else ', '.join(said)))
     if add and not copied:
         for row, code in zip(add, new_codes(master, model, len(add))):
             row.code = code
@@ -221,17 +208,15 @@ def save_rows(master, rows, user, copied=False):
                 model.objects.bulk_update(change, [f.name for f in fields] + ['saved_by', 'saved_on'], batch_size=200)
     except IntegrityError:
         raise Refused('A line is already in this master. Nothing was saved.')
-    History.objects.bulk_create(
-        [History(saved_on=now, saved_by=by, master=master, code=r.code, what=what) for r, what in log], batch_size=500)
+    rename_links(model, renamed)
     return add + change
 
 
 def all_masters():
-    return {k: to_json(m.objects.order_by('added_on', 'code'), m) for k, m in MASTERS.items()}
-
-
-def is_empty():
-    return not any(m.objects.exists() for m in MASTERS.values())
+    codes = Codes()
+    # Rows in the order of their numbers: i2 stands before i10
+    order = lambda r: [int(x) if x.isdigit() else x for x in re.split(r'(\d+)', r.code)]  # noqa: E731
+    return {k: to_json(sorted(m.objects.all(), key=order), m, codes) for k, m in MASTERS.items()}
 
 
 class MastersView(Base):
@@ -246,45 +231,21 @@ class CopyView(Base):
         given = request.data.get('masters')
         if not isinstance(given, dict):
             raise Refused('Wrong data')
-        with transaction.atomic():
-            lock('all')
-            if not is_empty():
+        with ONE, transaction.atomic():
+            if any(m.objects.exists() for m in MASTERS.values()):
                 raise Refused('The database already has masters. Nothing was copied.', 409)
             for master in MASTERS:
-                rows = given.get(master) or []
                 try:
-                    save_rows(master, rows, request.user, copied=True)
+                    save_rows(master, given.get(master) or [], request.user, copied=True)
                 except Refused as error:
                     raise Refused(f'{master}: {error.message}')
-                if master == 'article':
-                    self.lists(rows)
         return Response({'masters': all_masters()})
-
-    @staticmethod
-    def lists(rows):
-        names = Names()
-        for name in MANY:
-            field = MASTERS['article']._meta.get_field(name)
-            through, to = field.remote_field.through, field.m2m_reverse_field_name() + '_id'
-            links = [(r['id'], c) for r in rows for c in dict.fromkeys(str(r.get(name) or '').split(',')) if c]
-            for _, code in links:
-                if code not in names(field.related_model):
-                    raise Refused(f'article: {code} is not in its master')
-            through.objects.bulk_create([through(**{'article_id': a, to: c}) for a, c in links])
 
 
 class MasterView(Base):
     def post(self, request, master):
         if master not in MASTERS:
             raise Refused('There is no such master', 404)
-        if master in READ_ONLY:
-            raise Refused('This master is made in the FG software')
-        with transaction.atomic():
+        with ONE, transaction.atomic():
             rows = save_rows(master, request.data.get('rows'), request.user)
         return Response({'rows': to_json(rows, MASTERS[master])})
-
-
-class HistoryView(Base):
-    def get(self, request, master, code):
-        lines = History.objects.filter(master=master, code=code).order_by('-pk')[:200]
-        return Response({'history': [{'at': stamp(h.saved_on), 'by': h.saved_by, 'text': h.what} for h in lines]})

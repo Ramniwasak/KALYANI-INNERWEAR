@@ -25,7 +25,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'rest_framework',
     'accounts',
-    'masters.apps.Masters',
+    'masters',
 ]
 MIDDLEWARE = [
     'accounts.views.Health',
@@ -46,7 +46,13 @@ DATABASES = {'default': dj_database_url.config(default=f'sqlite:///{BASE_DIR / "
 if DATABASES['default']['ENGINE'].endswith('mysql'):
     DATABASES['default']['TIME_ZONE'] = 'Asia/Kolkata'
 DATA_UPLOAD_MAX_MEMORY_SIZE = 30 * 1024 * 1024  # a big Excel sheet of a master comes in one piece
-CACHES = {'default': {'BACKEND': 'django.core.cache.backends.db.DatabaseCache', 'LOCATION': 'cache'}}
+# Open logins and counted wrong tries are kept in memory, so the database holds only our own tables. That needs one
+# server process, and a restart of the server asks everybody to log in again.
+CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'OPTIONS': {'MAX_ENTRIES': 10000}}}
+SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
+AUTH_USER_MODEL = 'accounts.User'
+AUTHENTICATION_BACKENDS = ['accounts.models.Backend']
+SILENCED_SYSTEM_CHECKS = ['fields.W342']
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 8}},

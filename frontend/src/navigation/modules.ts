@@ -29,7 +29,9 @@ const sub = (name: string, ...pages: PageDef[]): SubTab => ({ name, pages })
 const page = (path: string, name: string, more: Omit<PageDef, 'path' | 'name'> = {}): PageDef => ({ path, name, ...more })
 const rep = (id: string, name: string): PageDef => page(`/reports/${id}`, name)
 const ask = (path: string, name: string, confirm: string, more = {}): PageDef => page(path, name, { confirm, ...more })
-const masters = (name: string, keys: string): SubTab => sub(name, ...keys.split(' ').map(k => page(`/masters/${k}`, MASTERS.find(m => m.key === k)!.name, { fg: k === 'article' })))
+/** Only these masters have a table in the database for now, so only these are shown. The others are in the lists below. */
+export const SHEETS = ['item', 'vendor', 'category', 'colour', 'unit', 'warehouse', 'bin', 'table', 'cup']
+const masters = (name: string, keys: string): SubTab => sub(name, ...keys.split(' ').filter(k => SHEETS.includes(k)).map(k => page(`/masters/${k}`, MASTERS.find(m => m.key === k)!.name, { fg: k === 'article' })))
 
 /**
  * Only these main tabs are shown for now. Their pages, links, search results and phone buttons all follow this list.
@@ -40,11 +42,11 @@ const SHOWN: string[] = ['Masters']
 export const ALL_MODULES: MainTab[] = [
   { name: 'Dashboard', subs: [sub('Overview', page('/', 'Overview')), sub('Pending tasks', page('/pending', 'Pending tasks')), sub('Notifications', page('/notifications', 'Notifications'))] },
   { name: 'Masters', subs: [
-    masters('General', 'item vendor category colour unit warehouse bin table terms'),
-    masters('Finished goods', 'article brand fgColour cup size fgCategory season msl restriction barcode'),
+    masters('General', 'item vendor category colour unit warehouse bin table cup terms'),
+    masters('Finished goods', 'article brand fgColour size fgCategory season msl restriction barcode'),
     masters('BOM', 'bomFabric cutRatio bomJob bomMaterial'),
     masters('Rates', 'vendorRate jobRate stitchRate'),
-  ] },
+  ].filter(s => s.pages.length) },
   { name: 'Purchase', subs: [
     sub('Orders',
       page('/po', 'Purchase order', { count: s => s.orders.filter(o => o.type === 'raw' && (o.status === 'draft' || o.status === 'approved')).length, reports: ['po-pending'] }),

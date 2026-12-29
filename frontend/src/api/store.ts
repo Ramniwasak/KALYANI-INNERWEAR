@@ -16,9 +16,9 @@ const load = (): State => {
 
 let state = load()
 let masters: State['masters'] | undefined
-/** Shows the masters of the database. They are not written into the browser. */
+/** Shows the masters of the database. They are not written into the browser. Masters without a table stay as they are. */
 export const setMasters = (next: State['masters']) => {
-  masters = next
+  masters = { ...state.masters, ...next }
   state = { ...state, masters }
   listeners.forEach(fn => fn())
 }

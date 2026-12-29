@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
-import { historyOfRow, saveRows } from '../../api/masters'
+import { useState } from 'react'
+import { Navigate, useParams } from 'react-router-dom'
+import { saveRows } from '../../api/masters'
 import { say, useData } from '../../api/store'
 import { DataTable, Table } from '../../components/DataTable'
 import { readExcel } from '../../components/excel'
-import { shown } from '../../navigation/modules'
+import { HOME, shown } from '../../navigation/modules'
 import { Btn, Form, FormView, Num, Page, plural, ReportLink, Select, Status, Text, useParam } from '../../components/kit'
-import { checkUpload, fieldText, label, MASTERS, masterDef, rowErrors, uploadRows, type FieldDef, type MasterDef, type UploadRow } from '../../domain/masters'
+import { checkUpload, fieldText, label, masterDef, rowErrors, uploadRows, type FieldDef, type MasterDef, type UploadRow } from '../../domain/masters'
 import type { Row } from '../../domain/types'
 import { why } from '../../login/server'
 
@@ -15,7 +15,7 @@ const when = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString('s
 
 export const MasterPage = () => {
   const { key = '' } = useParams()
-  return MASTERS.some(m => m.key === key) ? <Master key={key} def={masterDef(key)} /> : <Page title="Master not found"><p className="empty">Choose a master from the tabs above.</p></Page>
+  return shown(`/masters/${key}`) ? <Master key={key} def={masterDef(key)} /> : <Navigate to={HOME} replace />
 }
 
 const Master = ({ def }: { def: MasterDef }) => {
@@ -73,21 +73,8 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
         })}
         </div>
       </Form>
-      {row !== 'new' && <RowHistory master={def.key} id={row.id} />}
+      {row !== 'new' && row.savedBy && <p className="hint">Last saved by {row.savedBy}, {when(row.savedOn)}</p>}
     </FormView>
-  )
-}
-
-/** Who changed what in this row, from the database. */
-const RowHistory = ({ master, id }: { master: string; id: string }) => {
-  const [list, setList] = useState<Awaited<ReturnType<typeof historyOfRow>>>()
-  const [error, setError] = useState('')
-  useEffect(() => { historyOfRow(master, id).then(setList, e => setError(why(e))) }, [master, id])
-  return (
-    <section className="history"><h2>History</h2>
-      {error && <p className="hint">{error}</p>}
-      {list && <ol>{list.map((h, i) => <li key={i}><time dateTime={h.at}>{when(h.at)}</time><span><b>{h.by}</b>: {h.text}</span></li>)}</ol>}
-    </section>
   )
 }
 
