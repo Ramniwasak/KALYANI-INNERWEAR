@@ -11,16 +11,19 @@ from rest_framework.response import Response
 
 from accounts.views import Base, Refused
 
-from .models import CHOICES, MASTERS
+from .models import CHOICES, MASTERS, Article
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 6
+LEVEL = 7
+#: How the M code of an article looks: the letter, and how many digits at least. A change here is for new codes only.
+M_CODE = ('M', 5)
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
     'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
     'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)', 'minStock': 'Min Stock', 'reorderQty': 'Reorder Qty',
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
-    'kind': 'Fabric or material', 'fgCategory': 'Article category'}
+    'kind': 'Fabric or material', 'fgCategory': 'Article category',
+    'mCode': 'M Code', 'packingType': 'Packing Type'}
 OWN = ('code', 'saved_by', 'saved_on')
 #: One save at a time. The server is one process, so this also gives every new row its own number.
 ONE = threading.Lock()
@@ -117,18 +120,34 @@ def read(master, field, value, links):
         raise Refused(f'{label(field)} must be {" or ".join(CHOICES[master, field.name])}')
     if field.name == 'password':
         return make_password(text)
+    if field.name == 'mCode':
+        text = text.upper()
+        if not re.fullmatch(r'M[A-Z0-9\-/]+', text):
+            raise Refused('M Code must start with M, then letters or numbers, such as M00001')
     if len(text) > field.max_length:
         raise Refused(f'{label(field)} is too long: {field.max_length} letters at most')
     return text
 
 
+def next_numbers(used, prefix, digits, count):
+    """The numbers after the highest one that is used."""
+    start = max((int(m[1]) for c in used if (m := re.fullmatch(re.escape(prefix) + r'(\d{1,9})', c))), default=0)
+    return [f'{prefix}{start + i + 1:0{digits}}' for i in range(count)]
+
+
+def give_m_codes(articles):
+    """Gives an M code to the articles that have none."""
+    blank = [a for a in articles if not a.mCode]
+    used = [*Article.objects.exclude(mCode=None).values_list('mCode', flat=True), *(a.mCode for a in articles if a.mCode)]
+    for article, m_code in zip(blank, next_numbers(used, *M_CODE, len(blank))):
+        article.mCode = m_code
+    return blank
+
+
 def new_codes(master, model, count):
     """The next free numbers: V007 for a vendor, item-0010 for the others."""
     prefix, digits = {'vendor': ('V', 3), 'fgCategory': ('article-category-', 4)}.get(master, (master + '-', 4))
-    used = [int(m[1]) for c in model.objects.filter(code__startswith=prefix).values_list('code', flat=True)
-            if (m := re.fullmatch(re.escape(prefix) + r'(\d{1,9})', c))]
-    start = max(used, default=0)
-    return [f'{prefix}{start + i + 1:0{digits}}' for i in range(count)]
+    return next_numbers(model.objects.filter(code__startswith=prefix).values_list('code', flat=True), prefix, digits, count)
 
 
 def rename_links(model, names):
@@ -158,6 +177,7 @@ def save_rows(master, rows, user, copied=False):
 
     taken = {same(r): r.code for r in old.values()}
     add, change, renamed = [], [], []
+    m_codes = {r.mCode: r for r in old.values() if r.mCode} if master == 'article' else {}
     for data in rows:
         code = str(data.get('id') or '')
         try:
@@ -176,6 +196,8 @@ def save_rows(master, rows, user, copied=False):
                 value = data.get(f.name)
                 if f.name == 'password' and not fresh and not str(value or '').strip():
                     continue  # left blank: the old password stays
+                if f.name == 'mCode' and not fresh and not str(value or '').strip():
+                    continue  # and so does the old M code
                 value = read(master, f, value, links)
                 was = getattr(row, f.attname)
                 if fresh or was != value:
@@ -186,6 +208,10 @@ def save_rows(master, rows, user, copied=False):
             mine = same(row)
             if mine != before and mine in taken:
                 raise Refused('Already in this master')
+            if master == 'article' and row.mCode:
+                if m_codes.get(row.mCode, row) is not row:
+                    raise Refused(f'M Code {row.mCode} is used by another article')
+                m_codes[row.mCode] = row
         except Refused as error:
             if len(rows) == 1:
                 raise
@@ -203,6 +229,8 @@ def save_rows(master, rows, user, copied=False):
     if add and not copied:
         for row, code in zip(add, new_codes(master, model, len(add))):
             row.code = code
+    if master == 'article':
+        give_m_codes(add + change)
     try:
         with transaction.atomic():
             model.objects.bulk_create(add, batch_size=500)

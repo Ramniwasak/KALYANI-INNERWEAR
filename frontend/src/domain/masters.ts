@@ -16,6 +16,8 @@ export interface FieldDef {
   /** In a new row several can be chosen. Each one becomes its own row. */
   many?: boolean
   hint?: string
+  /** The server gives it to a new row, so the form asks for it only in an old row. */
+  auto?: boolean
   /** The value of a new row. */
   start?: string
 }
@@ -90,9 +92,11 @@ export const MASTERS: MasterDef[] = [
       { key: 'lifoFifo', label: 'Lifo/Fifo', kind: 'choice', choices: ['LIFO', 'FIFO'], optional: true }, { key: 'qcReq', label: 'QC Req.', kind: 'choice', choices: ['Yes', 'No'], optional: true },
       { key: 'active', label: 'Active/Deactive', kind: 'choice', choices: ['Active', 'Deactive'], optional: true, start: 'Active' }, text('remarks', 'Remarks')] },
   { key: 'article', no: 'M25', name: 'Article', group: 'Main masters', unique: ['name', 'colour', 'cup'],
-    note: 'One line is one article in one colour and cup, with its own Article Code. Colours and cups come from the Colour and Cup masters.',
-    fields: [{ key: 'name', label: 'Article Name', suggest: true }, ref('fgCategory', 'Article Category', 'fgCategory'), text('brand', 'Brand', true),
+    note: 'One line is one article in one colour and cup, with its own M Code. The M Code comes by itself and is for the transfer to the main godown. Colours and cups come from the Colour and Cup masters.',
+    fields: [{ key: 'mCode', label: 'M Code', optional: true, auto: true, hint: 'Starts with M. Left blank, the old one stays.' },
+      text('brand', 'Brand', true), ref('fgCategory', 'Article Category', 'fgCategory'), { key: 'name', label: 'Article Name', suggest: true },
       { ...ref('colour', 'Colour', 'colour'), many: true }, { ...ref('cup', 'Cup', 'cup', true), many: true },
+      text('hsnCode', 'HSN Code', true), text('packingType', 'Packing Type', true),
       { ...text('sizes', 'Sizes', true), hint: 'With a comma between, such as 30, 32, 34' },
       { key: 'active', label: 'Active/Deactive', kind: 'choice', choices: ['Active', 'Deactive'], optional: true, start: 'Active' }, text('remarks', 'Remarks')] },
   { key: 'vendor', no: 'M26', name: 'Vendor', group: 'Main masters', unique: ['name'],

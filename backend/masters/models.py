@@ -106,11 +106,15 @@ class Item(models.Model):
 class Article(models.Model):
     """One line is one article in one colour and one cup, like an item code in the present ERP."""
     code = code('article_code')
-    name = models.CharField(max_length=200, db_column='article_name')
-    fgCategory = link(ArticleCategory, db_column='category')
+    #: For the transfer to the main godown. It comes by itself when it is left blank (see M_CODE in views.py).
+    mCode = models.CharField(max_length=30, unique=True, null=True, db_column='m_code')
     brand = text('brand')
+    fgCategory = link(ArticleCategory, db_column='category')
+    name = models.CharField(max_length=200, db_column='article_name')
     colour = link(Colour, db_column='colour')
     cup = link(Cup, db_column='cup', null=True)
+    hsnCode = text('hsn_code', 20)
+    packingType = text('packing_type')
     sizes = text('sizes', 200)
     active = models.CharField(max_length=10, default='Active', db_column='status')
     remarks = text('remarks', 1000)

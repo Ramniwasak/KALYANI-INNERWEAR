@@ -11,7 +11,7 @@ import type { Row, State } from '../../domain/types'
 import { why } from '../../login/server'
 
 /** Masters whose number is shown, with the name of that number. */
-const CODE: Record<string, string> = { vendor: 'Vendor ID', item: 'Item Code', article: 'Article Code' }
+const CODE: Record<string, string> = { vendor: 'Vendor ID', item: 'Item Code' }
 
 /** Year first, so that a list sorts right. */
 const when = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : '')
@@ -55,7 +55,7 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
     setBusy(true)
     try {
       const done = await saveRows(def.key, rows), [made] = done
-      say(done.length > 1 ? `${plural(done.length, 'line')} saved in the database` : row === 'new' ? `Saved in the database. The ${CODE[def.key] ?? 'code'} is ${made.id}.` : made ? 'Saved in the database' : 'Nothing was changed')
+      say(done.length > 1 ? `${plural(done.length, 'line')} saved in the database` : row === 'new' ? `Saved in the database. The ${made.mCode ? 'M Code' : CODE[def.key] ?? 'code'} is ${made.mCode || made.id}.` : made ? 'Saved in the database' : 'Nothing was changed')
       onClose()
     } catch (e) { say(why(e), true); setBusy(false) }
   }
@@ -63,7 +63,7 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
     <FormView title={row === 'new' ? `Add to ${def.name}` : `Edit ${def.name}`} onClose={onClose}>
       <Form submit={busy ? 'Saving…' : 'Save'} disabled={busy} onSubmit={save}>
         <div className={def.fields.length > 7 ? 'grid' : undefined}>
-        {def.fields.map(f => {
+        {def.fields.filter(f => !(f.auto && row === 'new')).map(f => {
           const p = { label: f.optional ? `${f.label} (optional)` : f.label, value: v[f.key] ?? '', onChange: (x: string) => setV({ ...v, [f.key]: x }) }
           if (f.many && row === 'new') return <Several key={f.key} f={f} s={s} value={p.value} label={p.label} onChange={p.onChange} />
           if (f.kind === 'ref') return <Select key={f.key} {...p} options={s.masters[f.to!].map(o => ({ id: o.id, name: f.to === 'bin' ? `${o.name}` : o.name }))} />

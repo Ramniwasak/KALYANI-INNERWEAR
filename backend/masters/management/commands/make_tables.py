@@ -1,4 +1,5 @@
-"""Makes the tables that are missing, and adds columns that are new. It never removes or changes anything.
+"""Makes the tables that are missing, and adds columns that are new. It never removes or changes
+anything. Articles that have no M code yet get one.
 
 Used in place of Django's migrate, which would add tables of its own. A change that this cannot do, such as another
 name for a column, needs its own lines here.
@@ -7,7 +8,8 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.db import connection, models
 
-from masters.models import MASTERS
+from masters.models import MASTERS, Article
+from masters.views import give_m_codes
 
 
 class Command(BaseCommand):
@@ -27,6 +29,7 @@ class Command(BaseCommand):
                             editor.add_field(model, field)
                 if connection.vendor != 'sqlite':
                     self.links(cursor, model)
+        Article.objects.bulk_update(give_m_codes(list(Article.objects.order_by('code'))), ['mCode'], batch_size=200)
 
     @staticmethod
     def links(cursor, model):
