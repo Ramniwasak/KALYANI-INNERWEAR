@@ -33,6 +33,11 @@ def number(**more):
     return models.DecimalField(max_digits=14, decimal_places=4, **more)
 
 
+def text(column, length=100):
+    """A text that may stay blank."""
+    return models.CharField(max_length=length, blank=True, default='', db_column=column)
+
+
 def unique(table, *fields):
     return [UniqueConstraint(fields=fields, name=table + '_once')]
 
@@ -68,11 +73,30 @@ class Bin(Master, Saved):
 
 
 class Item(Master, Saved):
-    name = models.CharField(max_length=200, unique=True)
-    kind = models.CharField(max_length=20, db_column='type')
+    """Raw material, with every field of the Item Master in the present ERP. `code` is its Item Code."""
+    name = models.CharField(max_length=200, unique=True, db_column='item_name')
+    technicalName = text('technical_name', 200)
+    refCode = text('ref_code')
+    hsnCode = text('hsn_code', 20)
+    kind = models.CharField(max_length=20, db_column='fabric_or_material')
     category = link(Category, 'category')
+    subCategory1 = text('sub_category_1')
+    subCategory2 = text('sub_category_2')
     colour = link(Colour, 'colour', null=True)
     unit = link(Unit, 'unit')
+    attributeType = text('attribute_type')
+    itemType = text('item_type')
+    gsm = text('gsm', 40)
+    width = text('width', 40)
+    issuePrice = number(db_column='m_issue_price', null=True)
+    gst = number(db_column='gst_percent', null=True)
+    warehouse = link(Warehouse, 'warehouse', null=True)
+    minStock = number(db_column='min_stock', null=True)
+    reorderQty = number(db_column='reorder_qty', null=True)
+    lifoFifo = text('lifo_fifo', 10)
+    qcReq = text('qc_required', 10)
+    active = models.CharField(max_length=10, default='Active', db_column='status')
+    remarks = text('remarks', 1000)
 
     class Meta:
         db_table = 'master_item'
@@ -245,6 +269,7 @@ MASTERS = {
 }
 READ_ONLY = ('article', 'itemCode')  # made in the FG software
 CHOICES = {
-    ('item', 'kind'): ['Fabric', 'Material'], ('bomFabric', 'type'): ['MAIN', 'ASTER'],
+    ('item', 'kind'): ['Fabric', 'Material'], ('item', 'lifoFifo'): ['LIFO', 'FIFO'], ('item', 'qcReq'): ['Yes', 'No'],
+    ('item', 'active'): ['Active', 'Deactive'], ('bomFabric', 'type'): ['MAIN', 'ASTER'],
     ('vendor', 'type'): ['Raw material', 'Job work', 'Stitching', 'Finished goods'],
 }

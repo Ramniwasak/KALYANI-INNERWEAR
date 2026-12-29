@@ -12,10 +12,15 @@ from accounts.views import Base, Refused
 
 from .models import CHOICES, MASTERS, READ_ONLY, Counter, History
 
+#: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
+LEVEL = 4
 LABELS = {
-    'kind': 'Type', 'perPc': 'Qty for 1 piece', 'perUnit': 'Sent for 1 unit back', 'output': 'Item we get back',
+    'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
+    'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
+    'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)', 'minStock': 'Min Stock', 'reorderQty': 'Reorder Qty',
+    'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
+    'kind': 'Fabric or material', 'perPc': 'Qty for 1 piece', 'perUnit': 'Sent for 1 unit back', 'output': 'Item we get back',
     'input': 'Item we send', 'item_code': 'Item Code', 'msl': 'MSL', 'note': 'Restriction'}
-OPTIONAL = {'phone'}
 OWN = ('code', 'added_by', 'added_on', 'saved_by', 'saved_on')
 MANY = ('colours', 'cups', 'sizes')
 
@@ -92,8 +97,8 @@ def read(master, field, value, names):
     if not text:
         if field.null:
             return None
-        if field.name in OPTIONAL:
-            return ''
+        if field.has_default() or field.blank:
+            return field.get_default()
         raise Refused(f'{label(field)} is blank')
     if isinstance(field, models.ForeignKey):
         if text not in names(field.related_model):
@@ -106,6 +111,8 @@ def read(master, field, value, names):
                 raise InvalidOperation
         except InvalidOperation:
             raise Refused(f'{label(field)} must be a number, 0 or more')
+        if field.name == 'gst' and number > 100:
+            raise Refused(f'{label(field)} cannot be more than 100')
         if number >= 10 ** 10:
             raise Refused(f'{label(field)} is too big')
         if number != round(number, 4):
@@ -229,7 +236,7 @@ def is_empty():
 
 class MastersView(Base):
     def get(self, request):
-        return Response({'masters': all_masters()})
+        return Response({'masters': all_masters(), 'level': LEVEL})
 
 
 class CopyView(Base):

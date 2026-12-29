@@ -80,6 +80,25 @@ class MasterTests(TestCase):
         self.assertEqual(code, 400)
         self.assertIn('changed this row meanwhile', data['message'])
 
+    def test_every_field_of_the_item_master(self):
+        self.copy()
+        old = next(r for r in self.send('')[1]['masters']['item'] if r['id'] == 'i1')
+        self.assertEqual((old['active'], old['gst'], old['hsnCode']), ('Active', '', ''))
+        full = {'name': 'Lace', 'technicalName': 'T', 'refCode': 'R', 'hsnCode': '5804', 'kind': 'Fabric', 'category': 'category1',
+                'subCategory1': 'S1', 'subCategory2': 'S2', 'colour': 'colour1', 'unit': 'unit1', 'attributeType': 'A', 'itemType': 'I',
+                'gsm': '180', 'width': '58-60', 'issuePrice': '12.5', 'gst': '5', 'warehouse': 'warehouse1', 'minStock': '10',
+                'reorderQty': '100', 'lifoFifo': 'FIFO', 'qcReq': 'Yes', 'active': 'Deactive', 'remarks': 'Note'}
+        self.assertEqual(set(full) | {'id', 'savedBy', 'savedOn'}, set(old))
+        row = self.save('item', full)[1]['rows'][0]
+        self.assertEqual({k: row[k] for k in full}, full)
+        blank = self.save('item', row | {'gst': '', 'warehouse': '', 'width': ''})[1]['rows'][0]
+        self.assertEqual((blank['gst'], blank['warehouse'], blank['width'], blank['issuePrice']), ('', '', '', '12.5'))
+        for change in ({'gst': '101'}, {'qcReq': 'Maybe'}, {'warehouse': 'zz'}, {'minStock': '-1'}):
+            self.assertEqual(self.save('item', blank | change)[0], 400, change)
+        with connection.cursor() as c:
+            c.execute("select item_name, hsn_code, m_issue_price, lifo_fifo, status from view_item where code = 'item-0001'")
+            self.assertEqual([str(x).rstrip('0') for x in c.fetchone()], ['Lace', '58' + '04', '12.5', 'FIFO', 'Deactive'])
+
     def test_wrong_rows(self):
         self.copy()
         item = {'name': 'New', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1'}
@@ -114,7 +133,7 @@ class MasterTests(TestCase):
     def test_readable_views(self):
         self.copy()
         with connection.cursor() as c:
-            c.execute("select name, type, category, colour, unit, saved_by from view_item where code = 'i1'")
+            c.execute("select item_name, fabric_or_material, category, colour, unit, saved_by from view_item where code = 'i1'")
             self.assertEqual(c.fetchone(), ('Cotton', 'Fabric', 'category one', 'colour two', 'unit one', 'meena'))
             c.execute('select item, size, msl from view_msl')
             self.assertEqual(c.fetchone()[:2], ('D111', 'size one'))

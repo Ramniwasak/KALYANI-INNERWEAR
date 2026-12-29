@@ -1,11 +1,14 @@
 import { changedIds } from '../domain/history'
 import type { Change, Row, State } from '../domain/types'
-import { api } from '../login/server'
+import { api, ApiError } from '../login/server'
 import { sampleState } from '../sample/sample'
 import { browserState, saved, setMasters } from './store'
 
 /** The masters live in the database of the server. The screens work on the copy that was read last. */
 type Masters = State['masters']
+
+/** The server these screens need: LEVEL in backend/masters/views.py. An older one would drop the new fields without a word. */
+const LEVEL = 4
 
 let current: Masters | undefined
 let saves = 0
@@ -13,7 +16,8 @@ let saves = 0
 /** Reads all masters. False: the database has none yet. */
 export const loadMasters = async (): Promise<boolean> => {
   const before = saves
-  const { masters } = await api<{ masters: Masters }>('masters')
+  const { masters, level = 0 } = await api<{ masters: Masters; level?: number }>('masters')
+  if (level < LEVEL) throw new ApiError('An older version runs on the laptop.', 404)
   // A save that ended meanwhile knows more than this answer.
   if (before === saves) { current = masters; setMasters(masters) }
   return Object.values(masters).some(rows => rows.length)

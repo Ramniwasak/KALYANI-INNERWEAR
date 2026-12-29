@@ -11,6 +11,10 @@ export interface FieldDef {
   optional?: boolean
   /** The server keeps it unreadable and never sends it. Left blank in an old row, it stays as it was. */
   secret?: boolean
+  /** Offers what other rows already have, but anything can be typed. */
+  suggest?: boolean
+  /** The value of a new row. */
+  start?: string
 }
 
 export interface MasterDef {
@@ -30,6 +34,8 @@ const simple = (key: string, no: string, label: string, group: MasterDef['group'
   key, no, name: label, group, fields: [name, ...extra], unique: ['name'],
 })
 const ref = (key: string, label: string, to: string, optional = false): FieldDef => ({ key, label, kind: 'ref', to, optional })
+/** Text that may stay blank. */
+const text = (key: string, label: string, suggest = false): FieldDef => ({ key, label, optional: true, suggest })
 const num = (key: string, label: string): FieldDef => ({ key, label, kind: 'number' })
 
 /** M1 to M26, with the same numbers as the workflow diagram. */
@@ -71,8 +77,15 @@ export const MASTERS: MasterDef[] = [
   simple('fgCategory', 'M22', 'Article category', 'Article details'),
   simple('size', 'M23', 'Size', 'Article details'),
   { key: 'item', no: 'M24', name: 'Item (raw material)', group: 'Main masters', unique: ['name'],
-    fields: [name, { key: 'kind', label: 'Type', kind: 'choice', choices: ['Fabric', 'Material'] },
-      ref('category', 'Category', 'category'), ref('colour', 'Colour', 'colour', true), ref('unit', 'Unit', 'unit')] },
+    note: 'The Item Code comes by itself. The fields are the ones of your Item Master.',
+    fields: [{ key: 'name', label: 'Item Name' }, text('technicalName', 'Technical Name'), text('refCode', 'Ref Code'), text('hsnCode', 'HSN Code'),
+      { key: 'kind', label: 'Fabric or material', kind: 'choice', choices: ['Fabric', 'Material'] },
+      ref('category', 'Category', 'category'), text('subCategory1', 'Sub Category 1', true), text('subCategory2', 'Sub Category 2', true),
+      ref('colour', 'Colour Name', 'colour', true), ref('unit', 'Unit', 'unit'), text('attributeType', 'Attribute Type', true), text('itemType', 'Item Type', true),
+      text('gsm', 'GSM'), text('width', 'Width'), { ...num('issuePrice', 'M_Issue_Price'), optional: true }, { ...num('gst', 'Gst(%)'), optional: true },
+      ref('warehouse', 'Warehouse', 'warehouse', true), { ...num('minStock', 'Min Stock'), optional: true }, { ...num('reorderQty', 'Reorder Qty'), optional: true },
+      { key: 'lifoFifo', label: 'Lifo/Fifo', kind: 'choice', choices: ['LIFO', 'FIFO'], optional: true }, { key: 'qcReq', label: 'QC Req.', kind: 'choice', choices: ['Yes', 'No'], optional: true },
+      { key: 'active', label: 'Active/Deactive', kind: 'choice', choices: ['Active', 'Deactive'], optional: true, start: 'Active' }, text('remarks', 'Remarks')] },
   { key: 'article', no: 'M25', name: 'Article', group: 'Main masters', unique: ['name'], readOnly: true,
     note: 'Articles are created in the FG software and come here by themselves. Here you can only see them.',
     fields: [name, ref('brand', 'Brand', 'brand'), ref('category', 'Category', 'fgCategory'), ref('season', 'Season', 'season'),
@@ -115,6 +128,7 @@ export const rowErrors = (def: MasterDef, row: Record<string, string>, others: R
     if (!v) {
       if (!f.optional && !(f.secret && row.id)) errors.push(`${f.label} is blank`)
     } else if (f.kind === 'number' && !(Number(v) >= 0)) errors.push(`${f.label} must be a number, 0 or more`)
+    else if (f.key === 'gst' && Number(v) > 100) errors.push(`${f.label} cannot be more than 100`)
   }
   const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').trim().toLowerCase()).join('|')
   if (!errors.length && others.some(o => o.id !== row.id && keyOf(o) === keyOf(row))) errors.push('Already in this master')
