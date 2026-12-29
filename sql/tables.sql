@@ -1,4 +1,4 @@
--- The 13 tables of the Kalyani software, as MySQL 8.0 shows them (version 11 of Start Kalyani).
+-- The 13 tables of the Kalyani software, as MySQL 8.0 shows them (version 12 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py and
@@ -170,6 +170,7 @@ CREATE TABLE IF NOT EXISTS `articles` (
   `line_code` varchar(60) NOT NULL,
   `brand` varchar(200) DEFAULT NULL,
   `category` varchar(200) NOT NULL,
+  `article_code` varchar(20) NOT NULL,
   `item_code` varchar(60) NOT NULL,
   `barcode` varchar(60) DEFAULT NULL,
   `article_name` varchar(200) NOT NULL,
@@ -195,6 +196,7 @@ CREATE TABLE IF NOT EXISTS `articles` (
   KEY `articles_cup_457489cc` (`cup`),
   KEY `articles_item_code_fcead4c9` (`item_code`),
   KEY `articles_brand` (`brand`),
+  KEY `articles_article_code_8ed44715` (`article_code`),
   CONSTRAINT `articles_brand` FOREIGN KEY (`brand`) REFERENCES `brands` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `articles_category` FOREIGN KEY (`category`) REFERENCES `article_categories` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `articles_colour` FOREIGN KEY (`colour`) REFERENCES `colours` (`name`) ON UPDATE CASCADE,

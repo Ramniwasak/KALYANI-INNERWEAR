@@ -9,11 +9,22 @@ from django.core.management.base import BaseCommand
 from django.db import connection, transaction
 from django.utils import timezone
 
-from masters.articles import number
 from masters.models import Article, Brand
 
 from .make_tables import add_columns
 from .one_database import write_backup
+
+
+def order_columns(cursor):
+    """The columns in the order of the model, so that the table reads well in Workbench."""
+    cursor.execute("select column_name, column_type, is_nullable from information_schema.columns "
+                   "where table_schema = database() and table_name = 'articles'")
+    types = {name: f'{kind} {"null" if null == "YES" else "not null"}' for name, kind, null in cursor.fetchall()}
+    after, parts = 'first', []
+    for f in Article._meta.local_fields:
+        parts.append(f'modify `{f.column}` {types[f.column]} {after}')
+        after = f'after `{f.column}`'
+    cursor.execute('alter table articles ' + ', '.join(parts))
 
 
 class Command(BaseCommand):
@@ -32,7 +43,7 @@ class Command(BaseCommand):
             backups.mkdir(parents=True, exist_ok=True)
             write_backup(cursor, here, backups / f'{here} {timezone.localtime():%Y-%m-%d %H-%M-%S} before sizes.sql')
 
-            if 'article_code' in self.columns(cursor):
+            if 'line_code' not in self.columns(cursor):  # versions 9 and 10 had the name article_code for it
                 cursor.execute('alter table articles rename column article_code to line_code')
             cursor.execute('alter table articles modify sizes varchar(200) null, modify brand varchar(200) null')
             with connection.schema_editor() as editor:
@@ -49,7 +60,7 @@ class Command(BaseCommand):
             if rule.name not in connection.introspection.get_constraints(cursor, 'articles'):
                 with connection.schema_editor() as editor:
                     editor.add_constraint(Article, rule)
-            self.order(cursor)
+            order_columns(cursor)
             cursor.execute('alter table articles drop column sizes')
         self.stdout.write(f'Every size of an article has its own line now. A backup from before is in the folder {backups}')
 
@@ -73,25 +84,12 @@ class Command(BaseCommand):
         last, lines = max(used, default=0), []
         for row in old:
             first, *others = [s[:10] for s in sizes[row.code]] or ['']
-            row.size = first
+            row.size, row.itemCode = first, row.code  # only a mark that this line is done: fill_codes gives the real one
             lines.append(row)
             for size in others:
                 last += 1
                 copy = Article(**{f.attname: getattr(row, f.attname) for f in Article._meta.local_fields} | {'code': f'article-{last:04}', 'size': size})
                 copy._state.adding = True
                 lines.append(copy)
-        number(lines, [*Article.objects.exclude(itemCode=''), *lines])
-        Article.objects.bulk_update([r for r in lines if r.code in sizes], ['size', 'itemCode', 'barcode'], batch_size=200)
+        Article.objects.bulk_update([r for r in lines if r.code in sizes], ['size', 'itemCode'], batch_size=200)
         Article.objects.bulk_create([r for r in lines if r.code not in sizes], batch_size=500)
-
-    @staticmethod
-    def order(cursor):
-        """The columns in the order of the model, so that the table reads well in Workbench."""
-        cursor.execute("select column_name, column_type, is_nullable from information_schema.columns "
-                       "where table_schema = database() and table_name = 'articles'")
-        types = {name: f'{kind} {"null" if null == "YES" else "not null"}' for name, kind, null in cursor.fetchall()}
-        after, parts = 'first', []
-        for f in Article._meta.local_fields:
-            parts.append(f'modify `{f.column}` {types[f.column]} {after}')
-            after = f'after `{f.column}`'
-        cursor.execute('alter table articles ' + ', '.join(parts))

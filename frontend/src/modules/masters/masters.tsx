@@ -12,7 +12,7 @@ import { why } from '../../login/server'
 import { NewArticle } from './article'
 
 /** Masters whose number is shown, with the name of that number. */
-const CODE: Record<string, string> = { vendor: 'Vendor ID', item: 'Item Code', article: 'Item Code' }
+const CODE: Record<string, string> = { vendor: 'Vendor ID', item: 'Item Code', article: 'Item Code', cup: 'Cup Code', colour: 'Colour Code' }
 
 /** Year first, so that a list sorts right. */
 const when = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : '')
@@ -73,7 +73,7 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
           return <Text key={f.key} {...p} suggest={f.suggest ? [...new Set(s.masters[def.key].map(r => r[f.key]).filter(Boolean))] : undefined} hint={f.secret && row !== 'new' ? 'Leave it blank to keep the old one.' : undefined} />
         })}
         </div>
-        {article && <p className="hint">Barcode, Size, MRP, WSP and Box MRP are only for this size. All other details change on every size of {article.itemCode}.</p>}
+        {article && <p className="hint">Barcode, Size, MRP, WSP and Box MRP are only for this size. Article Name, Type, Brand, Article Category and HSN Code change on the whole article. All other details change on every size of {article.itemCode}.</p>}
         {!!alike.length && <Check checked={everywhere} onChange={setEverywhere}>Use these prices for size {article!.size} in all colours and cups of {article!.name}</Check>}
       </Form>
       {row !== 'new' && row.savedBy && <p className="hint">Last saved by {row.savedBy}, {when(row.savedOn)}</p>}
