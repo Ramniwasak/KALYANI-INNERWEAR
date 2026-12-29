@@ -4,7 +4,7 @@ import type { Row, Sku, State } from './types'
 export interface FieldDef {
   key: string
   label: string
-  kind?: 'text' | 'number' | 'ref' | 'refs' | 'choice'
+  kind?: 'text' | 'number' | 'ref' | 'refs' | 'choice' | 'sizes'
   /** master the value points to (ref, refs) */
   to?: string
   choices?: string[]
@@ -19,6 +19,14 @@ export interface FieldDef {
   /** The value of a new row. */
   start?: string
 }
+
+/** Bra or panty -> its sizes. The server has the same lists (SIZES in backend/masters/models.py). */
+export const SIZES: Record<string, string[]> = {
+  Bra: '28 30 32 34 36 38 40 42 44 46 48 50 52'.split(' '),
+  Panty: 'XS S M L XL 2XL 3XL 4XL 5XL'.split(' '),
+}
+/** The number of a panty size: XS = 30, S = 32 ... 5XL = 46. */
+export const sizeNumber = (size: string): number => (SIZES.Panty.includes(size) ? 30 + 2 * SIZES.Panty.indexOf(size) : Number(size))
 
 export interface MasterDef {
   key: string
@@ -89,11 +97,12 @@ export const MASTERS: MasterDef[] = [
       ref('warehouse', 'Warehouse', 'warehouse', true), { ...num('minStock', 'Min Stock'), optional: true }, { ...num('reorderQty', 'Reorder Qty'), optional: true },
       { key: 'lifoFifo', label: 'Lifo/Fifo', kind: 'choice', choices: ['LIFO', 'FIFO'], optional: true }, { key: 'qcReq', label: 'QC Req.', kind: 'choice', choices: ['Yes', 'No'], optional: true },
       { key: 'active', label: 'Active/Deactive', kind: 'choice', choices: ['Active', 'Deactive'], optional: true, start: 'Active' }, text('remarks', 'Remarks')] },
-  { key: 'article', no: 'M25', name: 'Article', group: 'Main masters', unique: ['name', 'colour', 'cup'],
-    note: 'One line is one article in one colour and cup, with its own Article Code. Colours and cups come from the Colour and Cup masters.',
-    fields: [{ key: 'name', label: 'Article Name', suggest: true }, ref('fgCategory', 'Article Category', 'fgCategory'), text('brand', 'Brand', true),
+  { key: 'article', no: 'M25', name: 'Article', group: 'Main masters', unique: ['name', 'colour', 'cup', 'type'],
+    note: 'One line is one article in one colour and cup, with its own Article Code. Type tells a finished good from production. Colours and cups come from the Colour and Cup masters.',
+    fields: [{ key: 'type', label: 'Type', kind: 'choice', choices: ['Finished Good', 'Production'] }, text('brand', 'Brand', true), ref('fgCategory', 'Article Category', 'fgCategory'), { key: 'name', label: 'Article Name', suggest: true },
       { ...ref('colour', 'Colour', 'colour'), many: true }, { ...ref('cup', 'Cup', 'cup', true), many: true },
-      { ...text('sizes', 'Sizes', true), hint: 'With a comma between, such as 30, 32, 34' },
+      text('hsnCode', 'HSN Code', true), text('packingType', 'Packing Type', true),
+      { ...text('sizes', 'Sizes'), kind: 'sizes' },
       { key: 'active', label: 'Active/Deactive', kind: 'choice', choices: ['Active', 'Deactive'], optional: true, start: 'Active' }, text('remarks', 'Remarks')] },
   { key: 'vendor', no: 'M26', name: 'Vendor', group: 'Main masters', unique: ['name'],
     note: 'A new vendor gets a vendor ID by itself. The vendor signs in with that ID and the password you set here.',

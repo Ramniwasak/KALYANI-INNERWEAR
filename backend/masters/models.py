@@ -104,13 +104,16 @@ class Item(models.Model):
 
 
 class Article(models.Model):
-    """One line is one article in one colour and one cup, like an item code in the present ERP."""
+    """One line is one article in one colour, one cup and one type, like an item code in the present ERP."""
     code = code('article_code')
-    name = models.CharField(max_length=200, db_column='article_name')
-    fgCategory = link(ArticleCategory, db_column='category')
+    type = models.CharField(max_length=20, default='Production', db_column='type')
     brand = text('brand')
+    fgCategory = link(ArticleCategory, db_column='category')
+    name = models.CharField(max_length=200, db_column='article_name')
     colour = link(Colour, db_column='colour')
     cup = link(Cup, db_column='cup', null=True)
+    hsnCode = text('hsn_code', 20)
+    packingType = text('packing_type')
     sizes = text('sizes', 200)
     active = models.CharField(max_length=10, default='Active', db_column='status')
     remarks = text('remarks', 1000)
@@ -119,7 +122,7 @@ class Article(models.Model):
 
     class Meta:
         db_table = 'articles'
-        constraints = [UniqueConstraint(fields=['name', 'colour', 'cup'], name='articles_once')]
+        constraints = [UniqueConstraint(fields=['name', 'colour', 'cup', 'type'], name='articles_once_in_type')]
 
 
 #: Name used by the screens -> table. A master stands after the ones it points to.
@@ -127,9 +130,15 @@ MASTERS = {
     'category': Category, 'colour': Colour, 'unit': Unit, 'warehouse': Warehouse, 'bin': Bin, 'table': CuttingTable,
     'cup': Cup, 'vendor': Vendor, 'item': Item, 'fgCategory': ArticleCategory, 'article': Article,
 }
+#: The sizes an article can have. A panty size has a number too (S = 32 ... 5XL = 46). The same lists are in
+#: frontend/src/domain/masters.ts.
+SIZES = {
+    'Bra': [str(n) for n in range(28, 53, 2)],
+    'Panty': ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'],
+}
 CHOICES = {
     ('item', 'kind'): ['Fabric', 'Material'], ('item', 'lifoFifo'): ['LIFO', 'FIFO'], ('item', 'qcReq'): ['Yes', 'No'],
     ('item', 'active'): ['Active', 'Deactive'],
-    ('article', 'active'): ['Active', 'Deactive'],
+    ('article', 'type'): ['Finished Good', 'Production'], ('article', 'active'): ['Active', 'Deactive'],
     ('vendor', 'type'): ['Raw material', 'Job work', 'Stitching', 'Finished goods'],
 }

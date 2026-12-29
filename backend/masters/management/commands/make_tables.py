@@ -1,4 +1,4 @@
-"""Makes the tables that are missing, and adds columns that are new. It never removes or changes anything.
+"""Makes the tables that are missing, and adds columns that are new. It never removes or changes a row.
 
 Used in place of Django's migrate, which would add tables of its own. A change that this cannot do, such as another
 name for a column, needs its own lines here.
@@ -27,6 +27,11 @@ class Command(BaseCommand):
                             editor.add_field(model, field)
                 if connection.vendor != 'sqlite':
                     self.links(cursor, model)
+                if table == 'articles' and 'articles_once' in connection.introspection.get_constraints(cursor, table):
+                    # Version 9 had this rule without the type
+                    with connection.schema_editor() as editor:
+                        editor.add_constraint(model, model._meta.constraints[0])
+                        editor.execute('alter table articles drop index articles_once' if connection.vendor == 'mysql' else 'drop index articles_once')
 
     @staticmethod
     def links(cursor, model):

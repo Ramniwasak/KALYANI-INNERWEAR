@@ -6,7 +6,7 @@ import { DataTable, Table } from '../../components/DataTable'
 import { readExcel } from '../../components/excel'
 import { HOME, shown } from '../../navigation/modules'
 import { Btn, Check, Form, FormView, Num, Page, plural, ReportLink, Select, Status, Text, useParam } from '../../components/kit'
-import { checkUpload, eachRow, fieldText, masterDef, rowErrors, uploadRows, type FieldDef, type MasterDef, type UploadRow } from '../../domain/masters'
+import { checkUpload, eachRow, fieldText, masterDef, rowErrors, sizeNumber, SIZES, uploadRows, type FieldDef, type MasterDef, type UploadRow } from '../../domain/masters'
 import type { Row, State } from '../../domain/types'
 import { why } from '../../login/server'
 
@@ -66,6 +66,7 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
         {def.fields.map(f => {
           const p = { label: f.optional ? `${f.label} (optional)` : f.label, value: v[f.key] ?? '', onChange: (x: string) => setV({ ...v, [f.key]: x }) }
           if (f.many && row === 'new') return <Several key={f.key} f={f} s={s} value={p.value} label={p.label} onChange={p.onChange} />
+          if (f.kind === 'sizes') return <Sizes key={f.key} value={p.value} label={p.label} onChange={p.onChange} />
           if (f.kind === 'ref') return <Select key={f.key} {...p} options={s.masters[f.to!].map(o => ({ id: o.id, name: f.to === 'bin' ? `${o.name}` : o.name }))} />
           if (f.kind === 'choice') return <Select key={f.key} {...p} options={f.choices!.map(c => ({ id: c, name: c }))} />
           if (f.kind === 'number') return <Num key={f.key} {...p} />
@@ -87,6 +88,30 @@ const Several = ({ f, s, value, label, onChange }: { f: FieldDef; s: State; valu
       <legend>{label}</legend>
       <div>{all.map(o => <Check key={o.id} checked={on.includes(o.id)} onChange={yes => onChange((yes ? [...on, o.id] : on.filter(id => id !== o.id)).join(','))}>{o.name}</Check>)}</div>
       {!all.length && <small>Nothing here yet. Add it in the {masterDef(f.to!).name} master first.</small>}
+    </fieldset>
+  )
+}
+
+/** Bra sizes or panty sizes to tick. After the first tick the other kind is closed, until all ticks are gone. */
+const Sizes = ({ value, label, onChange }: { value: string; label: string; onChange: (v: string) => void }) => {
+  const on = value.split(',').map(x => x.trim()).filter(Boolean)
+  const groups = Object.entries(SIZES)
+  const other = on.filter(x => !groups.some(([, all]) => all.includes(x)))  // typed in an older version: can only be unticked
+  const kind = groups.find(([, all]) => on.some(x => all.includes(x)))?.[0]
+  const set = (sizes: string[]) => onChange(sizes.join(', '))
+  return (
+    <fieldset className="several">
+      <legend>{label}</legend>
+      {groups.map(([name, all]) => (
+        <fieldset key={name} disabled={!!kind && kind !== name} className="size-row">
+          <legend>{name}</legend>
+          <div>
+            <Check checked={all.every(x => on.includes(x))} onChange={yes => set(yes ? all : [])}><b>All</b></Check>
+            {all.map(x => <Check key={x} checked={on.includes(x)} onChange={yes => set(yes ? all.filter(y => y === x || on.includes(y)) : on.filter(y => y !== x))}>{name === 'Panty' ? `${x} (${sizeNumber(x)})` : x}</Check>)}
+          </div>
+        </fieldset>
+      ))}
+      {other.map(x => <Check key={x} checked onChange={() => set(on.filter(y => y !== x))}>{x} (not in the list)</Check>)}
     </fieldset>
   )
 }
