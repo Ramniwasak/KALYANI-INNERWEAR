@@ -2,6 +2,7 @@ from django.urls import path
 
 from accounts import views
 from masters import views as masters
+from purchase import views as purchase
 
 urlpatterns = [
     path('', views.page),
@@ -15,4 +16,7 @@ urlpatterns = [
     path('api/masters/copy', masters.CopyView.as_view()),
     path('api/masters/<str:master>', masters.MasterView.as_view()),
     path('api/masters/<str:master>/delete', masters.DeleteView.as_view()),
+    path('api/orders', purchase.OrdersView.as_view()),
+    path('api/orders/delete', purchase.OrderDeleteView.as_view()),
+    path('api/orders/<str:step>', purchase.OrderStepView.as_view()),
 ]

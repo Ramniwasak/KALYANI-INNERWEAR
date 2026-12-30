@@ -1,8 +1,8 @@
--- The 14 tables of the Kalyani software, as MySQL 8.0 shows them (version 13 of Start Kalyani).
+-- The 16 tables of the Kalyani software, as MySQL 8.0 shows them (version 14 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
--- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py and
--- backend/accounts/models.py, so a change in this file changes nothing in the software.
+-- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
+-- backend/accounts/models.py and backend/purchase/models.py, so a change in this file changes nothing in the software.
 
 create database if not exists kalyani_test character set utf8mb4;
 use kalyani_test;
@@ -220,4 +220,58 @@ CREATE TABLE IF NOT EXISTS `articles` (
   CONSTRAINT `articles_category` FOREIGN KEY (`category`) REFERENCES `article_categories` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `articles_colour` FOREIGN KEY (`colour`) REFERENCES `colours` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `articles_cup` FOREIGN KEY (`cup`) REFERENCES `cups` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Purchase order: one line for one PO
+CREATE TABLE IF NOT EXISTS `purchase_orders` (
+  `order_no` varchar(20) NOT NULL,
+  `order_date` date NOT NULL,
+  `party_name` varchar(200) NOT NULL,
+  `delivery_date` date DEFAULT NULL,
+  `po_remarks` varchar(1000) NOT NULL,
+  `terms_conditions` varchar(4000) NOT NULL,
+  `total_qty` decimal(18,3) NOT NULL,
+  `sub_total` decimal(18,2) NOT NULL,
+  `gst_amt` decimal(18,2) NOT NULL,
+  `freight` decimal(18,2) NOT NULL,
+  `net_total` decimal(18,2) NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `user_name` varchar(150) NOT NULL,
+  `approved_by` varchar(150) NOT NULL,
+  `approved_on` datetime(6) DEFAULT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`order_no`),
+  KEY `purchase_orders_party_name_3b2a39bb` (`party_name`),
+  CONSTRAINT `purchase_orders_party_name` FOREIGN KEY (`party_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+  CONSTRAINT `purchase_order_items_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
+  CONSTRAINT `purchase_order_items_chk_1` CHECK ((`line_no` >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- The items of the POs: one line for one item on one PO
+CREATE TABLE IF NOT EXISTS `purchase_order_items` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `order_no` varchar(20) NOT NULL,
+  `line_no` int unsigned NOT NULL,
+  `item_code` varchar(60) NOT NULL,
+  `item_name` varchar(200) NOT NULL,
+  `technical_name` varchar(200) NOT NULL,
+  `category` varchar(200) NOT NULL,
+  `gsm` varchar(40) NOT NULL,
+  `width` varchar(40) NOT NULL,
+  `for_article` varchar(200) NOT NULL,
+  `qty` decimal(18,3) NOT NULL,
+  `unit` varchar(200) NOT NULL,
+  `rate` decimal(18,4) NOT NULL,
+  `gst_percent` decimal(18,4) NOT NULL,
+  `amount` decimal(18,2) NOT NULL,
+  `item_remarks` varchar(1000) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `purchase_order_items_once` (`order_no`,`line_no`),
+  KEY `purchase_order_items_order_no_1eb131c4` (`order_no`),
+  KEY `purchase_order_items_item_name_c7684190` (`item_name`),
+  CONSTRAINT `purchase_order_items_item_name` FOREIGN KEY (`item_name`) REFERENCES `items` (`item_name`) ON UPDATE CASCADE,
+  CONSTRAINT `purchase_order_items_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
+  CONSTRAINT `purchase_order_items_chk_1` CHECK ((`line_no` >= 0))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

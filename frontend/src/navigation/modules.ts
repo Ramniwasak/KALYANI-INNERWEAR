@@ -37,7 +37,9 @@ const masters = (name: string, keys: string): SubTab => sub(name, ...keys.split(
  * Only these main tabs are shown for now. Their pages, links, search results and phone buttons all follow this list.
  * To bring a tab back, add its name here. An empty list shows every tab.
  */
-const SHOWN: string[] = ['Masters', 'Manage users']
+const SHOWN: string[] = ['Masters', 'Purchase', 'Manage users']
+/** Pages of those tabs that still work with sample data in the browser. Take one out when it saves in the database. */
+const LATER = ['/fg-purchase', '/gate', '/mr', '/stock-in']
 
 /** Only for people who may give rights to others. It has no rights of its own. */
 const USERS = '/users'
@@ -52,7 +54,7 @@ export const ALL_MODULES: MainTab[] = [
   ].filter(s => s.pages.length) },
   { name: 'Purchase', subs: [
     sub('Orders',
-      page('/po', 'Purchase order', { count: s => s.orders.filter(o => o.type === 'raw' && (o.status === 'draft' || o.status === 'approved')).length, reports: ['po-pending'] }),
+      page('/po', 'Purchase order', { reports: ['po-pending'] }),
       page('/fg-purchase', 'FG purchase')),
     sub('Receiving',
       page('/gate', 'Gate entry', { count: s => s.orders.reduce((n, o) => n + o.dispatches.filter(d => !d.entered).length, 0) }),
@@ -121,7 +123,7 @@ let who: { admin: boolean; rights: Rights } | undefined
 export const can = (path: string, right: Right): boolean => !who || who.admin || !!who.rights[path]?.includes(right)
 const opens = (path: string) => (path === USERS ? !who || who.admin || Object.values(who.rights).some(has => has.includes('admin')) : can(path, 'view'))
 const mine = (): MainTab[] => ALL_MODULES.filter(m => !SHOWN.length || SHOWN.includes(m.name)).flatMap(m => {
-  const subs = m.subs.map(s => ({ ...s, pages: s.pages.filter(p => opens(p.path)) })).filter(s => s.pages.length)
+  const subs = m.subs.map(s => ({ ...s, pages: s.pages.filter(p => !LATER.includes(p.path) && opens(p.path)) })).filter(s => s.pages.length)
   return subs.length ? [{ ...m, subs }] : []
 })
 
@@ -143,7 +145,7 @@ const home = () => (shown('/') ? '/' : PLACES[0]?.page.path ?? '/')
 export let HOME = home()
 
 /** Pages with waiting work, in the order of the work. */
-export const FLOW_ORDER = ['/po', '/gate', '/mr', '/qc', '/approval', '/rejected', '/stock-in', '/scan-cutting', '/cut-plan', '/lots', '/cutted-1', '/cutted-2', '/material-order', '/unpack', '/branding', '/wip', '/scan-out']
+export const FLOW_ORDER = ['/gate', '/mr', '/qc', '/approval', '/rejected', '/stock-in', '/scan-cutting', '/cut-plan', '/lots', '/cutted-1', '/cutted-2', '/material-order', '/unpack', '/branding', '/wip', '/scan-out']
 const tasks = () => FLOW_ORDER.flatMap(path => PLACES.find(p => p.page.path === path) ?? [])
 export let TASKS = tasks()
 

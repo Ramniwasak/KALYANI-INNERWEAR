@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'accounts',
     'masters',
+    'purchase',
 ]
 MIDDLEWARE = [
     'accounts.views.Health',

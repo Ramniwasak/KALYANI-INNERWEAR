@@ -27,7 +27,7 @@ export const search = (s: State, files: Files, text: string): Hit[] => {
   add('LOTs', s.lots, l => l.id, l => `${codeOf(s, l)} ${skuName(s, l)}`, l => `/lots?open=${l.id}`)
   add('Fabric challans', s.challans, c => c.id, c => c.lines.map(l => skuName(s, l)).join(', '), c => `/challan?open=${c.id}`)
   add('Cut plans', s.plans, p => p.id, p => p.lines.map(l => skuName(s, l)).join(', '), p => `/cut-plan?open=${p.id}`)
-  add('Orders', s.orders, o => o.id, o => label(s, 'vendor', o.vendor), o => `${{ raw: '/po', job: '/job-work', stitch: '/stitching', fg: '/fg-purchase' }[o.type]}?open=${o.id}`)
+  add('Orders', s.orders.filter(o => o.type !== 'raw'), o => o.id, o => label(s, 'vendor', o.vendor), o => `${{ job: '/job-work', stitch: '/stitching', fg: '/fg-purchase' }[o.type as 'job']}?open=${o.id}`)
   add('Gate entries', s.inwards, i => i.id, i => `${label(s, 'vendor', i.vendor)}, ${i.order}`, i => `/gate?open=${i.id}`)
   add('Rolls', s.rolls, r => r.id, r => label(s, 'item', r.item), r => (s.masters.item.find(i => i.id === r.item)?.kind === 'Fabric' ? `/fabric-received?open=${r.id}` : `/reports/stock?find=${r.id}`))
   add('Vendors', s.masters.vendor, v => v.name, v => `${v.id}, ${v.type}`, v => `/masters/vendor?open=${v.id}`)

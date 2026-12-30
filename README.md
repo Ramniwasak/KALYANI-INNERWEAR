@@ -2,7 +2,7 @@
 
 Production software for Kalyani. A web app for phones and computers.
 
-**Working now:** login, and after it the Masters. Nobody can open the software without a user name and password. The main admin adds people, gives new passwords, turns logins off and gives rights in the tab Manage users. The other tabs are ready in the code but not shown for now: see `SHOWN` in `frontend/src/navigation/modules.ts`.
+**Working now:** login, and after it the Masters and the Purchase order (PO). Nobody can open the software without a user name and password. The main admin adds people, gives new passwords, turns logins off and gives rights in the tab Manage users. The other tabs are ready in the code but not shown for now: see `SHOWN` in `frontend/src/navigation/modules.ts`.
 
 **Live page:** https://ramniwasak.github.io/KALYANI-INNERWEAR/ . GitHub Pages only gives the screens. The login is checked by the server on the laptop (see below), so for now the page works only on that laptop, while the server runs there.
 
@@ -14,7 +14,7 @@ This repository is public. Never put real business data, passwords, keys or a da
 | --- | --- |
 | `frontend/` | Screens: React, TypeScript, Vite, Material UI. More in [its README](frontend/README.md) |
 | `backend/` | Server: Django REST, PostgreSQL. It also hands out the built screens |
-| `sql/tables.sql` | The 14 MySQL tables as SQL, only for reading. Make it again when a table changes |
+| `sql/tables.sql` | The 16 MySQL tables as SQL, only for reading. Make it again when a table changes |
 | `laptop/` | Makes a folder that runs on one Windows computer for testing, with nothing to install |
 | `Dockerfile`, `render.yaml` | For the cloud server |
 
@@ -38,7 +38,7 @@ Checks: `python manage.py test` in `backend/`, and `npm test` in `frontend/`.
 
 After a change, raise `laptop/version.txt`, build again and commit. The build also writes `laptop/update/`, which the live page serves: from version 6 on, Start Kalyani looks there first and offers a newer version. It gets it only when the person types y. So whoever can push to this repository decides what runs on the laptops. A change of Python or `laptop/requirements.txt` still needs the two files copied by hand.
 
-The database has 14 tables and nothing else: `items`, `vendors`, `colours`, `units`, `warehouses`, `bins`, `tables`, `categories`, `cups`, `brands`, `articles`, `article_categories`, `users` and `user_rights`. One line of `articles` is one size, with its barcode, MRP, WSP and box MRP. All sizes of one article in one colour, cup and type have the same `item_code` and the same other details; `backend/masters/articles.py` keeps that true. A barcode left blank is made by the software: article code, cup code, colour code and size, such as 10010200432. The cup and colour codes are the `code` of `cups` and `colours`. How it looks is at the top of `articles.py`. Its `type` is Finished Good or Production. They show names in place of codes, and who saved a row last and when. The first start of version 6 writes a backup into `data/backup`, brings over the rows of versions 1 to 5 and takes their tables away (`one_database.py`). Version 8 also removes the made-up rows of the first versions, unless somebody changed them or uses them (`remove_samples.py`).
+The database has 16 tables and nothing else: `items`, `vendors`, `colours`, `units`, `warehouses`, `bins`, `tables`, `categories`, `cups`, `brands`, `articles`, `article_categories`, `users`, `user_rights`, `purchase_orders` and `purchase_order_items`. One line of `articles` is one size, with its barcode, MRP, WSP and box MRP. All sizes of one article in one colour, cup and type have the same `item_code` and the same other details; `backend/masters/articles.py` keeps that true. A barcode left blank is made by the software: article code, cup code, colour code and size, such as 10010200432. The cup and colour codes are the `code` of `cups` and `colours`. How it looks is at the top of `articles.py`. Its `type` is Finished Good or Production. They show names in place of codes, and who saved a row last and when. The first start of version 6 writes a backup into `data/backup`, brings over the rows of versions 1 to 5 and takes their tables away (`one_database.py`). Version 8 also removes the made-up rows of the first versions, unless somebody changed them or uses them (`remove_samples.py`).
 
 Change data only in the software, not in Workbench, or its checks are skipped. The connection is one setting, `DATABASE_URL` (made in `laptop/start.py`), so another MySQL or PostgreSQL can take its place later.
 
@@ -55,6 +55,12 @@ Every sheet has five rights: view, add, update, delete and admin. The table `use
 A new page needs a line in `PAGES` in `rights.py` and in `modules.ts`, and its API must check the right.
 
 A row that another master uses cannot be deleted. A deleted number can be given again, so an article with printed labels should be made Deactive instead.
+
+## Purchase order
+
+`backend/purchase/` has the server part, `frontend/src/modules/purchase/po*.tsx` the screens. `purchase_orders` has one line for each PO, `purchase_order_items` one for each item on it. Numbers look like DEC26/0001 and start again each month. Needs approval, Approved, Sent or Destroyed: a PO can be changed only while it needs approval, and only an admin of the page approves, destroys or takes back. "Mark as sent" is only a mark, nothing is sent by the software. Vendor and item follow a new name in their master; the other details of the item are copied into the PO and stay as they were. Money is counted in whole paisa, the same way in `purchase/views.py` and `domain/po.ts`; both tests use the same numbers.
+
+The other pages of the tab Purchase still use sample data and are hidden: see `LATER` in `modules.ts`.
 
 ## Login rules
 

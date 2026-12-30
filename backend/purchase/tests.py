@@ -1,0 +1,144 @@
+from datetime import date
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+
+from accounts.models import UserRight
+from masters.models import Article, Item, Vendor
+from masters.views import save_rows, stamp
+from .models import PurchaseOrder, PurchaseOrderItem
+from .views import next_number
+
+User = get_user_model()
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class OrderTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        call_command('make_tables')  # on MySQL this adds the links that carry a new name everywhere
+        super().setUpClass()
+
+    def setUp(self):
+        cache.clear()
+        self.boss, self.staff = User.objects.create_superuser('boss', password='x'), User.objects.create_user('meena', password='x')
+        self.client.force_login(self.boss)
+
+        def make(master, *rows):
+            return [r.code for r in save_rows(master, list(rows), self.boss)]
+        [cat], [unit, pcs], [colour], [art] = make('category', {'name': 'Net'}), make('unit', {'name': 'KG'}, {'name': 'PCS'}), make('colour', {'name': 'Red'}), make('fgCategory', {'name': 'Bra'})
+        self.net, self.hook = make('item', {'name': 'Power net', 'kind': 'Fabric', 'category': cat, 'unit': unit, 'gsm': '180', 'gst': '5'},
+                                   {'name': 'Hook', 'kind': 'Material', 'category': cat, 'unit': pcs, 'gst': '12'})
+        self.raw, self.tailor = make('vendor', {'name': 'Fabrics Ltd', 'type': 'Raw material', 'password': 'p'}, {'name': 'Tailor', 'type': 'Stitching', 'password': 'p'})
+        self.article, = make('article', {'name': 'KRISTEN', 'fgCategory': art, 'colour': colour, 'size': '32', 'type': 'Production'})
+
+    def send(self, path, body=None):
+        r = self.client.get('/api/' + path) if body is None else self.client.post('/api/' + path, body, content_type='application/json')
+        return r.status_code, r.json()
+
+    def order(self, **more):
+        return {'date': '2026-12-30', 'vendor': self.raw, 'freight': '150', 'lines': [
+            {'item': self.net, 'article': 'kristen', 'qty': '120.5', 'rate': '245.75', 'gst': '5', 'remarks': 'soft'},
+            {'item': self.hook, 'qty': '333', 'rate': '0.335', 'gst': '12'}], **more}
+
+    def make(self, **more):
+        code, o = self.send('orders', self.order(**more))
+        self.assertEqual(code, 200, o)
+        return o
+
+    def step(self, o, step):
+        return self.send(f'orders/{step}', {'id': o['id'], 'savedOn': o['savedOn']})
+
+    def refused(self, words, answer):
+        self.assertEqual(answer[0], 400, answer)
+        self.assertIn(words, answer[1]['message'])
+
+    def test_save_and_read(self):
+        o = self.make()
+        # The same numbers are in frontend/src/domain/po.test.ts
+        self.assertEqual([o[k] for k in ('id', 'status', 'totalQty', 'subTotal', 'gstAmt', 'netTotal', 'vendorName', 'madeBy')],
+                         ['DEC26/0001', 'Needs approval', '453.5', '29724.44', '1494.03', '31368.47', 'Fabrics Ltd', 'boss'])
+        line = PurchaseOrderItem.objects.get(line=1)
+        self.assertEqual((line.itemCode, line.item_id, line.gsm, line.unit, line.article, line.amount), (self.net, 'Power net', '180', 'KG', 'KRISTEN', Decimal('29612.88')))
+        self.assertEqual(self.send('orders')[1]['orders'], [o])
+        self.assertEqual(self.make()['id'], 'DEC26/0002')
+        self.assertEqual(self.make(date='2027-01-02')['id'], 'JAN27/0001')
+        self.assertEqual(next_number(date(2026, 12, 1)), 'DEC26/0003')
+
+    def test_change(self):
+        o = self.make()
+        code, new = self.send('orders', {**self.order(lines=[{'item': self.hook, 'qty': '1.005', 'rate': '100'}], freight=''), 'id': o['id'], 'savedOn': o['savedOn']})
+        self.assertEqual((code, new['id'], new['netTotal'], len(new['lines'])), (200, o['id'], '100.5', 1))
+        self.assertEqual(PurchaseOrderItem.objects.count(), 1)
+        self.refused('changed DEC26/0001 meanwhile', self.send('orders', {**self.order(), 'id': o['id'], 'savedOn': o['savedOn']}))
+        self.refused('not there any more', self.send('orders', {**self.order(), 'id': 'DEC26/0009'}))
+
+    def test_wrong_input_saves_nothing(self):
+        line = {'item': self.net, 'qty': '1', 'rate': '1'}
+        for words, more in [('Party Name', {'vendor': ''}), ('not a vendor for', {'vendor': self.tailor}), ('Order Date is blank', {'date': ''}), ('not a date', {'date': 'x'}), ('year 2062', {'date': '2062-01-01'}),
+                            ('before the Order', {'delivery': '2026-12-01'}), ('Add at least one', {'lines': []}), ('Wrong data', {'lines': 'x'}), ('Freight must be', {'freight': '-1'})]:
+            self.refused(words, self.send('orders', self.order(**more)))
+        for words, more in [('Line 1: Choose the item', {'item': ''}), ('Line 1: Qty is blank', {'qty': ''}), ('Qty must be more', {'qty': '0'}), ('Rate is blank', {'rate': ''}), ('Qty must be a number', {'qty': 'NaN'}),
+                            ('3 digits', {'qty': '1.2345'}), ('more than 100', {'gst': '101'}), ('not in the article', {'article': 'NOBODY'}), ('too big', {'qty': '999999999', 'rate': '999999999'})]:
+            self.refused(words, self.send('orders', self.order(lines=[{**line, **more}])))
+        Item.objects.filter(code=self.net).update(active='Deactive')
+        self.refused('Deactive', self.send('orders', self.order(lines=[line])))
+        self.assertEqual(PurchaseOrder.objects.count() + PurchaseOrderItem.objects.count(), 0)
+
+    def test_steps(self):
+        o = self.make()
+        self.refused('cannot be done now', self.step(o, 'send'))
+        self.assertEqual(self.step(o, 'fly')[0], 404)
+        code, ok = self.step(o, 'approve')
+        self.assertEqual((code, ok['status'], ok['approvedBy']), (200, 'Approved', 'boss'))
+        self.refused('meanwhile', self.step(o, 'approve'))
+        self.refused('cannot be changed', self.send('orders', {**self.order(), 'id': ok['id'], 'savedOn': ok['savedOn']}))
+        sent = self.step(ok, 'send')[1]
+        self.refused('cannot be done now', self.step(sent, 'destroy'))
+        back = self.step(sent, 'takeBack')[1]
+        self.assertEqual(back['status'], 'Needs approval')
+        self.refused('cannot be deleted', self.step(back, 'delete'))
+        self.assertEqual(self.step(back, 'destroy')[1]['status'], 'Destroyed')
+        self.assertEqual(self.step(self.make(), 'delete'), (200, {}))
+        self.assertEqual((PurchaseOrder.objects.count(), PurchaseOrderItem.objects.count()), (1, 2))
+
+    def test_rights(self):
+        o = self.make()
+        self.client.force_login(self.staff)
+        self.refused('right to view', self.send('orders'))
+        right = UserRight.objects.create(user='meena', page='/po', can_view=True, saved_by='boss', saved_on='2026-12-30T00:00:00Z')
+        self.assertIsNone(self.send('orders')[1]['lists'])
+        self.refused('right to add', self.send('orders', self.order()))
+        self.refused('right to update', self.send('orders', {**self.order(), 'id': o['id'], 'savedOn': o['savedOn']}))
+        self.refused('right to delete', self.step(o, 'delete'))
+        UserRight.objects.filter(pk=right.pk).update(can_add=True, can_update=True)
+        lists = self.send('orders')[1]['lists']
+        self.assertEqual((lists['vendors'], lists['articles'], [i['name'] for i in lists['items']]), ([{'id': self.raw, 'name': 'Fabrics Ltd'}], ['KRISTEN'], ['Hook', 'Power net']))
+        self.assertEqual(self.make()['madeBy'], 'meena')
+        for step in ('approve', 'destroy', 'takeBack'):
+            self.refused('Ask the admin', self.step(o, step))
+        UserRight.objects.filter(pk=right.pk).update(is_admin=True)
+        self.assertEqual(self.step(o, 'approve')[1]['approvedBy'], 'meena')
+        self.client.logout()
+        for path, body in (('orders', None), ('orders', {}), ('orders/approve', {}), ('orders/delete', {})):
+            self.assertEqual(self.send(path, body)[0], 403)
+
+    def test_masters_in_use(self):
+        self.make()
+
+        def delete(master, model, code):
+            row = model.objects.get(code=code)
+            return self.send(f'masters/{master}/delete', {'rows': [{'id': code, 'savedOn': stamp(row.saved_on)}]})
+        for master, model, code in (('item', Item, self.net), ('vendor', Vendor, self.raw), ('article', Article, self.article)):
+            self.refused('used in 1 line of Purchase order (DEC26/0001)', delete(master, model, code))
+        self.assertEqual(delete('vendor', Vendor, self.tailor)[0], 200)
+        # A new name in the master is a new name on the PO
+        for master, model, code, name in (('item', Item, self.net, 'Net new'), ('vendor', Vendor, self.raw, 'Fabrics New'), ('article', Article, self.article, 'KRISTEN 2')):
+            row = [r for r in self.send('masters')[1]['masters'][master] if r['id'] == code][0]
+            status, answer = self.send(f'masters/{master}', {'rows': [{**row, 'name': name}]})
+            self.assertEqual(status, 200, answer)
+        o = self.send('orders')[1]['orders'][0]
+        self.assertEqual((o['vendor'], o['vendorName'], o['lines'][0]['itemName'], o['lines'][0]['article']), (self.raw, 'Fabrics New', 'Net new', 'KRISTEN 2'))
