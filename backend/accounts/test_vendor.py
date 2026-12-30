@@ -1,5 +1,6 @@
 import re
 import smtplib
+import ssl
 import tempfile
 import time
 from pathlib import Path
@@ -118,9 +119,23 @@ class VendorLoginTests(TestCase):
         code, data = self.send('masters/vendor', {'rows': [VENDOR]}, self.boss)
         self.assertEqual((code, data['rows'][0]['passwordSent']), (200, ''))
         self.assertIn('not set yet', data['mail']['problem'])
-        with patch('accounts.mail.EmailMessage.send', side_effect=smtplib.SMTPAuthenticationError(535, b'no')):
-            code, data = self.send('mail', {'address': 'a@gmail.com', 'password': 'x'}, self.boss, 'put')
+        with patch('django.core.mail.backends.locmem.EmailBackend.open', side_effect=smtplib.SMTPAuthenticationError(535, b'no')):
+            code, data = self.send('mail', {'address': 'a@gmail.com', 'password': 'abcd efgh ijkl mnop'}, self.boss, 'put')
         self.assertEqual((code, self.file.exists()), (400, False))
+        self.assertIn('16 letters', self.send('mail', {'address': 'a@gmail.com', 'password': GOOD}, self.boss, 'put')[1]['message'])
+
+    def test_the_real_reason_is_shown_and_a_second_way_is_tried(self):
+        failing = 'django.core.mail.backends.locmem.EmailBackend.open'
+        body = {'address': 'a@gmail.com', 'password': 'abcd efgh ijkl mnop'}
+        with patch(failing, side_effect=[TimeoutError(), None]):
+            self.assertEqual(self.send('mail', body, self.boss, 'put')[0], 200)
+        for error, net, words in [(TimeoutError(), True, 'blocks sending mail'), (TimeoutError(), False, 'no internet'),
+                                  (ssl.SSLCertVerificationError('x'), True, 'antivirus'), (smtplib.SMTPServerDisconnected('x'), True, 'blocks sending mail'),
+                                  (smtplib.SMTPResponseException(454, b'Too many\nlogins'), True, 'It says: 454 Too many logins')]:
+            with patch(failing, side_effect=error), patch('accounts.mail.internet', return_value=net):
+                code, data = self.send('mail', body, self.boss, 'put')
+            self.assertEqual(code, 400)
+            self.assertIn(words, data['message'])
 
     def test_rights(self):
         self.make()

@@ -5,16 +5,27 @@ computer with the server (settings.MAIL_FILE), not in the database and never in 
 """
 import json
 import logging
+import re
 import smtplib
+import socket
+import ssl
+from contextlib import suppress
+from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMessage, get_connection
+from django.core.mail.backends.smtp import EmailBackend
 from django.core.validators import validate_email
+from django.utils.functional import cached_property
 from rest_framework.response import Response
 
 from .base import Base, Refused
 
+HOST = 'smtp.gmail.com'
+#: Port 587 starts plain and turns safe, 465 is safe from the start. Some networks close only one of them.
+WAYS = [(587, {'use_tls': True, 'use_ssl': False}), (465, {'use_tls': False, 'use_ssl': True})]
+ROOTS = Path(__file__).with_name('google-roots.pem')
 NOT_SET = 'The Gmail that sends the mails is not set yet. The main admin sets it in Manage users, button "Sending Gmail".'
 log = logging.getLogger(__name__)
 
@@ -26,21 +37,82 @@ def account():
         return None
 
 
+class Gmail(EmailBackend):
+    """Django's mail connection, with certificate rules that also work on an office computer."""
+
+    @cached_property
+    def ssl_context(self):
+        rules = ssl.create_default_context()  # with the certificates that the computer trusts
+        rules.load_verify_locations(ROOTS)
+        # Many antivirus programs use a certificate of their own that breaks this newer, strict rule about its form.
+        # The certificate and the name are still checked.
+        rules.verify_flags &= ~ssl.VERIFY_X509_STRICT
+        return rules
+
+
+def connect(by):
+    """An open connection to Gmail. The second way is tried when the first is closed."""
+    problems = []
+    for port, way in WAYS:
+        gmail = get_connection(host=HOST, port=port, username=by['address'], password=by['password'], timeout=10, **way)
+        try:
+            gmail.open()
+            return gmail
+        except smtplib.SMTPAuthenticationError as error:
+            raise Refused('Gmail does not accept the address or the app password of the sending Gmail.') from error
+        except (smtplib.SMTPException, OSError) as error:
+            problems.append(error)
+            with suppress(smtplib.SMTPException, OSError):
+                gmail.close()
+    raise Refused(reason(problems)) from problems[0]
+
+
+def internet():
+    try:
+        socket.create_connection(('www.google.com', 443), 5).close()
+        return True
+    except OSError:
+        return False
+
+
+def answer_of(error):
+    """What Gmail itself said, such as "550 Daily sending limit exceeded"."""
+    said = error.smtp_error
+    said = said.decode(errors='replace') if isinstance(said, bytes) else str(said)
+    return f'{error.smtp_code} {" ".join(said.split())[:200]}'
+
+
+def reason(problems):
+    """The real cause, in words that say what to do. The short code at the end is for finding the fault."""
+    code = ', '.join(type(e).__name__ for e in problems)
+    log.warning('Mail not sent: %s', '; '.join(f'{type(e).__name__} {e}' for e in problems))
+    said = next((e for e in problems if isinstance(e, smtplib.SMTPResponseException) and e.smtp_code >= 400), None)
+    if said:
+        return f'Gmail did not take the mail. It says: {answer_of(said)}'
+    if any(isinstance(e, ssl.SSLCertVerificationError) for e in problems):
+        return ('The antivirus or the office firewall opens the safe connection to Gmail, so the software stopped. '
+                f'Try once with the hotspot of your phone, or ask your IT person about "mail scanning" in the antivirus. ({code})')
+    if internet():
+        return ('The internet works, but this network or the antivirus blocks sending mail. Try once with the hotspot of '
+                f'your phone. If that works, ask your IT person to open smtp.gmail.com, ports 587 and 465. ({code})')
+    return f'This laptop has no internet now, or it cannot reach Google. Check it and try again. ({code})'
+
+
 def send(to, subject, text, by=None):
     """Sends one mail, or raises Refused with the reason."""
     by = by or account()
     if not by:
         raise Refused(NOT_SET)
+    gmail = connect(by)
     try:
-        gmail = get_connection(host='smtp.gmail.com', port=587, use_tls=True, username=by['address'], password=by['password'], timeout=20)
         EmailMessage(subject, text, f'Kalyani <{by["address"]}>', [to], connection=gmail).send()
-    except smtplib.SMTPAuthenticationError as error:
-        raise Refused('Gmail does not accept the address or the app password of the sending Gmail.') from error
     except smtplib.SMTPRecipientsRefused as error:
         raise Refused(f'Gmail does not accept the address {to}.') from error
     except (smtplib.SMTPException, OSError) as error:
-        log.warning('Mail not sent: %s', type(error).__name__)
-        raise Refused('The mail could not be sent. Check the internet and try again.') from error
+        raise Refused(reason([error])) from error
+    finally:
+        with suppress(smtplib.SMTPException, OSError):
+            gmail.close()
 
 
 class MailView(Base):
@@ -60,8 +132,8 @@ class MailView(Base):
             validate_email(address)
         except ValidationError:
             raise Refused('Type the full Gmail address.')
-        if not password:
-            raise Refused('Type the app password.')
+        if not re.fullmatch('[A-Za-z]{16}', password):
+            raise Refused('The app password has 16 letters and no numbers. It is not your normal Gmail password: Google makes it, see step 2.')
         new = {'address': address, 'password': password}
         send(address, 'Kalyani software: test mail', 'This Gmail now sends the passwords and OTPs of the Kalyani software.', new)
         settings.MAIL_FILE.write_text(json.dumps(new), encoding='utf-8')
