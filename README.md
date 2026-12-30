@@ -6,7 +6,7 @@ Production software for Kalyani. A web app for phones and computers.
 
 **Live page:** https://ramniwasak.github.io/KALYANI-INNERWEAR/ . GitHub Pages only gives the screens. The login is checked by the server on the laptop (see below), so for now the page works only on that laptop, while the server runs there.
 
-GitHub Pages shows the files in the top folder: `index.html`, `assets/`, the icons, `manifest.webmanifest`, `sw.js` and `.nojekyll`. `npm run build` in `frontend/` writes them. Do not move or delete them, or the live page stops.
+GitHub Pages shows the files in the top folder: `index.html`, `assets/`, the icons, `manifest.webmanifest`, `sw.js`, `privacy.html` (Google asks for it) and `.nojekyll`. `npm run build` in `frontend/` writes them. Do not move or delete them, or the live page stops.
 
 This repository is public. Never put real business data, passwords, keys or a database address in it.
 
