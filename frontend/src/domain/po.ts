@@ -13,7 +13,7 @@ export interface Po {
 }
 export interface PoItem { id: string; name: string; technicalName: string; category: string; gsm: string; width: string; unit: string; gst: string; active: boolean }
 /** What the form can choose from. */
-export interface PoLists { vendors: { id: string; name: string }[]; items: PoItem[]; articles: string[] }
+export interface PoLists { vendors: { id: string; name: string; phone: string }[]; items: PoItem[]; articles: string[] }
 /** A line while it is typed. */
 export interface TypedLine { key: number; item: string; article: string; qty: string; rate: string; gst: string; remarks: string }
 
@@ -60,3 +60,14 @@ export const lastRate = (orders: Po[], vendor: string, item: string): string => 
   }
   return ''
 }
+
+/** 15 Jan 2027 */
+const dayText = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+const MOST_LINES = 15
+/** The WhatsApp message to the vendor. Rates are only on the PO copy. */
+export const poMessage = (o: Pick<Po, 'id' | 'date' | 'delivery' | 'vendorName' | 'lines'>): string => [
+  `Hello ${o.vendorName},`, '', `Please find our Purchase Order ${o.id} of ${dayText(o.date)}.`, '',
+  ...o.lines.slice(0, MOST_LINES).map((l, i) => `${i + 1}. ${l.itemName}: ${qtyByUnit([l])}`), ...(o.lines.length > MOST_LINES ? [`and ${o.lines.length - MOST_LINES} more items`] : []),
+  ...(o.delivery ? ['', `Delivery date: ${dayText(o.delivery)}`] : []), '', 'Please confirm the order.', '', 'Kalyani',
+].join('\n')
+export const poFileName = (o: Pick<Po, 'id'>): string => `PO ${o.id.replace(/[^\w-]/g, '-')}.pdf`

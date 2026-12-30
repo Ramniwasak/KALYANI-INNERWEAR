@@ -120,7 +120,7 @@ class OrderTests(Orders):
         self.refused('right to delete', self.step(o, 'delete'))
         UserRight.objects.filter(pk=right.pk).update(can_add=True, can_update=True)
         lists = self.send('orders')[1]['lists']
-        self.assertEqual((lists['vendors'], lists['articles'], [i['name'] for i in lists['items']]), ([{'id': self.raw, 'name': 'Fabrics Ltd'}], ['KRISTEN'], ['Hook', 'Power net']))
+        self.assertEqual((lists['vendors'], lists['articles'], [i['name'] for i in lists['items']]), ([{'id': self.raw, 'name': 'Fabrics Ltd', 'phone': '9876543210'}], ['KRISTEN'], ['Hook', 'Power net']))
         self.assertEqual(self.make()['madeBy'], 'meena')
         for step in ('approve', 'destroy', 'takeBack'):
             self.refused('Ask the admin', self.step(o, step))

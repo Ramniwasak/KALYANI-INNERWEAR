@@ -176,7 +176,7 @@ def lists():
     """What the PO form can choose from. Only the details that a PO shows: somebody with the right on the PO may have none
     on the masters."""
     return {
-        'vendors': [{'id': v.code, 'name': v.name} for v in Vendor.objects.filter(type=RAW).order_by('name')],
+        'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else ''} for v in Vendor.objects.filter(type=RAW).order_by('name')],
         'items': [{'id': i.code, 'name': i.name, 'technicalName': i.technicalName, 'category': i.category_id, 'gsm': i.gsm,
                    'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else '', 'active': i.active != 'Deactive'}
                   for i in Item.objects.order_by('name')],
