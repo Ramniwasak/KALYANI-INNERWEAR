@@ -28,6 +28,8 @@ class OutsideTest(TestCase):
         self.addCleanup(folder.cleanup)
         self.addCleanup(outside.tunnel.stop)
         self.program(folder.name, FAKE)
+        self.known, self.opens = patch.object(outside, 'known', return_value=True).start(), patch.object(outside, 'opens', return_value=True).start()
+        self.addCleanup(patch.stopall)
         make = get_user_model().objects
         self.admin = make.create(username='boss', is_superuser=True)
         self.admin.set_password('long-word-77')
@@ -73,10 +75,32 @@ class OutsideTest(TestCase):
         self.assertFalse(self.here.get('/api/me').cookies['csrftoken']['secure'])
 
         process = outside.tunnel.process
-        self.assertEqual(self.turn(False).json(), {'state': 'off', 'link': '', 'error': ''})
+        self.assertEqual(self.turn(False).json(), {'state': 'off', 'link': '', 'error': '', 'note': ''})
         process.wait(5)
         self.assertEqual(phone.get('/api/me', secure=True).status_code, 400)
         self.assertEqual(settings.ALLOWED_HOSTS, ['localhost', '127.0.0.1'])
+
+    def test_waits_until_the_address_is_known(self):
+        self.known.side_effect = [False, None, True]
+        with patch.object(outside, 'NAME_GAP', 0.3):
+            self.turn(True)
+            time.sleep(0.2)
+            self.assertEqual(self.here.get('/api/outside').json(), {'state': 'starting', 'link': '', 'error': '', 'note': ''})
+            self.assertFalse(self.opens.called)  # not before the address is known
+            self.assertEqual(self.wait('on')['note'], '')
+        self.assertEqual(self.known.call_count, 3)
+
+    def test_says_when_the_link_does_not_open_here(self):
+        self.opens.return_value = False
+        self.turn(True)
+        self.assertEqual(self.wait('on')['note'], outside.NOT_HERE)
+
+    def test_says_when_the_address_stays_unknown(self):
+        self.known.return_value = None
+        with patch.multiple(outside, NAME_WAIT=0.2, NAME_GAP=0.05):
+            self.turn(True)
+            now = self.wait('on')
+        self.assertEqual((now['link'], now['note']), (LINK, outside.NO_NAME))
 
     def test_only_the_main_admin(self):
         self.here.force_login(self.other)
