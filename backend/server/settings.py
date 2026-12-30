@@ -9,6 +9,8 @@ WEB = BASE_DIR.parent / 'frontend' / 'dist'  # made by `npm run build:server` in
 DEBUG = os.environ.get('DEBUG') == '1'
 # The Gmail that sends the mails, see accounts/mail.py. Outside backend/, because that folder goes into the update.
 MAIL_FILE = Path(os.environ['KALYANI_DATA']) / 'mail.json' if 'KALYANI_DATA' in os.environ else BASE_DIR.parent / 'mail.local'
+# Where the program for the link for other devices is kept, see accounts/outside.py
+OUTSIDE_FOLDER = MAIL_FILE.parent / 'link'
 EMAIL_BACKEND = 'accounts.mail.Gmail'
 SECRET_KEY = os.environ.get('SECRET_KEY') or ('only-for-my-own-computer' if DEBUG else '')
 # The https page that may use this server from another address (the screens on GitHub Pages). Empty: none.
@@ -33,6 +35,7 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     'accounts.views.Health',
+    'accounts.outside.OnlySafe',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'accounts.web.WebPage',
