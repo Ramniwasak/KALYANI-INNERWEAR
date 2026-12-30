@@ -41,7 +41,7 @@ class VendorLoginTests(TestCase):
     def make(self, **more):
         self.assertEqual(self.send('mail', {'address': 'Office@gmail.com', 'password': 'abcd efgh ijkl mnop'}, self.boss, 'put')[0], 200)
         code, data = self.send('masters/vendor', {'rows': [VENDOR | more]}, self.boss)
-        self.assertEqual((code, data.get('mail')), (200, {'sent': 'stitch@gmail.com'}))
+        self.assertEqual((code, data.get('mail', {}).get('sent')), (200, 'stitch@gmail.com'))
         return re.search(r'Password: (\S+)', mail.outbox[-1].body)[1]
 
     def first(self, password, user='9876543210'):
@@ -113,6 +113,8 @@ class VendorLoginTests(TestCase):
         self.assertEqual((self.first(password)[0], self.first(GOOD)[0]), (400, 200))
         code, data = self.send('masters/vendor/password', {'id': 'V001'}, self.boss)
         self.assertEqual((code, data['mail']['sent']), (200, 'stitch@gmail.com'))
+        self.assertEqual(data['mail']['whatsapp']['to'], '919876543210')
+        self.assertEqual(data['mail']['whatsapp']['text'], mail.outbox[-1].body.strip())
         self.assertIsNone(self.send('me', method='get')[1]['user'])
         self.assertEqual(self.first(GOOD)[0], 400)
 

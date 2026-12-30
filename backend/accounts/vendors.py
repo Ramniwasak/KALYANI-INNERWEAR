@@ -39,29 +39,34 @@ def new_password():
 
 
 def send_password(code):
-    """Makes a new strong password and mails it. The old one stays when the mail cannot be sent."""
+    """Makes a new strong password and mails it. The old one stays when the mail cannot be sent.
+
+    The answer has the same text for WhatsApp, which a person of the office sends from the own WhatsApp. This is the only
+    time that the password leaves the server in an answer. Only a hash is kept.
+    """
     vendor = Vendor.objects.filter(code=code).first()
     if not vendor:
         raise Refused('This vendor is not there any more.')
     if not vendor.phone or not vendor.email:
         raise Refused(f'{vendor.name} has no mobile number or Gmail yet. Press Update and fill them first.')
     password = new_password()
-    send(vendor.email, 'Your Kalyani vendor login', f'''Hello {vendor.name},
+    text = f'''Hello {vendor.name},
 
 This is your login for the Kalyani software.
 
 User name: {vendor.phone} (your mobile number)
 Password: {password}
 
-After the password, an OTP comes to this Gmail each time you log in.
+After the password, an OTP comes to your Gmail {vendor.email} each time you log in.
 You can change the password after the login. Do not share the password or the OTP with anybody.
 
 Kalyani
-''')
+'''
+    send(vendor.email, 'Your Kalyani vendor login', text)
     # Only these two columns, so that a change of the row by somebody else meanwhile stays
     Vendor.objects.filter(code=code).update(password=make_password(password), passwordSent=timezone.now())
     cache.delete(tries_key(vendor.phone))
-    return vendor
+    return {'sent': vendor.email, 'whatsapp': {'to': '91' + vendor.phone, 'text': text.strip()}}
 
 
 def tries_key(name):
