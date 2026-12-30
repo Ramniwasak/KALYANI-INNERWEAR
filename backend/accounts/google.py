@@ -103,9 +103,9 @@ def save_client(text):
         kept = json.loads(text)['installed']
         new = {'id': str(kept['client_id']), 'secret': str(kept['client_secret'])}
     except (ValueError, KeyError, TypeError):
-        raise Refused('This is not the right file. In step 4 choose the type "Desktop app", then press Download JSON.')
+        raise Refused('This is not the right file. In the last step choose the type "Desktop app", then press Download JSON.')
     if not new['id'].endswith('.apps.googleusercontent.com') or not new['secret']:
-        raise Refused('This file is not complete. Make a new client in step 4 and download its JSON file.')
+        raise Refused('This file is not complete. Make a new client in the last step and download its JSON file.')
     client_file().write_text(json.dumps(new), encoding='utf-8')
 
 
@@ -126,7 +126,7 @@ def begin(back):
     """The address of Google's sign-in page. Google sends the person back to `back` on this laptop."""
     kept = client()
     if not kept:
-        raise Refused('The one-time setup is not done yet.')
+        raise Refused('The first-time setup is not done yet.')
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
     with ONE:
         now.clear()
@@ -213,5 +213,5 @@ def deliver(by, message):
                 continue
             log.warning('Gmail did not take the mail: %s', error)
             if error.off:
-                raise Refused('The Gmail API is not turned on. Do step 1 of the one-time setup, wait 5 minutes and try again.') from error
+                raise Refused('The Gmail API is not turned on. Do step 1 of the first-time setup, wait 5 minutes and try again.') from error
             raise Refused(f'Gmail did not take the mail. It says: {error.words}') from error
