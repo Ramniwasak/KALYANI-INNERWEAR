@@ -5,6 +5,7 @@ import { DataTable } from '../components/DataTable'
 import { Btn, Form, FormView, Page, PopUp, Status, Text } from '../components/kit'
 import { ALL_MODULES, type Right, type Rights } from '../navigation/modules'
 import { usePerson } from './Gate'
+import { SendingGmail } from './SendingGmail'
 import { api, why } from './server'
 
 interface User { id: number; name: string; admin: boolean; active: boolean; lastLogin: string | null; rights: Rights }
@@ -17,6 +18,7 @@ export const Users = () => {
   const [pages, setPages] = useState<string[]>([])
   const [rightsOf, setRightsOf] = useState<User>()
   const [form, setForm] = useState<User | 'new'>()
+  const [mail, setMail] = useState(false)
   const [error, setError] = useState('')
   const load = useCallback(async () => { try { const got = await api<{ users: User[]; pages: string[] }>('users'); setUsers(got.users); setPages(got.pages); setError('') } catch (e) { setError(why(e)) } }, [])
   useEffect(() => { load() }, [load])
@@ -24,7 +26,7 @@ export const Users = () => {
     try { await api(`users/${u.id}`, 'PATCH', { active: !u.active }); say(u.active ? `${u.name} cannot log in now` : `${u.name} can log in now`); await load() } catch (e) { say(why(e), true) }
   }
   return (
-    <Page about={main ? 'People who can log in, and what each of them may do. A new user can do nothing until you give rights.' : 'What other users may do on the sheets where you are the admin.'} action={main && <Btn kind="primary" onClick={() => setForm('new')}>Add user</Btn>}>
+    <Page about={main ? 'People who can log in, and what each of them may do. A new user can do nothing until you give rights.' : 'What other users may do on the sheets where you are the admin.'} action={main && <><Btn onClick={() => setMail(true)}>Sending Gmail</Btn><Btn kind="primary" onClick={() => setForm('new')}>Add user</Btn></>}>
       {error && <p className="note bad" role="alert">{error}</p>}
       {users && <DataTable name="Users" empty="No user yet." rows={users} id={u => String(u.id)} cols={[
         { label: 'User name', val: u => u.name, cell: u => <b>{u.name}</b> },
@@ -33,6 +35,7 @@ export const Users = () => {
         { label: 'Last login', val: (u: User) => when(u.lastLogin) }] : []),
       ]} action={u => <>{!u.admin && <Btn kind="primary" onClick={() => setRightsOf(u)}>Rights</Btn>}{main && <Btn onClick={() => setForm(u)}>New password</Btn>}{main && u.name !== me && <Btn onClick={() => turn(u)}>{u.active ? 'Turn off' : 'Turn on'}</Btn>}</>} />}
       {rightsOf && <RightsForm user={rightsOf} pages={pages} main={main} onClose={() => setRightsOf(undefined)} onDone={load} />}
+      {mail && <SendingGmail onClose={() => setMail(false)} />}
       {form && <Edit user={form} onClose={() => setForm(undefined)} onDone={load} />}
     </Page>
   )

@@ -216,11 +216,12 @@ describe('masters', () => {
     expect(uploadRows(s, 'msl', rows)).toEqual([{ ...old, msl: '55' }, { code: 'D221', size: 's34', msl: '25' }])
   })
 
-  it('blocks repeats, and wants a password only for a new vendor', () => {
-    const def = masterDef('vendor'), all = s.masters.vendor
-    expect(rowErrors(def, { name: 'New One', type: 'Stitching', password: 'x' }, all)).toEqual([])
-    expect(rowErrors(def, { name: 'New One', type: 'Stitching' }, all)).toEqual(['Password is blank'])
-    expect(rowErrors(def, { name: all[0].name.toUpperCase(), type: 'Stitching', password: 'x' }, all)).toEqual(['Already in this master'])
-    expect(rowErrors(def, { ...all[0], password: '' }, all)).toEqual([])
+  it('blocks repeats, and wants a phone and Gmail for a vendor', () => {
+    const def = masterDef('vendor'), all = s.masters.vendor, more = { type: 'Stitching', phone: '+91 98765 43210', email: 'a@gmail.com' }
+    expect(rowErrors(def, { name: 'New One', ...more }, all)).toEqual([])
+    expect(rowErrors(def, { name: 'New One', type: 'Stitching' }, all)).toEqual(['Phone is blank', 'Gmail is blank'])
+    expect(rowErrors(def, { name: 'New One', ...more, phone: '12345', email: 'a' }, all)).toHaveLength(2)
+    expect(rowErrors(def, { name: all[0].name.toUpperCase(), ...more }, all)).toEqual(['Already in this master'])
+    expect(rowErrors(def, { ...all[0], ...more }, all)).toEqual([])
   })
 })

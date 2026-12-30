@@ -9,8 +9,8 @@ export interface FieldDef {
   to?: string
   choices?: string[]
   optional?: boolean
-  /** The server keeps it unreadable and never sends it. Left blank in an old row, it stays as it was. */
-  secret?: boolean
+  /** The server checks the same (read in backend/masters/views.py). */
+  check?: 'mobile' | 'mail'
   /** Offers what other rows already have, but anything can be typed. */
   suggest?: boolean
   /** The value of a new row. */
@@ -102,9 +102,9 @@ export const MASTERS: MasterDef[] = [
       { key: 'type', label: 'Type', kind: 'choice', choices: ['Finished Good', 'Production'] }, text('hsnCode', 'HSN Code', true), text('packingType', 'Packing Type', true),
       { key: 'active', label: 'Active/Deactive', kind: 'choice', choices: ['Active', 'Deactive'], optional: true, start: 'Active' }, text('remarks', 'Remarks')] },
   { key: 'vendor', no: 'M26', name: 'Vendor', group: 'Main masters', unique: ['name'],
-    note: 'A new vendor gets a vendor ID by itself. The vendor signs in with that ID and the password you set here.',
+    note: 'A new vendor gets a vendor ID by itself. The software makes a strong first password and sends it to the vendor\'s Gmail. The vendor logs in with the phone number, that password and an OTP that comes by Gmail.',
     fields: [name, { key: 'type', label: 'Work', kind: 'choice', choices: ['Raw material', 'Job work', 'Stitching', 'Finished goods'] },
-      { key: 'phone', label: 'Phone', optional: true }, { key: 'password', label: 'Password', secret: true }] },
+      { key: 'phone', label: 'Phone', check: 'mobile' }, { key: 'email', label: 'Gmail', check: 'mail' }] },
 ]
 
 export const masterDef = (key: string): MasterDef => {
@@ -142,8 +142,10 @@ export const rowErrors = (def: MasterDef, row: Record<string, string>, others: R
   for (const f of def.fields) {
     const v = (row[f.key] ?? '').trim()
     if (!v) {
-      if (!f.optional && !(f.secret && row.id)) errors.push(`${f.label} is blank`)
+      if (!f.optional) errors.push(`${f.label} is blank`)
     } else if (f.kind === 'number' && !(Number(v) >= 0)) errors.push(`${f.label} must be a number, 0 or more`)
+    else if (f.check === 'mobile' && !/^(0|91|0091)?[6-9]\d{9}$/.test(v.replace(/[\s().+-]/g, ''))) errors.push(`${f.label} must be a mobile number with 10 digits`)
+    else if (f.check === 'mail' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) errors.push(`${f.label} is not a full mail address`)
     else if (f.key === 'gst' && Number(v) > 100) errors.push(`${f.label} cannot be more than 100`)
   }
   const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').trim().toLowerCase()).join('|')
@@ -170,7 +172,7 @@ export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRo
   const def = masterDef(key)
   const norm = (v: unknown) => String(v ?? '').trim()
   const head = (sheet[0] ?? []).map(h => norm(h).toLowerCase())
-  const missing = def.fields.filter(f => !f.optional && !f.secret && !head.includes(f.label.toLowerCase()))
+  const missing = def.fields.filter(f => !f.optional && !head.includes(f.label.toLowerCase()))
   if (missing.length) throw new Error(`The sheet has no column named: ${missing.map(f => f.label).join(', ')}`)
   const seen = new Set<string>()
   const out: UploadRow[] = []
@@ -207,7 +209,7 @@ export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRo
     out.push({
       line: i + 2, cells, row, existing: existing?.id,
       result: errors.length ? 'Wrong' : !existing ? 'New' : changes.length ? 'Changed' : 'Same',
-      message: errors.length ? errors.join('. ') : changes.map(f => f.secret ? `New ${f.label.toLowerCase()}` : `${f.label}: ${fieldText(s, f, existing!)} → ${cells[f.key]}`).join(', '),
+      message: errors.length ? errors.join('. ') : changes.map(f => `${f.label}: ${fieldText(s, f, existing!)} → ${cells[f.key]}`).join(', '),
     })
   })
   return out

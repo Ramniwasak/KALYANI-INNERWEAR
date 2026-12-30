@@ -6,27 +6,32 @@ from datetime import UTC
 from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth.hashers import make_password
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import IntegrityError, connection, models, transaction
 from django.utils import timezone
 from rest_framework.response import Response
 
+from accounts.base import Base, Refused, mobile
 from accounts.rights import PAGES, my_rights
-from accounts.views import Base, IsAdmin, Refused
+from accounts.vendors import send_password
+from accounts.views import IsAdmin
 from purchase.models import PurchaseOrder, PurchaseOrderItem
 
 from . import articles
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 11
+LEVEL = 12
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
     'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
     'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)', 'minStock': 'Min Stock', 'reorderQty': 'Reorder Qty',
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
     'kind': 'Fabric or material', 'fgCategory': 'Article category', 'packingType': 'Packing Type',
-    'mrp': 'MRP', 'wsp': 'WSP', 'boxMrp': 'Box MRP', 'packingQty': 'Packing Qty'}
-OWN = ('code', 'articleCode', 'itemCode', 'saved_by', 'saved_on')
+    'mrp': 'MRP', 'wsp': 'WSP', 'boxMrp': 'Box MRP', 'packingQty': 'Packing Qty',
+    'email': 'Gmail'}
+OWN = ('code', 'articleCode', 'itemCode', 'password', 'passwordSent', 'saved_by', 'saved_on')
 #: One save at a time. The server is one process, so this also gives every new row its own number.
 ONE = threading.Lock()
 
@@ -74,14 +79,15 @@ def to_json(rows, model, codes=None):
 
     def show(field, back, row):
         value = getattr(row, field.attname)
-        if value is None or field.name == 'password':
+        if value is None:
             return ''
         if back is not None:
             return back.get(value.lower(), value)
         return plain(value) if isinstance(field, models.DecimalField) else str(value)
 
     return [{'id': r.code, **{f.name: show(f, back, r) for f, back in fields}, 'savedBy': r.saved_by,
-             'savedOn': stamp(r.saved_on), **({'itemCode': r.itemCode} if hasattr(r, 'itemCode') else {})} for r in rows]
+             'savedOn': stamp(r.saved_on), **({'itemCode': r.itemCode} if hasattr(r, 'itemCode') else {}),
+             **({'passwordSent': stamp(r.passwordSent) if r.passwordSent else ''} if hasattr(r, 'passwordSent') else {})} for r in rows]
 
 
 def once(model):
@@ -125,8 +131,16 @@ def read(master, field, value, links):
             raise Refused(f'Size {text} is not in the list. Bra: 28 to 52, even numbers. Panty: XS to 5XL')
     if (master, field.name) in CHOICES and text not in CHOICES[master, field.name]:
         raise Refused(f'{label(field)} must be {" or ".join(CHOICES[master, field.name])}')
-    if field.name == 'password':
-        return make_password(text)
+    if field.name == 'phone':
+        text = mobile(text)
+        if not text:
+            raise Refused('Phone must be a mobile number with 10 digits, such as 9876543210')
+    if field.name == 'email':
+        text = text.lower()
+        try:
+            validate_email(text)
+        except ValidationError:
+            raise Refused(f'Gmail "{text}" is not a full mail address')
     if len(text) > field.max_length:
         raise Refused(f'{label(field)} is too long: {field.max_length} letters at most')
     return text
@@ -169,6 +183,7 @@ def save_rows(master, rows, user, copied=False):
         return tuple(str(getattr(r, attname[k])).lower() for k in keys)
 
     taken = {same(r): r.code for r in old.values()}
+    phones = {mobile(r.phone) or r.phone: r for r in old.values() if r.phone} if master == 'vendor' else {}
     add, change, renamed, before_all = [], [], [], {}
     for data in rows:
         code = str(data.get('id') or '')
@@ -188,8 +203,6 @@ def save_rows(master, rows, user, copied=False):
             changed = False
             for f in fields:
                 value = data.get(f.name)
-                if f.name == 'password' and not fresh and not str(value or '').strip():
-                    continue  # left blank: the old password stays
                 value = read(master, f, value, links)
                 was = getattr(row, f.attname)
                 if fresh or was != value:
@@ -197,6 +210,13 @@ def save_rows(master, rows, user, copied=False):
                     changed = True
                     if f.name == 'name' and not fresh:
                         renamed.append((was, value))
+            if master == 'vendor':
+                if not copied and not (row.phone and row.email):
+                    raise Refused(f'{"Gmail" if row.phone else "Phone"} is blank')
+                if row.phone and phones.setdefault(row.phone, row) is not row:
+                    raise Refused(f'{phones[row.phone].name} has the same mobile number. It is the user name, so each vendor needs an own one')
+                if fresh:  # no password opens this login until one is sent
+                    row.password = make_password((copied and data.get('password')) or None)
             mine = same(row)
             if mine != before and mine in taken:
                 raise Refused('Already in this master')
@@ -334,8 +354,28 @@ class MasterView(Base):
         for right in sorted({'update' if r.get('id') else 'add' for r in rows}) or ['view']:
             need(rights, master, right)
         with ONE, transaction.atomic():
-            rows = save_rows(master, request.data.get('rows'), request.user)
-        return Response({'rows': to_json(rows, MASTERS[master])})
+            saved = save_rows(master, request.data.get('rows'), request.user)
+        if master == 'vendor' and len(rows) == 1 and not rows[0].get('id'):
+            # A new vendor gets the first password at once. The row stays saved when the mail does not go.
+            try:
+                mail = {'sent': send_password(saved[0].code).email}
+            except Refused as error:
+                mail = {'problem': error.message}
+            return Response({'rows': vendor_rows(saved[0].code), 'mail': mail})
+        return Response({'rows': to_json(saved, MASTERS[master])})
+
+
+def vendor_rows(code):
+    return to_json(MASTERS['vendor'].objects.filter(code=code), MASTERS['vendor'])
+
+
+class VendorPasswordView(Base):
+    """Mails a new password to a vendor, for the first time or when it was forgotten. The old one ends."""
+
+    def post(self, request):
+        need(my_rights(request.user), 'vendor', 'update')
+        vendor = send_password(str(request.data.get('id') or ''))
+        return Response({'rows': vendor_rows(vendor.code), 'mail': {'sent': vendor.email}})
 
 
 class DeleteView(Base):

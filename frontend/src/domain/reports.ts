@@ -116,8 +116,7 @@ export const report = (id: string): Report | undefined => REPORTS.find(r => r.id
 /** Rows of a master as text, for its Excel download. */
 export const masterSheet = (s: State, key: string): { columns: Column[]; rows: ReportRow[] } => {
   const def = MASTERS.find(m => m.key === key)!
-  // Passwords never go into a file.
-  const fields = def.fields.filter(c => c.key !== 'password')
+  const { fields } = def
   return {
     columns: fields.map(c => ({ key: c.key, label: c.label, num: c.kind === 'number' })),
     rows: s.masters[key].map(r => Object.fromEntries(fields.map(c => [c.key, c.kind === 'number' && r[c.key] ? Number(r[c.key]) : fieldText(s, c, r)]))),

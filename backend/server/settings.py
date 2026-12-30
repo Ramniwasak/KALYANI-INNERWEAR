@@ -7,6 +7,8 @@ import dj_database_url
 BASE_DIR = Path(__file__).resolve().parent.parent
 WEB = BASE_DIR.parent / 'frontend' / 'dist'  # made by `npm run build:server` in frontend/
 DEBUG = os.environ.get('DEBUG') == '1'
+# The Gmail that sends the mails, see accounts/mail.py. Outside backend/, because that folder goes into the update.
+MAIL_FILE = Path(os.environ['KALYANI_DATA']) / 'mail.json' if 'KALYANI_DATA' in os.environ else BASE_DIR.parent / 'mail.local'
 SECRET_KEY = os.environ.get('SECRET_KEY') or ('only-for-my-own-computer' if DEBUG else '')
 # The https page that may use this server from another address (the screens on GitHub Pages). Empty: none.
 WEB_ORIGIN = os.environ.get('WEB_ORIGIN', '')

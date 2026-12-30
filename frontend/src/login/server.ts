@@ -11,7 +11,10 @@ export const ON_WEB = location.hostname === WEB_HOST
 const SERVER = ON_WEB ? 'http://127.0.0.1:8770' : ''
 
 /** An older server does not send the rights yet. */
-export interface Me { user: string | null; admin: boolean; rights?: Rights }
+export interface Me { user: string | null; admin: boolean; rights?: Rights; vendor?: Vendor }
+export interface Vendor { id: string; name: string; work: string; phone: string; email: string }
+/** The password of a vendor was right. Now the OTP is needed. */
+export interface OtpAsked { otp: string; sentTo: string }
 
 export class ApiError extends Error {
   /** 0: the server did not answer. */
@@ -48,7 +51,7 @@ export const api = async <T>(path: string, method = 'GET', body?: unknown): Prom
   if (ON_WEB && key) sessionStorage.setItem(KEY, key)
   const data = await res.json().catch(() => ({}))
   if (res.ok) return data as T
-  const ended = res.status === 403 && path !== 'login'
+  const ended = res.status === 403 && !path.startsWith('login')
   const e = new ApiError(ended ? 'Please log in again.' : data.message || 'The server could not do it. Try again.', res.status)
   if (ended) problem(e)
   throw e

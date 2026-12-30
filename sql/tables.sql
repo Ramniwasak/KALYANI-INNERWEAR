@@ -1,4 +1,4 @@
--- The 16 tables of the Kalyani software, as MySQL 8.0 shows them (version 14 of Start Kalyani).
+-- The 16 tables of the Kalyani software, as MySQL 8.0 shows them (version 15 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
@@ -117,7 +117,9 @@ CREATE TABLE IF NOT EXISTS `vendors` (
   `name` varchar(200) NOT NULL,
   `work` varchar(20) NOT NULL,
   `phone` varchar(40) NOT NULL,
+  `gmail` varchar(254) NOT NULL,
   `password_hash` varchar(128) NOT NULL,
+  `password_sent_on` datetime(6) DEFAULT NULL,
   `saved_by` varchar(150) NOT NULL,
   `saved_on` datetime(6) NOT NULL,
   PRIMARY KEY (`vendor_id`),
