@@ -16,7 +16,9 @@ User = get_user_model()
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
-class OrderTests(TestCase):
+class Orders(TestCase):
+    """What the tests of the office and of the vendor need."""
+
     @classmethod
     def setUpClass(cls):
         call_command('make_tables')  # on MySQL this adds the links that carry a new name everywhere
@@ -56,6 +58,8 @@ class OrderTests(TestCase):
         self.assertEqual(answer[0], 400, answer)
         self.assertIn(words, answer[1]['message'])
 
+
+class OrderTests(Orders):
     def test_save_and_read(self):
         o = self.make()
         # The same numbers are in frontend/src/domain/po.test.ts

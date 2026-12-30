@@ -2,8 +2,8 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { say } from '../../api/store'
 import { DataTable } from '../../components/DataTable'
-import { Btn, FormView, Page, PopUp, Status, useParam } from '../../components/kit'
-import { qtyByUnit, showMoney, type Po, type PoLists, type PoStatus } from '../../domain/po'
+import { Btn, FormView, Page, PopUp, showNum, Status, useParam } from '../../components/kit'
+import { balanceOf, inParts, qtyByUnit, showMoney, type Po, type PoLists, type PoStatus, type VendorStatus } from '../../domain/po'
 import { usePerson } from '../../login/Gate'
 import { api, why } from '../../login/server'
 import { can } from '../../navigation/modules'
@@ -11,6 +11,8 @@ import { PoForm } from './po-form'
 import { PoSheet, PrintPo } from './po-sheet'
 
 const TONE: Record<PoStatus, 'wait' | 'plain' | 'good' | 'bad'> = { 'Needs approval': 'wait', Approved: 'plain', Sent: 'good', Destroyed: 'bad' }
+const VENDOR_TONE: Record<VendorStatus, 'wait' | 'plain' | 'good' | 'bad'> = { '': 'wait', Accept: 'plain', Process: 'plain', Done: 'good', Dispatch: 'good', Reject: 'bad' }
+const vendorText = (o: Po) => (o.status !== 'Sent' ? '' : `${o.vendorStatus || 'No answer yet'}${inParts(o.lines) ? ', part sent' : ''}`)
 const may = (right: 'add' | 'update' | 'delete' | 'admin') => can('/po', right)
 /** Only a PO that waits for its approval can be changed. After a first approval its number must stay, so it cannot be deleted. */
 const mayUpdate = (o: Po) => may('update') && o.status === 'Needs approval'
@@ -20,7 +22,7 @@ type Step = 'approve' | 'send' | 'destroy' | 'takeBack' | 'delete'
 const ASK: Partial<Record<Step, { title: string; text: string; yes: string }>> = {
   destroy: { title: 'Destroy', text: 'The PO stays in the list as Destroyed, and its number is not used again. An admin can take it back.', yes: 'Destroy PO' },
   delete: { title: 'Delete', text: 'It is removed from the database and cannot be brought back. The next PO may get its number.', yes: 'Delete PO' },
-  takeBack: { title: 'Take back', text: 'The PO needs approval again, and can be changed. Was it sent already? Then tell the vendor.', yes: 'Take back' },
+  takeBack: { title: 'Take back', text: 'The PO needs approval again, and can be changed. It goes away from the vendor login, and the status and sent quantities of the vendor are cleared.', yes: 'Take back' },
 }
 const DONE: Record<Step, string> = { approve: 'is approved', send: 'is marked as sent', destroy: 'is destroyed', takeBack: 'needs approval again', delete: 'is deleted' }
 
@@ -58,13 +60,15 @@ export const PurchaseOrders = () => {
           { label: 'Items', val: o => o.lines.map(l => l.itemName).join(', '), cell: o => <>{o.lines.slice(0, 3).map((l, i) => <div key={i}>{l.itemName}</div>)}{o.lines.length > 3 && <small>and {o.lines.length - 3} more</small>}</> },
           { label: 'Total Qty', num: true, val: o => qtyByUnit(o.lines) }, { label: 'Net Total', num: true, val: o => Number(o.netTotal), cell: o => showMoney(o.netTotal) },
           { label: 'Delivery Date', val: o => o.delivery }, { label: 'Status', filter: true, val: o => o.status, cell: o => <Status tone={TONE[o.status]}>{o.status}</Status> },
+          { label: 'Vendor status', filter: true, val: vendorText, cell: o => (vendorText(o) ? <Status tone={VENDOR_TONE[o.vendorStatus]}>{vendorText(o)}</Status> : null) },
           { label: 'User Name', filter: true, val: o => o.madeBy },
         ]} />}
       {lists && (open === 'new' && may('add') || editing && mayUpdate(editing)) && <PoForm key={open} order={editing} orders={orders} lists={lists} onClose={() => setOpen('')} onDone={o => { setData(d => d && { ...d, orders: [o, ...d.orders.filter(x => x.id !== o.id)] }); setOpen(o.id); load() }} />}
       {current && <FormView title={current.id} onClose={() => setOpen('')} action={<PrintPo o={current} />}>
         <div className="po-status"><Status tone={TONE[current.status]}>{current.status}</Status><span className="hint">{{
-          'Needs approval': may('admin') ? 'Check it, then approve it.' : 'An admin has to approve it.', Approved: 'Print it and send it to the vendor, then press Mark as sent.', Sent: '', Destroyed: '',
+          'Needs approval': may('admin') ? 'Check it, then approve it.' : 'An admin has to approve it.', Approved: 'Print it and send it to the vendor, then press Mark as sent. The vendor sees it in the vendor login only after that.', Sent: '', Destroyed: '',
         }[current.status]}</span></div>
+        {current.status === 'Sent' && <VendorPart o={current} />}
         <PoSheet o={current} />
         <div className="form-end">
           {mayDelete(current) && <Btn kind="danger" onClick={() => go(current, 'delete')}>Delete</Btn>}
@@ -79,6 +83,16 @@ export const PurchaseOrders = () => {
     </Page>
   )
 }
+
+/** What the vendor said in the vendor login. It is only information: stock changes only at your own gate entry and QC. */
+const VendorPart = ({ o }: { o: Po }) => (
+  <section className="vendor-part" aria-label="Vendor status">
+    <p>Vendor status: <Status tone={VENDOR_TONE[o.vendorStatus]}>{vendorText(o)}</Status>{o.vendorStatusOn && <span className="hint">{new Date(o.vendorStatusOn).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span>}</p>
+    {o.vendorNote && <p>Reason: {o.vendorNote}</p>}
+    {o.vendorStatus === 'Reject' && <p className="hint">An admin can press Take back, and then the PO can be changed or given to another vendor.</p>}
+    {o.lines.some(l => Number(l.dispatched) > 0) && <ul>{o.lines.map((l, i) => <li key={i}>{l.itemName}: sent {showNum(Number(l.dispatched))} of {showNum(Number(l.qty))} {l.unit}, balance {showNum(Number(balanceOf(l)))} {l.unit}</li>)}</ul>}
+  </section>
+)
 
 const Ask = ({ title, text, yes, id, onYes, onClose }: { title: string; text: string; yes: string; id: string; onYes: () => Promise<void>; onClose: () => void }) => {
   const [busy, setBusy] = useState(false)

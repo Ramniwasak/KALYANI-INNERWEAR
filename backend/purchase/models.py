@@ -8,6 +8,8 @@ from django.db import models
 
 from masters.models import Item, Vendor, link, saved_by, text
 
+#: What the vendor says about a PO that was sent. Blank: no answer yet. It is only information and changes no stock.
+ACCEPT, REJECT, PROCESS, DONE, DISPATCH = 'Accept', 'Reject', 'Process', 'Done', 'Dispatch'
 WAITING, APPROVED, SENT, DESTROYED = 'Needs approval', 'Approved', 'Sent', 'Destroyed'
 
 
@@ -32,6 +34,9 @@ class PurchaseOrder(models.Model):
     # The last approval. It stays when a PO is taken back, so that such a PO cannot be deleted.
     approved_by = models.CharField(max_length=150, blank=True, default='')
     approved_on = models.DateTimeField(null=True)
+    vendorStatus = text('vendor_status', 20)
+    vendorNote = text('vendor_note', 500)  # why the vendor rejects it
+    vendorStatusOn = models.DateTimeField(null=True, db_column='vendor_status_on')  # also the last dispatch
     saved_by = saved_by()
     saved_on = models.DateTimeField()
 
@@ -57,6 +62,7 @@ class PurchaseOrderItem(models.Model):
     gst = number('gst_percent', 4)
     amount = number('amount', 2)
     remarks = text('item_remarks', 1000)
+    dispatched = models.DecimalField(max_digits=18, decimal_places=3, default=0, db_column='vendor_dispatched_qty')  # all parts together
 
     SHOWN_BY = 'order_id'
 

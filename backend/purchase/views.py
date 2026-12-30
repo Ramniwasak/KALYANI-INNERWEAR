@@ -164,10 +164,11 @@ def orders_json(orders):
         'delivery': o.delivery.isoformat() if o.delivery else '', 'remarks': o.remarks, 'terms': o.terms, 'status': o.status,
         **{k: plain(getattr(o, k)) for k in ('totalQty', 'subTotal', 'gstAmt', 'freight', 'netTotal')},
         'madeBy': o.made_by, 'approvedBy': o.approved_by, 'approvedOn': stamp(o.approved_on) if o.approved_on else '',
+        'vendorStatus': o.vendorStatus, 'vendorNote': o.vendorNote, 'vendorStatusOn': stamp(o.vendorStatusOn) if o.vendorStatusOn else '',
         'savedBy': o.saved_by, 'savedOn': stamp(o.saved_on),
         'lines': [{'item': x.itemCode, 'itemName': x.item_id,
                    **{k: getattr(x, k) for k in ('technicalName', 'category', 'gsm', 'width', 'unit', 'article', 'remarks')},
-                   **{k: plain(getattr(x, k)) for k in ('qty', 'rate', 'gst', 'amount')}} for x in o.lines.all()],
+                   **{k: plain(getattr(x, k)) for k in ('qty', 'rate', 'gst', 'amount', 'dispatched')}} for x in o.lines.all()],
     } for o in orders]
 
 
@@ -210,6 +211,9 @@ class OrderStepView(Base):
             order.status, order.saved_by, order.saved_on = end, request.user.get_username(), timezone.now()
             if step == 'approve':
                 order.approved_by, order.approved_on = order.saved_by, order.saved_on
+            if step == 'takeBack':  # the vendor has to answer again
+                order.vendorStatus, order.vendorNote, order.vendorStatusOn = '', '', None
+                order.lines.update(dispatched=0)
             order.save(force_update=True)
         return Response(orders_json(PurchaseOrder.objects.filter(code=order.code))[0])
 
