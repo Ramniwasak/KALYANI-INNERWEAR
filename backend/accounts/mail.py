@@ -37,8 +37,37 @@ def account():
         return None
 
 
+class LoginCut(smtplib.SMTPServerDisconnected):
+    """Gmail closed the line in answer to the login."""
+
+
+class OneLogin:
+    """Logs in with one method only. Python tries a second one after a refusal. When Gmail then closes the line, its
+    real answer (a wrong password) is lost, and the fault looks like a blocked network."""
+
+    def login(self, user, password, **more):
+        self.ehlo_or_helo_if_needed()
+        self.user, self.password = user, password
+        try:
+            return self.auth('PLAIN', self.auth_plain)
+        except smtplib.SMTPServerDisconnected as error:
+            raise LoginCut(str(error)) from error
+
+
+class Plain(OneLogin, smtplib.SMTP):
+    pass
+
+
+class Safe(OneLogin, smtplib.SMTP_SSL):
+    pass
+
+
 class Gmail(EmailBackend):
     """Django's mail connection, with certificate rules that also work on an office computer."""
+
+    @property
+    def connection_class(self):
+        return Safe if self.use_ssl else Plain
 
     @cached_property
     def ssl_context(self):
@@ -59,7 +88,13 @@ def connect(by):
             gmail.open()
             return gmail
         except smtplib.SMTPAuthenticationError as error:
-            raise Refused('Gmail does not accept the address or the app password of the sending Gmail.') from error
+            log.warning('Gmail refused the login: %s', answer_of(error))
+            raise Refused('Gmail does not accept this address and app password. Make a new app password in the same Google '
+                          f'account and copy all 16 letters. Gmail says: {answer_of(error)}') from error
+        except LoginCut as error:
+            log.warning('Gmail closed the line at the login: %s', error)
+            raise Refused('Gmail was reached, but it closed the line at the login. Check the address, make a new app password in '
+                          'the same Google account, and look there for a security mail from Google. (login)') from error
         except (smtplib.SMTPException, OSError) as error:
             problems.append(error)
             with suppress(smtplib.SMTPException, OSError):
@@ -84,8 +119,8 @@ def answer_of(error):
 
 def reason(problems):
     """The real cause, in words that say what to do. The short code at the end is for finding the fault."""
-    code = ', '.join(type(e).__name__ for e in problems)
-    log.warning('Mail not sent: %s', '; '.join(f'{type(e).__name__} {e}' for e in problems))
+    code = '; '.join(f'{type(e).__name__} {e}'[:120] for e in problems)
+    log.warning('Mail not sent: %s', code)
     said = next((e for e in problems if isinstance(e, smtplib.SMTPResponseException) and e.smtp_code >= 400), None)
     if said:
         return f'Gmail did not take the mail. It says: {answer_of(said)}'
@@ -93,7 +128,7 @@ def reason(problems):
         return ('The antivirus or the office firewall opens the safe connection to Gmail, so the software stopped. '
                 f'Try once with the hotspot of your phone, or ask your IT person about "mail scanning" in the antivirus. ({code})')
     if internet():
-        return ('The internet works, but this network or the antivirus blocks sending mail. Try once with the hotspot of '
+        return ('The internet works, but the connection to the mail server of Gmail failed. The network or the antivirus may block it. Try once with the hotspot of '
                 f'your phone. If that works, ask your IT person to open smtp.gmail.com, ports 587 and 465. ({code})')
     return f'This laptop has no internet now, or it cannot reach Google. Check it and try again. ({code})'
 

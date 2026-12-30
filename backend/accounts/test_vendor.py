@@ -14,6 +14,7 @@ from django.test import Client, TestCase, override_settings
 from masters.models import Vendor
 
 from .base import mobile
+from .mail import LoginCut, Plain
 from .models import UserRight
 from .vendors import new_password
 
@@ -122,15 +123,25 @@ class VendorLoginTests(TestCase):
         with patch('django.core.mail.backends.locmem.EmailBackend.open', side_effect=smtplib.SMTPAuthenticationError(535, b'no')):
             code, data = self.send('mail', {'address': 'a@gmail.com', 'password': 'abcd efgh ijkl mnop'}, self.boss, 'put')
         self.assertEqual((code, self.file.exists()), (400, False))
-        self.assertIn('16 letters', self.send('mail', {'address': 'a@gmail.com', 'password': GOOD}, self.boss, 'put')[1]['message'])
+        self.assertIn('It is not your normal', self.send('mail', {'address': 'a@gmail.com', 'password': GOOD}, self.boss, 'put')[1]['message'])
+
+    def test_only_one_login_try_so_that_the_answer_of_gmail_is_kept(self):
+        smtp = Plain()
+        with patch.object(smtp, 'ehlo_or_helo_if_needed'), patch.object(smtp, 'docmd', return_value=(535, b'no')) as asked:
+            with self.assertRaises(smtplib.SMTPAuthenticationError):
+                smtp.login('a@gmail.com', 'x')
+            self.assertEqual(asked.call_count, 1)
+            asked.side_effect = smtplib.SMTPServerDisconnected('closed')
+            with self.assertRaises(LoginCut):
+                smtp.login('a@gmail.com', 'x')
 
     def test_the_real_reason_is_shown_and_a_second_way_is_tried(self):
         failing = 'django.core.mail.backends.locmem.EmailBackend.open'
         body = {'address': 'a@gmail.com', 'password': 'abcd efgh ijkl mnop'}
         with patch(failing, side_effect=[TimeoutError(), None]):
             self.assertEqual(self.send('mail', body, self.boss, 'put')[0], 200)
-        for error, net, words in [(TimeoutError(), True, 'blocks sending mail'), (TimeoutError(), False, 'no internet'),
-                                  (ssl.SSLCertVerificationError('x'), True, 'antivirus'), (smtplib.SMTPServerDisconnected('x'), True, 'blocks sending mail'),
+        for error, net, words in [(TimeoutError(), True, 'may block it'), (TimeoutError(), False, 'no internet'),
+                                  (ssl.SSLCertVerificationError('x'), True, 'antivirus'), (smtplib.SMTPServerDisconnected('x'), True, 'may block it'),
                                   (smtplib.SMTPResponseException(454, b'Too many\nlogins'), True, 'It says: 454 Too many logins')]:
             with patch(failing, side_effect=error), patch('accounts.mail.internet', return_value=net):
                 code, data = self.send('mail', body, self.boss, 'put')
