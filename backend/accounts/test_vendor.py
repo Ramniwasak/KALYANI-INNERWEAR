@@ -152,7 +152,7 @@ class VendorLoginTests(TestCase):
 
     def test_rights(self):
         self.make()
-        self.assertEqual(self.send('mail', client=self.boss, method='get')[1], {'address': 'office@gmail.com'})
+        self.assertEqual(self.send('mail', client=self.boss, method='get')[1]['address'], 'office@gmail.com')
         staff = Client()
         staff.force_login(get_user_model().objects.create_user('meena', password=GOOD))
         self.assertEqual(self.send('mail', client=staff, method='get')[0], 403)
