@@ -5,10 +5,12 @@ It is off at every start of the server, and the address stops when the server st
 """
 import atexit
 import hashlib
+import json
 import logging
 import re
 import subprocess
 import threading
+import time
 import urllib.request
 from collections import deque
 from urllib.parse import urlsplit
@@ -24,6 +26,13 @@ FILE = f'https://github.com/cloudflare/cloudflared/releases/download/{VERSION}/c
 SHA256 = '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264'
 SERVER = 'http://127.0.0.1:8770'
 WAIT = 90  # seconds for the first connection
+NAME_WAIT, NAME_GAP = 90, 3  # seconds until the new address is known on the internet, and between two looks
+# Asked over https, so that the WiFi router does not see the question. It would remember a "not found" for up to 30
+# minutes, and then the link would not open on this WiFi although it works.
+NAME_SERVERS = ['https://1.1.1.1/dns-query', 'https://dns.google/resolve']
+NO_NAME = 'Cloudflare made the link, but the internet may not know it yet. Wait 2 minutes before you open it.'
+NOT_HERE = ('The link is ready, but this laptop\'s internet cannot open it. A phone on the same WiFi will have the same '
+            'problem: turn off its WiFi and use mobile data.')
 log = logging.getLogger(__name__)
 
 
@@ -48,26 +57,49 @@ def program():
     return path
 
 
+def known(host):
+    """Does the internet know this address? None when nobody could be asked."""
+    answers = []
+    for server in NAME_SERVERS:
+        ask = urllib.request.Request(f'{server}?name={host}&type=A', headers={'Accept': 'application/dns-json'})
+        try:
+            with urllib.request.urlopen(ask, timeout=5) as page:
+                answers.append(bool(json.loads(page.read()).get('Answer')))
+        except (OSError, ValueError):
+            continue
+    return all(answers) if answers else None
+
+
+def opens(link):
+    """Opens the link the way a person here would."""
+    try:
+        with urllib.request.urlopen(link + '/health', timeout=15) as page:
+            return json.loads(page.read()).get('ok') is True
+    except (OSError, ValueError):
+        return False
+
+
 class Tunnel:
     """One at a time. The states: off, starting, on."""
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.state, self.link, self.error, self.process, self.turn = 'off', '', '', None, 0
+        self.state, self.link, self.error, self.note, self.process, self.turn = 'off', '', '', '', None, 0
+        self.connected = False
 
     @property
     def host(self):
         return urlsplit(self.link).hostname
 
     def json(self):
-        return {'state': self.state, 'link': self.link if self.state == 'on' else '', 'error': self.error}
+        return {'state': self.state, 'link': self.link if self.state == 'on' else '', 'error': self.error, 'note': self.note}
 
     def start(self):
         with self.lock:
             if self.state != 'off':
                 return
             self.turn += 1
-            self.state, self.error = 'starting', ''
+            self.state, self.error, self.note, self.connected = 'starting', '', '', False
             threading.Thread(target=self.run, args=(self.turn,), daemon=True).start()
 
     def stop(self, error='', turn=None):
@@ -76,7 +108,7 @@ class Tunnel:
                 return  # an older run ends after a newer one began
             process, host = self.process, self.host
             self.turn += 1
-            self.state, self.link, self.error, self.process = 'off', '', error, None
+            self.state, self.link, self.error, self.note, self.process = 'off', '', error, '', None
             if host in settings.ALLOWED_HOSTS:
                 settings.ALLOWED_HOSTS.remove(host)
         if process:
@@ -110,7 +142,7 @@ class Tunnel:
             self.stop(f'Windows or the antivirus did not let the Cloudflare program start. ({error})', turn)
 
     def read(self, line, turn):
-        """The address is printed first. It works only after the first connection."""
+        """The address is printed first. The tunnel works after the first connection."""
         with self.lock:
             if turn != self.turn:
                 return
@@ -118,11 +150,25 @@ class Tunnel:
             if found and not self.link:
                 self.link = found[0]
                 settings.ALLOWED_HOSTS.append(self.host)
-            if self.link and 'Registered tunnel connection' in line:
-                self.state = 'on'
+            if self.link and not self.connected and 'Registered tunnel connection' in line:
+                self.connected = True
+                threading.Thread(target=self.check, args=(self.link, turn), daemon=True).start()
+
+    def check(self, link, turn):
+        """Shows the link only when it can be opened. Opened too early, it stays "not found" on that phone or WiFi."""
+        end, there = time.monotonic() + NAME_WAIT, False
+        while turn == self.turn and time.monotonic() < end:
+            there = known(urlsplit(link).hostname)
+            if there:
+                break
+            time.sleep(NAME_GAP)
+        note = NO_NAME if not there else '' if opens(link) else NOT_HERE
+        with self.lock:
+            if turn == self.turn:
+                self.state, self.note = 'on', note
 
     def too_late(self, turn):
-        if self.state == 'starting':
+        if not self.connected:
             self.stop('Cloudflare does not answer. The network may block it (port 7844). Try once with the hotspot of your phone.', turn)
 
 
