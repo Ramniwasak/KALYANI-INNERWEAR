@@ -35,7 +35,7 @@ export const PurchaseOrders = () => {
   const [data, setData] = useState<{ orders: Po[]; lists: PoLists | null }>()
   const [error, setError] = useState('')
   const [asking, setAsking] = useState<{ step: Step; o: Po }>()
-  const [sharing, setSharing] = useState(false)
+  const [sharing, setSharing] = useState<'' | 'button' | 'approved'>('')
   const load = useCallback(async () => { try { setData(await api('orders')); setError('') } catch (e) { setError(why(e)) } }, [])
   // Runs again each time the page is looked at, so what others saved is there.
   useEffect(() => { load() }, [load])
@@ -43,11 +43,13 @@ export const PurchaseOrders = () => {
   const orders = data?.orders ?? [], lists = data?.lists
   const editing = open.startsWith('edit:') ? orders.find(o => o.id === open.slice(5)) : undefined
   const current = orders.find(o => o.id === open)
+  const vendor = lists?.vendors.find(v => v.id === current?.vendor)
   const step = async (o: Po, what: Step) => {
     await api(`orders/${what}`, 'POST', { id: o.id, savedOn: o.savedOn })
     say(`${o.id} ${DONE[what]}`)
     if (what === 'delete') setOpen('')
     await load()
+    if (what === 'approve') setSharing('approved') // the PO goes to the vendor at once
   }
   const go = (o: Po, what: Step) => { if (ASK[what]) setAsking({ step: what, o }); else step(o, what).catch(e => { say(why(e), true); load() }) }
 
@@ -68,9 +70,9 @@ export const PurchaseOrders = () => {
           { label: 'User Name', filter: true, val: o => o.madeBy },
         ]} />}
       {lists && (open === 'new' && may('add') || editing && mayUpdate(editing)) && <PoForm key={open} order={editing} orders={orders} lists={lists} onClose={() => setOpen('')} onDone={o => { setData(d => d && { ...d, orders: [o, ...d.orders.filter(x => x.id !== o.id)] }); setOpen(o.id); load() }} />}
-      {current && <FormView title={current.id} onClose={() => setOpen('')} action={<>{mayShare(current) && <Btn kind="primary" icon={<MessageCircle size={16} />} onClick={() => setSharing(true)}>Send on WhatsApp</Btn>}<PrintPo o={current} /></>}>
+      {current && <FormView title={current.id} onClose={() => setOpen('')} action={<>{mayShare(current) && <Btn kind="primary" icon={<MessageCircle size={16} />} onClick={() => setSharing('button')}>Send to vendor</Btn>}<PrintPo o={current} /></>}>
         <div className="po-status"><Status tone={TONE[current.status]}>{current.status}</Status><span className="hint">{{
-          'Needs approval': may('admin') ? 'Check it, then approve it.' : 'An admin has to approve it.', Approved: 'Send it to the vendor, then press Mark as sent. The vendor sees it in the vendor login only after that.', Sent: '', Destroyed: '',
+          'Needs approval': may('admin') ? 'Check it, then approve it. It then goes to the Gmail of the vendor at once, and the WhatsApp message opens.' : 'An admin has to approve it.', Approved: 'Press Send to vendor. After the mail it is marked as Sent, and the vendor sees it in the vendor login.', Sent: '', Destroyed: '',
         }[current.status]}</span></div>
         {current.status === 'Sent' && <VendorPart o={current} />}
         <PoSheet o={current} />
@@ -79,12 +81,12 @@ export const PurchaseOrders = () => {
           {may('admin') && (current.status === 'Needs approval' || current.status === 'Approved') && <Btn kind="danger" onClick={() => go(current, 'destroy')}>Destroy</Btn>}
           {may('admin') && current.status !== 'Needs approval' && <Btn onClick={() => go(current, 'takeBack')}>Take back</Btn>}
           {mayUpdate(current) && <Btn onClick={() => setOpen(`edit:${current.id}`)}>Update</Btn>}
-          {may('admin') && current.status === 'Needs approval' && <Btn kind="primary" onClick={() => go(current, 'approve')}>Approve</Btn>}
+          {may('admin') && current.status === 'Needs approval' && <Btn kind="primary" onClick={() => go(current, 'approve')}>Approve and send</Btn>}
           {may('update') && current.status === 'Approved' && <Btn kind="primary" onClick={() => go(current, 'send')}>Mark as sent</Btn>}
         </div>
       </FormView>}
-      {current && sharing && mayShare(current) && <SharePo o={current} phone={lists?.vendors.find(v => v.id === current.vendor)?.phone ?? ''} onClose={() => setSharing(false)}
-        onSent={may('update') && current.status === 'Approved' ? () => { setSharing(false); go(current, 'send') } : undefined} />}
+      {current && sharing && mayShare(current) && <SharePo o={current} phone={vendor?.phone ?? ''} email={vendor?.email ?? ''} auto={sharing === 'approved'} onMailed={load} onClose={() => setSharing('')}
+        onSent={may('update') && current.status === 'Approved' ? () => { setSharing(''); go(current, 'send') } : undefined} />}
       {asking && <Ask {...ASK[asking.step]!} id={asking.o.id} onClose={() => setAsking(undefined)} onYes={() => step(asking.o, asking.step)} />}
     </Page>
   )

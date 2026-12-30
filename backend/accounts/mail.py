@@ -133,14 +133,15 @@ def reason(problems):
     return f'This laptop has no internet now, or it cannot reach Google. Check it and try again. ({code})'
 
 
-def send(to, subject, text, by=None):
-    """Sends one mail, or raises Refused with the reason."""
+def send(to, subject, text, by=None, pdf=None):
+    """Sends one mail, or raises Refused with the reason. `pdf` is a file to attach: its name and its bytes."""
     by = by or account()
     if not by:
         raise Refused(NOT_SET)
     gmail = connect(by)
     try:
-        EmailMessage(subject, text, f'Kalyani <{by["address"]}>', [to], connection=gmail).send()
+        files = [(*pdf, 'application/pdf')] if pdf else None
+        EmailMessage(subject, text, f'Kalyani <{by["address"]}>', [to], connection=gmail, attachments=files).send()
     except smtplib.SMTPRecipientsRefused as error:
         raise Refused(f'Gmail does not accept the address {to}.') from error
     except (smtplib.SMTPException, OSError) as error:

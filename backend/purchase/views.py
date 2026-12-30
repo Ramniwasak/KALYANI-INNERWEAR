@@ -3,6 +3,8 @@
 Needs approval -> Approved -> Sent, or Destroyed. A PO can be changed only while it needs approval. Approve, destroy and
 take back need the right "admin" on the page.
 """
+import base64
+import binascii
 import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -12,6 +14,7 @@ from django.db.models import Prefetch
 from django.utils import timezone
 from rest_framework.response import Response
 
+from accounts.mail import send as send_mail
 from accounts.rights import my_rights
 from accounts.views import Base, Refused
 from masters.models import Article, Item, Vendor
@@ -23,6 +26,7 @@ PAGE = '/po'
 MONTHS = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split()
 RAW = 'Raw material'  # only these vendors get a PO. Job work, stitching and finished goods have orders of their own
 MOST = Decimal(10) ** 12
+BIGGEST_PDF = 15 * 1024 * 1024  # Gmail takes 25 MB, and a file grows by a third in a mail
 ORDER = {f.name: f for f in PurchaseOrder._meta.fields}
 LINE = {f.name: f for f in PurchaseOrderItem._meta.fields}
 #: Step -> from which status, to which status, the right it needs
@@ -176,7 +180,7 @@ def lists():
     """What the PO form can choose from. Only the details that a PO shows: somebody with the right on the PO may have none
     on the masters."""
     return {
-        'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else ''} for v in Vendor.objects.filter(type=RAW).order_by('name')],
+        'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else '', 'email': v.email} for v in Vendor.objects.filter(type=RAW).order_by('name')],
         'items': [{'id': i.code, 'name': i.name, 'technicalName': i.technicalName, 'category': i.category_id, 'gsm': i.gsm,
                    'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else '', 'active': i.active != 'Deactive'}
                   for i in Item.objects.order_by('name')],
@@ -216,6 +220,48 @@ class OrderStepView(Base):
                 order.lines.update(dispatched=0)
             order.save(force_update=True)
         return Response(orders_json(PurchaseOrder.objects.filter(code=order.code))[0])
+
+
+def day_text(day):
+    return f'{day.day} {MONTHS[day.month - 1].title()} {day.year}'
+
+
+class OrderMailView(Base):
+    """Mails the PO copy to the vendor. The screen draws the PDF from the sheet that is also printed. A PO that went out
+    this way is Sent."""
+
+    def post(self, request):
+        if not {'add', 'update'} & set(my_rights(request.user).get(PAGE, [])):
+            need(request.user, 'update')
+        order = find(request.data)
+        if order.status not in (APPROVED, SENT):
+            raise Refused(f'{order.code} is {order.status}. Only an approved PO goes to a vendor.')
+        try:
+            pdf = base64.b64decode(str(request.data.get('pdf') or ''), validate=True)
+        except (binascii.Error, ValueError):
+            pdf = b''
+        if not pdf.startswith(b'%PDF-'):
+            raise Refused('The PO copy did not arrive. Try again.')
+        if len(pdf) > BIGGEST_PDF:
+            raise Refused('The PO copy is too big for a mail. Send it on WhatsApp.')
+        vendor = Vendor.objects.filter(name=order.vendor_id).first()
+        if vendor is None or not vendor.email:
+            raise Refused(f'{order.vendor_id} has no Gmail in the Vendor master. Fill it there, then try again.')
+        delivery = f'\nDelivery date: {day_text(order.delivery)}\n' if order.delivery else ''
+        # Outside the lock, because Gmail can take some seconds
+        send_mail(vendor.email, f'Purchase Order {order.code} from Kalyani', f'''Hello {vendor.name},
+
+Please find attached our Purchase Order {order.code} of {day_text(order.date)}.
+{delivery}
+Please confirm the order.
+
+Kalyani
+''', pdf=(f'PO {re.sub(r"[^A-Za-z0-9_-]", "-", order.code)}.pdf', pdf))
+        with ONE, transaction.atomic():
+            # Not when somebody changed the PO meanwhile, such as took it back
+            PurchaseOrder.objects.filter(code=order.code, status=APPROVED, saved_on=order.saved_on).update(
+                status=SENT, saved_by=request.user.get_username(), saved_on=timezone.now())
+        return Response({'sent': vendor.email})
 
 
 class OrderDeleteView(Base):

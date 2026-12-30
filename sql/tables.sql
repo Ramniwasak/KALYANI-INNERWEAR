@@ -1,4 +1,4 @@
--- The 16 tables of the Kalyani software, as MySQL 8.0 shows them (version 22 of Start Kalyani).
+-- The 16 tables of the Kalyani software, as MySQL 8.0 shows them (version 23 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
