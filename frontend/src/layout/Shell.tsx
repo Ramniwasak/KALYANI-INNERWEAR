@@ -62,8 +62,8 @@ const UserMenu = () => {
   return <>
     <Tooltip title="User and settings"><IconButton color="inherit" aria-label="User and settings" aria-haspopup="menu" onClick={e => setAt(e.currentTarget)}><User size={21} /></IconButton></Tooltip>
     <Menu anchorEl={at} open={!!at} onClose={close}>
-      <MenuItem disabled>{person.user}{person.admin && ' (admin)'}</MenuItem>
-      {person.admin && <MenuItem component={Link} to="/users" onClick={close}>Users</MenuItem>}
+      <MenuItem disabled>{person.user}{person.admin && ' (main admin)'}</MenuItem>
+      {shown('/users') && <MenuItem component={Link} to="/users" onClick={close}>Manage users</MenuItem>}
       {install && <MenuItem onClick={() => { install!.prompt(); install = null; close() }}>Install as an app</MenuItem>}
       {shown('/stitching') && <MenuItem component={Link} to="/vendor" onClick={close}>Vendor login</MenuItem>}
       {shown('/') && <MenuItem onClick={() => { close(); setReset(true) }}>Reset sample data</MenuItem>}
@@ -91,6 +91,7 @@ const AllModules = ({ onDone, now }: { onDone: () => void; now?: Place }) => {
 
 export const Shell = ({ children }: { children: ReactNode }) => {
   const s = useData()
+  usePerson() // the tabs follow the rights of the person, so they are drawn again when those change
   const { pathname, search: query } = useLocation()
   const go = useNavigate()
   const w = useWorkspace()

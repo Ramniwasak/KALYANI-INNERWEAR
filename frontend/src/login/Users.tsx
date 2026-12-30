@@ -1,33 +1,38 @@
+import Checkbox from '@mui/material/Checkbox'
 import { useCallback, useEffect, useState } from 'react'
-import { say } from '../api/store'
+import { say, saved } from '../api/store'
 import { DataTable } from '../components/DataTable'
-import { Btn, Page, PopUp, Status, Text } from '../components/kit'
+import { Btn, Form, FormView, Page, PopUp, Status, Text } from '../components/kit'
+import { ALL_MODULES, type Right, type Rights } from '../navigation/modules'
 import { usePerson } from './Gate'
 import { api, why } from './server'
 
-interface User { id: number; name: string; admin: boolean; active: boolean; lastLogin: string | null }
+interface User { id: number; name: string; admin: boolean; active: boolean; lastLogin: string | null; rights: Rights }
 const when = (t: string | null) => (t ? new Date(t).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Never')
 
-/** Admin only: the server refuses these calls for everyone else. */
+/** For the main admin, and for the admin of a tab, sub tab or sheet. The server refuses these calls for everyone else. */
 export const Users = () => {
-  const { user: me } = usePerson()
+  const { user: me, admin: main } = usePerson()
   const [users, setUsers] = useState<User[]>()
+  const [pages, setPages] = useState<string[]>([])
+  const [rightsOf, setRightsOf] = useState<User>()
   const [form, setForm] = useState<User | 'new'>()
   const [error, setError] = useState('')
-  const load = useCallback(async () => { try { setUsers((await api<{ users: User[] }>('users')).users); setError('') } catch (e) { setError(why(e)) } }, [])
+  const load = useCallback(async () => { try { const got = await api<{ users: User[]; pages: string[] }>('users'); setUsers(got.users); setPages(got.pages); setError('') } catch (e) { setError(why(e)) } }, [])
   useEffect(() => { load() }, [load])
   const turn = async (u: User) => {
     try { await api(`users/${u.id}`, 'PATCH', { active: !u.active }); say(u.active ? `${u.name} cannot log in now` : `${u.name} can log in now`); await load() } catch (e) { say(why(e), true) }
   }
   return (
-    <Page title="Users" about="People who can log in to the software." action={<Btn kind="primary" onClick={() => setForm('new')}>Add user</Btn>}>
+    <Page about={main ? 'People who can log in, and what each of them may do. A new user can do nothing until you give rights.' : 'What other users may do on the sheets where you are the admin.'} action={main && <Btn kind="primary" onClick={() => setForm('new')}>Add user</Btn>}>
       {error && <p className="note bad" role="alert">{error}</p>}
       {users && <DataTable name="Users" empty="No user yet." rows={users} id={u => String(u.id)} cols={[
         { label: 'User name', val: u => u.name, cell: u => <b>{u.name}</b> },
-        { label: 'Type', val: u => (u.admin ? 'Admin' : 'User') },
-        { label: 'Login', val: u => (u.active ? 'On' : 'Off'), cell: u => <Status tone={u.active ? 'good' : 'bad'}>{u.active ? 'On' : 'Off'}</Status> },
-        { label: 'Last login', val: u => when(u.lastLogin) },
-      ]} action={u => <><Btn onClick={() => setForm(u)}>New password</Btn>{u.name !== me && <Btn onClick={() => turn(u)}>{u.active ? 'Turn off' : 'Turn on'}</Btn>}</>} />}
+        { label: 'Rights', cell: u => <Summary user={u} pages={pages} /> },
+        ...(main ? [{ label: 'Login', val: (u: User) => (u.active ? 'On' : 'Off'), cell: (u: User) => <Status tone={u.active ? 'good' : 'bad'}>{u.active ? 'On' : 'Off'}</Status> },
+        { label: 'Last login', val: (u: User) => when(u.lastLogin) }] : []),
+      ]} action={u => <>{!u.admin && <Btn kind="primary" onClick={() => setRightsOf(u)}>Rights</Btn>}{main && <Btn onClick={() => setForm(u)}>New password</Btn>}{main && u.name !== me && <Btn onClick={() => turn(u)}>{u.active ? 'Turn off' : 'Turn on'}</Btn>}</>} />}
+      {rightsOf && <RightsForm user={rightsOf} pages={pages} main={main} onClose={() => setRightsOf(undefined)} onDone={load} />}
       {form && <Edit user={form} onClose={() => setForm(undefined)} onDone={load} />}
     </Page>
   )
@@ -43,7 +48,7 @@ const Edit = ({ user, onClose, onDone }: { user: User | 'new'; onClose: () => vo
     try {
       if (user === 'new') await api('users', 'POST', { name, password })
       else await api(`users/${user.id}`, 'PATCH', { password })
-      say(user === 'new' ? `${name.trim().toLowerCase()} can log in now` : `New password saved for ${user.name}`)
+      say(user === 'new' ? `${name.trim().toLowerCase()} is added. Now press Rights to say what this user may do.` : `New password saved for ${user.name}`)
       onDone(); onClose()
     } catch (e) { setError(why(e)); setBusy(false) }
   }
@@ -56,5 +61,71 @@ const Edit = ({ user, onClose, onDone }: { user: User | 'new'; onClose: () => vo
         <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" kind="primary" disabled={busy}>Save</Btn></div>
       </form>
     </PopUp>
+  )
+}
+
+const COLUMNS: [Right, string][] = [['view', 'View'], ['add', 'Add'], ['update', 'Update'], ['delete', 'Delete'], ['admin', 'Admin']]
+const NAMES = Object.fromEntries(COLUMNS) as Record<Right, string>
+/** The tabs, sub tabs and sheets that rights can be given on. The server says which of them this person may manage. */
+const tree = (pages: string[]) => ALL_MODULES.flatMap(main => {
+  const subs = main.subs.map(s => ({ name: s.name, pages: s.pages.filter(p => pages.includes(p.path)) })).filter(s => s.pages.length)
+  return subs.length ? [{ name: main.name, subs }] : []
+})
+const text = (has: Right[] = []) => (has.includes('admin') ? 'Admin' : has.map(r => NAMES[r]).join(', '))
+
+/** The rights of a user in a few words, one line for each sub tab. */
+const Summary = ({ user, pages }: { user: User; pages: string[] }) => {
+  if (user.admin) return <>Main admin: all rights</>
+  const lines = tree(pages).flatMap(m => m.subs.flatMap(s => {
+    const same = new Map<string, string[]>()
+    for (const p of s.pages) { const has = text(user.rights[p.path]); if (has) same.set(has, [...(same.get(has) ?? []), p.name]) }
+    if (!same.size) return []
+    return [`${s.name}: ${[...same].map(([has, on]) => `${has} (${on.length === s.pages.length ? 'all sheets' : on.length > 3 ? `${on.length} sheets` : on.join(', ')})`).join('; ')}`]
+  }))
+  return lines.length ? <>{lines.map(l => <div key={l}>{l}</div>)}</> : <Status tone="wait">No rights yet</Status>
+}
+
+/** One tick for a sheet, a whole sub tab or a whole tab. A line in the box: only some of the sheets below have it. */
+const RightsForm = ({ user, pages, main, onClose, onDone }: { user: User; pages: string[]; main: boolean; onClose: () => void; onDone: () => void }) => {
+  const [rights, setRights] = useState<Rights>(user.rights)
+  const [busy, setBusy] = useState(false)
+  // Only the main admin makes or changes an admin, so for others such a sheet is closed.
+  const closed = (path: string) => !main && !!user.rights[path]?.includes('admin')
+  const tick = (paths: string[], right: Right, on: boolean) => setRights(old => ({ ...old, ...Object.fromEntries(paths.filter(p => !closed(p)).map(p => {
+    const has = new Set(old[p])
+    if (on) { has.add(right).add('view'); if (right === 'admin') COLUMNS.forEach(([r]) => has.add(r)) }
+    else if (right === 'view') has.clear()
+    else { has.delete(right); has.delete('admin') }
+    return [p, COLUMNS.map(([r]) => r).filter(r => has.has(r))]
+  })) }))
+  const save = async () => {
+    const changed = pages.filter(p => text(rights[p]) !== text(user.rights[p]))
+    if (!changed.length) return say('Nothing was changed')
+    setBusy(true)
+    try {
+      await api(`users/${user.id}/rights`, 'PUT', { rights: Object.fromEntries(changed.map(p => [p, rights[p] ?? []])) })
+      say(`Rights saved for ${user.name}`); saved(); onDone(); onClose()
+    } catch (e) { say(why(e), true); setBusy(false) }
+  }
+  const line = (name: string, paths: string[], level: number) => (
+    <tr key={`${level}${name}`} className={`level-${'abc'[level]}`}><th scope="row">{name}</th>
+      {COLUMNS.filter(([r]) => main || r !== 'admin').map(([r, label]) => {
+        const n = paths.filter(p => rights[p]?.includes(r)).length
+        return <td key={r}><Checkbox checked={n === paths.length} indeterminate={n > 0 && n < paths.length} disabled={paths.every(closed)} onChange={() => tick(paths, r, n < paths.length)} slotProps={{ input: { 'aria-label': `${label}, ${name}` } }} /></td>
+      })}
+    </tr>
+  )
+  return (
+    <FormView title={`Rights of ${user.name}`} onClose={onClose}>
+      <Form submit={busy ? 'Saving…' : 'Save rights'} disabled={busy} onSubmit={save}>
+        <p>Tick a tab or a sub tab to give the right on every sheet in it, or tick single sheets.</p>
+        <div className="rights"><table>
+          <thead><tr><th scope="col">Tab, sub tab, sheet</th>{COLUMNS.filter(([r]) => main || r !== 'admin').map(([r, label]) => <th key={r} scope="col">{label}</th>)}</tr></thead>
+          <tbody>{tree(pages).flatMap(m => [line(m.name, m.subs.flatMap(s => s.pages.map(p => p.path)), 0), ...m.subs.flatMap(s => [line(s.name, s.pages.map(p => p.path), 1), ...s.pages.map(p => line(p.name, [p.path], 2))])])}</tbody>
+        </table></div>
+        {main ? <p className="hint">Admin: may do everything on that sheet, and may give View, Add, Update and Delete on it to other users. Only you, the main admin, can make an admin, add a user or give a new password.</p>
+          : <p className="hint">You see only the sheets where you are the admin.</p>}
+      </Form>
+    </FormView>
   )
 }

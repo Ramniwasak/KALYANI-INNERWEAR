@@ -13,6 +13,9 @@ from django.db import connection
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+from accounts.models import UserRight
+from accounts.rights import COLUMNS, PAGES
+
 from .management.commands.one_database import bring_over, build
 from .management.commands.remove_samples import SAMPLES, find
 from .models import MASTERS, SIZES, Item, Vendor
@@ -35,7 +38,7 @@ BROWSER = NAMES | {
 class MasterTests(TestCase):
     def setUp(self):
         cache.clear()
-        self.client.force_login(get_user_model().objects.create_user('meena', password=GOOD))
+        self.client.force_login(get_user_model().objects.create_superuser('meena', password=GOOD))
 
     def send(self, path, body=None):
         r = self.client.post('/api/masters' + path, body, content_type='application/json') if body is not None else self.client.get('/api/masters' + path)
@@ -51,7 +54,7 @@ class MasterTests(TestCase):
 
     def test_needs_login(self):
         self.client.logout()
-        for path, body in [('', None), ('/copy', {'masters': BROWSER}), ('/item', {'rows': []})]:
+        for path, body in [('', None), ('/copy', {'masters': BROWSER}), ('/item', {'rows': []}), ('/item/delete', {'rows': [{'id': 'i1'}]})]:
             self.assertEqual(self.send(path, body)[0], 403)
 
     def test_copy_from_the_browser_once(self):
@@ -214,6 +217,72 @@ class MasterTests(TestCase):
             self.assertEqual(c.fetchone(), ('Cotton', 'Lace', 'colour two', 'unit one', 'meena'))
         self.assertEqual(self.send('')[1]['masters']['item'][0]['category'], 'category1')
 
+    def rows(self, master):
+        return {r['id']: r for r in self.send('')[1]['masters'][master]}
+
+    def test_delete(self):
+        self.copy()
+        item = self.rows('item')
+        code, data = self.send('/item/delete', {'rows': [item['i1'] | {'savedOn': 'earlier'}]})
+        self.assertEqual((code, data['message']), (400, 'meena changed Cotton meanwhile. Look at it again before you delete it.'))
+        self.assertEqual(self.send('/item/delete', {'rows': [item['i1'], {'id': 'gone'}]})[0], 400)  # all or nothing
+        for wrong in ([], 'x', ['i1'], None):
+            self.assertEqual(self.send('/item/delete', {'rows': wrong})[0], 400)
+        self.assertEqual(self.send('/season/delete', {'rows': [{'id': 'i1'}]})[0], 404)
+        self.assertEqual(set(self.rows('item')), {'i1', 'i10'})
+        self.assertEqual(self.send('/item/delete', {'rows': [item['i1']]}), (200, {}))
+        self.assertEqual(set(self.rows('item')), {'i10'})
+
+    def test_a_row_in_use_is_not_deleted(self):
+        self.copy()
+        colour, warehouse = self.rows('colour'), self.rows('warehouse')
+        self.assertEqual(self.send('/colour/delete', {'rows': [colour['colour1']]}), (
+            400, {'message': '"colour one" cannot be deleted. It is used in 1 line of Article (KRISTEN). Change it there first.'}))
+        self.assertIn('One of these rows cannot be deleted. It is used in 1 line of Item', self.send('/colour/delete', {'rows': [colour['colour2'], self.save('colour', {'name': 'New'})[1]['rows'][0]]})[1]['message'])
+        self.assertEqual(self.send('/warehouse/delete', {'rows': [warehouse['warehouse1']]})[0], 400)
+        self.assertEqual(self.send('/warehouse/delete', {'rows': [warehouse['warehouse2']]})[0], 200)
+        self.assertEqual(self.send('/article/delete', {'rows': [self.rows('article')['a1']]})[0], 200)
+        self.assertEqual(self.send('/colour/delete', {'rows': [colour['colour1']]})[0], 200)
+
+    def as_user(self, **rights):
+        user = get_user_model().objects.create_user('ravi', password=GOOD)
+        for master, has in rights.items():
+            UserRight.objects.create(user='ravi', page=f'/masters/{master}', saved_by='x', saved_on=timezone.now(), **{COLUMNS[r]: True for r in has.split()})
+        self.client.force_login(user)
+
+    def test_a_user_without_rights_gets_nothing(self):
+        self.copy()
+        row = self.rows('unit')['unit1']
+        self.as_user()
+        self.assertFalse(any(self.send('')[1]['masters'].values()))
+        for path, body in (('/unit', {'rows': [{'name': 'kg'}]}), ('/unit', {'rows': [row]}), ('/unit', {'rows': []}), ('/unit/delete', {'rows': [row]})):
+            code, data = self.send(path, body)
+            self.assertEqual((code, data['message'][:24]), (400, 'You do not have the righ'), path)
+        self.assertEqual(self.send('/copy', {'masters': BROWSER})[0], 403)
+
+    def test_each_right_opens_only_its_own_part(self):
+        self.copy()
+        self.as_user(bin='view', unit='add', cup='update', table='delete', brand='admin')
+        got = self.send('')[1]['masters']
+        self.assertEqual({k for k, rows in got.items() if rows}, {'bin', 'unit', 'cup', 'table', 'brand', 'warehouse'})
+        self.assertEqual(got['warehouse'], NAMES['warehouse'])  # only names, for the list on the Bin page
+        for master in ('bin', 'unit', 'cup', 'table', 'brand', 'item'):
+            can = {'unit': 'add', 'cup': 'update', 'table': 'delete', 'brand': 'add update delete'}.get(master, '').split()
+            row = (got[master] or [{'id': 'i1', 'savedOn': ''}])[-1]
+            calls = {'add': ('', {'name': 'New'}), 'update': ('', row | {'name': 'Changed'}), 'delete': ('/delete', None)}
+            for right, (path, body) in calls.items():
+                now = self.send('')[1]['masters'][master]
+                code, data = self.send(f'/{master}{path}', {'rows': [body or (now or [row])[-1]]})
+                self.assertEqual(code, 200 if right in can else 400, (master, right, data))
+        self.assertEqual(self.send('/unit', {'rows': [{'name': 'A'}, got['unit'][0]]})[0], 400)  # one update between new rows
+        self.assertNotIn('A', [r['name'] for r in self.send('')[1]['masters']['unit']])
+
+    def test_a_refusal_does_not_show_what_the_user_may_not_view(self):
+        self.copy()
+        row = self.rows('colour')['colour1']
+        self.as_user(colour='delete')
+        self.assertEqual(self.send('/colour/delete', {'rows': [row]})[1]['message'], '"colour one" cannot be deleted. It is used in 1 line of Article. Change it there first.')
+
     def test_make_tables_adds_what_is_missing_and_keeps_the_rows(self):
         self.copy()
         call_command('make_tables')
@@ -284,6 +353,12 @@ class SameListTests(TestCase):
         sheets = re.search(r'SHEETS = \[(.*?)\]', (source / 'navigation/modules.ts').read_text())[1]
         self.assertEqual(sorted(re.findall(r"'(\w+)'", sheets)), sorted(MASTERS))
         text = (source / 'domain/masters.ts').read_text()
+        self.assertEqual(sorted(PAGES), sorted(f'/masters/{m}' for m in MASTERS))
+        tabs = dict(re.findall(r"masters\('([^']+)', '([^']+)'\)", (source / 'navigation/modules.ts').read_text()))
+        for page, (tab, sub_tab, sheet) in PAGES.items():
+            key = page.split('/')[-1]
+            self.assertIn(key, tabs[sub_tab].split())
+            self.assertRegex(text, rf"('{key}', '\w+', '|key: '{key}', no: '\w+', name: '){re.escape(sheet)}'")
         for sizes in SIZES.values():
             self.assertIn(' '.join(sizes), text)
         for master, model in MASTERS.items():

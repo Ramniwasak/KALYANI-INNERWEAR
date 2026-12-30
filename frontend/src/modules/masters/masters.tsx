@@ -1,11 +1,12 @@
+import { Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
-import { saveRows } from '../../api/masters'
+import { deleteRows, saveRows } from '../../api/masters'
 import { say, useData } from '../../api/store'
 import { DataTable, Table } from '../../components/DataTable'
 import { readExcel } from '../../components/excel'
-import { HOME, shown } from '../../navigation/modules'
-import { Btn, Check, Form, FormView, Num, Page, plural, ReportLink, Select, Status, Text, useParam } from '../../components/kit'
+import { can, HOME, shown } from '../../navigation/modules'
+import { Btn, Check, Form, FormView, Num, Page, plural, PopUp, ReportLink, Select, Status, Text, useParam } from '../../components/kit'
 import { checkUpload, fieldText, masterDef, PRICES, rowErrors, uploadRows, type FieldDef, type MasterDef, type UploadRow } from '../../domain/masters'
 import type { Row } from '../../domain/types'
 import { why } from '../../login/server'
@@ -27,17 +28,25 @@ const Master = ({ def }: { def: MasterDef }) => {
   const [open, setOpen] = useParam('open')
   const editing = open === 'new' ? 'new' : s.masters[def.key].find(r => r.id === open)
   const [uploading, setUploading] = useState(false)
+  const [deleting, setDeleting] = useState<Row>()
+  const may = (right: 'add' | 'update' | 'delete') => !def.readOnly && can(`/masters/${def.key}`, right)
   const cols = def.fields.filter(f => f.key !== 'password')
   const rows = s.masters[def.key]
   const plain = (f: FieldDef, r: Row) => f.kind === 'number' && r[f.key] ? Number(r[f.key]) : fieldText(s, f, r)
   return (
     <Page about={def.note ? `${def.no}. ${def.note}` : def.no} action={<>
-      {!def.readOnly && <><Btn onClick={() => setUploading(true)}>Upload Excel</Btn><Btn kind="primary" onClick={() => setOpen('new')}>Add new</Btn></>}
+      {(may('add') || may('update')) && <Btn onClick={() => setUploading(true)}>Upload Excel</Btn>}
+      {may('add') && <Btn kind="primary" onClick={() => setOpen('new')}>Add new</Btn>}
     </>}>
       {def.key === 'msl' && shown('/reports/msl-check') && <div className="report-links"><ReportLink id="msl-check" /><ReportLink id="all-godown" /></div>}
-      <DataTable name={def.name} rows={rows} id={r => r.id} empty="This master is empty." onOpen={def.readOnly ? undefined : r => setOpen(r.id)}
+      <DataTable name={def.name} rows={rows} id={r => r.id} empty="This master is empty." onOpen={may('update') ? r => setOpen(r.id) : undefined}
+        action={may('update') || may('delete') ? r => <>
+          {may('update') && <Btn icon={<Pencil size={16} />} onClick={() => setOpen(r.id)}>Update</Btn>}
+          {may('delete') && <Btn kind="danger" icon={<Trash2 size={16} />} onClick={() => setDeleting(r)}>Delete</Btn>}
+        </> : undefined}
         cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.itemCode ?? r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
-      {def.key === 'article' && editing === 'new' ? <NewArticle def={def} onClose={() => setOpen('')} /> : editing && <Edit key={open} def={def} row={editing} onClose={() => setOpen('')} />}
+      {editing === 'new' && !may('add') || editing && editing !== 'new' && !may('update') ? null : def.key === 'article' && editing === 'new' ? <NewArticle def={def} onClose={() => setOpen('')} /> : editing && <Edit key={open} def={def} row={editing} onClose={() => setOpen('')} />}
+      {deleting && <Delete def={def} row={deleting} onClose={() => setDeleting(undefined)} />}
       {uploading && <Upload def={def} onClose={() => setUploading(false)} />}
     </Page>
   )
@@ -81,6 +90,37 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
   )
 }
 
+/** Asks before it deletes. An article can go size by size, or with all its lines. */
+const Delete = ({ def, row, onClose }: { def: MasterDef; row: Row; onClose: () => void }) => {
+  const s = useData()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [part, setPart] = useState('size')
+  const article = def.key === 'article'
+  const all = s.masters[def.key]
+  const parts = article ? [
+    { id: 'size', name: `Only size ${row.size} of ${row.itemCode}`, rows: [row] },
+    { id: 'item', name: `All sizes of ${row.itemCode}`, rows: all.filter(r => r.itemCode === row.itemCode) },
+    { id: 'article', name: `The whole article ${row.name} (${row.type})`, rows: all.filter(r => r.name === row.name && r.type === row.type) },
+  ] : [{ id: 'size', name: row.name, rows: [row] }]
+  const { rows } = parts.find(p => p.id === part)!
+  const go = async () => {
+    setBusy(true); setError('')
+    try { await deleteRows(def.key, rows); say(article ? `${plural(rows.length, 'line')} deleted` : `${row.name} is deleted`); onClose() } catch (e) { setError(why(e)); setBusy(false) }
+  }
+  return (
+    <PopUp title={`Delete from ${def.name}?`} onClose={onClose}>
+      {article ? <fieldset className="choices"><legend>What should be deleted?</legend>
+        {parts.map(p => <label key={p.id}><input type="radio" name="part" checked={part === p.id} onChange={() => { setPart(p.id); setError('') }} />{p.name}, {plural(p.rows.length, 'line')}</label>)}
+      </fieldset> : <p><b>{row.name}</b>{CODE[def.key] && ` (${row.id})`}</p>}
+      <p>It is removed from the database and cannot be brought back.</p>
+      {article && <p className="hint">Are its barcode labels printed already? Then use Update and make it Deactive. A deleted number can be given to another article later.</p>}
+      {error && <p className="note bad" role="alert">{error}</p>}
+      <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="danger" disabled={busy} onClick={go}>{busy ? 'Deleting…' : `Delete ${article ? plural(rows.length, 'line') : ''}`}</Btn></div>
+    </PopUp>
+  )
+}
+
 const TONE = { New: 'good', Changed: 'wait', Same: 'plain', Wrong: 'bad' } as const
 
 /** Choose a file, see the check report, then save. */
@@ -98,7 +138,11 @@ const Upload = ({ def, onClose }: { def: MasterDef; onClose: () => void }) => {
     if (!file) return
     let sheet: unknown[][]
     try { sheet = await readExcel(file) } catch { return setError('This file could not be read. Save it as .xlsx and try again.') }
-    try { setRows(checkUpload(s, def.key, sheet)) } catch (e) { setError((e as Error).message) }
+    const may = (right: 'add' | 'update') => can(`/masters/${def.key}`, right)
+    try {
+      setRows(checkUpload(s, def.key, sheet).map(r => (r.result === 'New' && !may('add') ? { ...r, result: 'Wrong', message: 'You do not have the right to add' }
+        : r.result === 'Changed' && !may('update') ? { ...r, result: 'Wrong', message: 'You do not have the right to update' } : r)))
+    } catch (e) { setError((e as Error).message) }
   }
   const n = (r: UploadRow['result']) => rows?.filter(x => x.result === r).length ?? 0
   const save = n('New') + n('Changed')

@@ -10,7 +10,9 @@ urlpatterns = [
     path('api/logout', views.LogoutView.as_view()),
     path('api/users', views.UsersView.as_view()),
     path('api/users/<int:pk>', views.UserView.as_view()),
+    path('api/users/<int:pk>/rights', views.UserRightsView.as_view()),
     path('api/masters', masters.MastersView.as_view()),
     path('api/masters/copy', masters.CopyView.as_view()),
     path('api/masters/<str:master>', masters.MasterView.as_view()),
+    path('api/masters/<str:master>/delete', masters.DeleteView.as_view()),
 ]

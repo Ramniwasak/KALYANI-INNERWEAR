@@ -8,6 +8,7 @@ import { say, useData } from '../../api/store'
 import { Btn, Check, Field, Form, FormView, Num, plural, Select, Text } from '../../components/kit'
 import { articleLines, masterDef, PRICES, rowErrors, sizeNumber, SIZES, type MasterDef } from '../../domain/masters'
 import { why } from '../../login/server'
+import { can } from '../../navigation/modules'
 
 type Option = { id: string; name: string; make?: boolean }
 const match = createFilterOptions<Option>()
@@ -16,7 +17,7 @@ const match = createFilterOptions<Option>()
 const Pick = ({ to, label, value, onChange, many }: { to: string; label: string; value: string[]; onChange: (ids: string[]) => void; many?: boolean }) => {
   const s = useData()
   const [busy, setBusy] = useState(false)
-  const master = masterDef(to).name, ids = value.join()
+  const master = masterDef(to).name, ids = value.join(), mayAdd = can(`/masters/${to}`, 'add')
   // The same lists as long as nothing changed: a new one would make the field forget what is being typed.
   const options = useMemo((): Option[] => s.masters[to].map(r => ({ id: r.id, name: r.name })), [s.masters[to]])
   const chosen = useMemo(() => ids.split(',').flatMap(id => options.find(o => o.id === id) ?? []), [ids, options])
@@ -34,14 +35,14 @@ const Pick = ({ to, label, value, onChange, many }: { to: string; label: string;
   const shared = {
     options, disabled: busy, size: 'small' as const, handleHomeEndKeys: true,
     getOptionLabel: (o: Option) => o.name, getOptionKey: (o: Option) => (o.make ? 'make' : o.id), isOptionEqualToValue: (a: Option, b: Option) => a.id === b.id,
-    noOptionsText: `The ${master} master is empty. Type a name to add it.`,
+    noOptionsText: mayAdd ? `The ${master} master is empty. Type a name to add it.` : `Not in the ${master} master`,
     filterOptions: (all: Option[], state: Parameters<typeof match>[1]) => {
       const name = state.inputValue.trim(), found = match(all, state)
-      return name && !all.some(o => o.name.toLowerCase() === name.toLowerCase()) ? [...found, { id: '', name, make: true }] : found
+      return mayAdd && name && !all.some(o => o.name.toLowerCase() === name.toLowerCase()) ? [...found, { id: '', name, make: true }] : found
     },
   }
   const text = (o: Option) => (o.make ? `Add "${o.name}" to the ${master} master` : o.name)
-  const hint = options.length ? undefined : `The ${master} master is empty. Type a name here to add the first one.`
+  const hint = options.length ? undefined : `The ${master} master is empty. ${mayAdd ? 'Type a name here to add the first one.' : 'Ask the admin to fill it.'}`
   return (
     <Field label={label} hint={hint}>{id => (many
       ? <Autocomplete {...shared} id={id} multiple disableCloseOnSelect value={chosen} onChange={(_, next) => pick(next)}

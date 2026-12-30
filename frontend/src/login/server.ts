@@ -1,3 +1,5 @@
+import type { Rights } from '../navigation/modules'
+
 /**
  * Every call to the server goes through here.
  *
@@ -8,7 +10,8 @@ const WEB_HOST: string = import.meta.env.VITE_WEB_HOST ?? 'ramniwasak.github.io'
 export const ON_WEB = location.hostname === WEB_HOST
 const SERVER = ON_WEB ? 'http://127.0.0.1:8770' : ''
 
-export interface Me { user: string | null; admin: boolean }
+/** An older server does not send the rights yet. */
+export interface Me { user: string | null; admin: boolean; rights?: Rights }
 
 export class ApiError extends Error {
   /** 0: the server did not answer. */

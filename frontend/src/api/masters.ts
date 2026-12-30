@@ -10,7 +10,7 @@ import { browserState, saved, setMasters } from './store'
 type Masters = State['masters']
 
 /** The server these screens need: LEVEL in backend/masters/views.py. An older one would drop the new fields without a word. */
-const LEVEL = 9
+const LEVEL = 10
 
 let current: Masters | undefined
 let saves = 0
@@ -36,6 +36,16 @@ export const saveRows = async (master: string, rows: Record<string, string>[]): 
   setMasters(current)
   saved()
   return got
+}
+
+/** Deletes all of these rows or none. The server refuses a row that another master uses, and says where. */
+export const deleteRows = async (master: string, rows: Row[]): Promise<void> => {
+  await api(`masters/${master}/delete`, 'POST', { rows: rows.map(({ id, savedOn }) => ({ id, savedOn })) })
+  saves++
+  const gone = new Set(rows.map(r => r.id))
+  current = { ...current!, [master]: current![master].filter(r => !gone.has(r.id)) }
+  setMasters(current)
+  saved()
 }
 
 /** The rows a person typed or changed in this browser before the database was there, with the rows that those use. No other sample rows. */

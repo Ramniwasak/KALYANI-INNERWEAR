@@ -1,4 +1,5 @@
-"""Read and save the masters. Every call needs a login (see REST_FRAMEWORK in settings.py)."""
+"""Read, save and delete the masters. Every call needs a login (see REST_FRAMEWORK in settings.py) and the right for
+that master (accounts/rights.py). A missing right answers 400, because the screens read 403 as "log in again"."""
 import re
 import threading
 from datetime import UTC
@@ -9,13 +10,14 @@ from django.db import IntegrityError, connection, models, transaction
 from django.utils import timezone
 from rest_framework.response import Response
 
-from accounts.views import Base, Refused
+from accounts.rights import PAGES, my_rights
+from accounts.views import Base, IsAdmin, Refused
 
 from . import articles
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 9
+LEVEL = 10
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
     'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
@@ -228,20 +230,77 @@ def save_rows(master, rows, user, copied=False):
     return add + change
 
 
-def all_masters():
+def sheet_name(master):
+    return PAGES[f'/masters/{master}'][2]
+
+
+def links_to(model):
+    """The masters and fields that point to this one."""
+    return [(k, f) for k, m in MASTERS.items() for f in m._meta.local_fields if isinstance(f, models.ForeignKey) and f.related_model is model]
+
+
+def delete_rows(master, rows, rights):
+    """Deletes all rows or none. A row that another master uses stays."""
+    model = MASTERS[master]
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+        raise Refused('Wrong data')
+    asked = {str(r.get('id') or ''): r.get('savedOn') for r in rows}
+    found = list(model.objects.filter(code__in=asked))
+    if len(found) != len(asked):
+        raise Refused('This row is not there any more. Open the list again.')
+    for row in found:
+        if asked[row.code] != stamp(row.saved_on):
+            raise Refused(f'{row.saved_by} changed {row.name} meanwhile. Look at it again before you delete it.')
+    names = [r.name for r in found]
+    for other, field in links_to(model):
+        used = MASTERS[other].objects.filter(**{f'{field.attname}__in': names})
+        count = used.count()
+        if count:
+            what = f'"{names[0]}"' if len(names) == 1 else 'One of these rows'
+            where = f'{count} line{"s" if count > 1 else ""} of {sheet_name(other)}'
+            if f'/masters/{other}' in rights:
+                some = sorted(set(used.order_by('name').values_list('name', flat=True)[:50]))
+                where += f' ({", ".join(some[:3])}{" and more" if len(some) > 3 else ""})'
+            raise Refused(f'{what} cannot be deleted. It is used in {where}. Change it there first.')
+    try:
+        with transaction.atomic():
+            model.objects.filter(code__in=asked).delete()
+    except IntegrityError:  # MySQL has the same rule, in case a row was added in Workbench just now
+        raise Refused('It cannot be deleted, because another master uses it.')
+
+
+def all_masters(rights):
+    """Only what the person may view. Of a master that only fills a list on such a page, just the names."""
     codes = Codes()
     # Rows in the order of their numbers: i2 stands before i10
     order = lambda r: [int(x) if x.isdigit() else x for x in re.split(r'(\d+)', r.code)]  # noqa: E731
-    return {k: to_json(sorted(m.objects.all(), key=order), m, codes) for k, m in MASTERS.items()}
+    seen = {k for k in MASTERS if f'/masters/{k}' in rights}
+    needed = {k for k, m in MASTERS.items() if any(other in seen for other, _ in links_to(m))}
+
+    def rows(master, model):
+        if master not in seen | needed:
+            return []
+        found = sorted(model.objects.all(), key=order)
+        return to_json(found, model, codes) if master in seen else [{'id': r.code, 'name': r.name} for r in found]
+    return {k: rows(k, m) for k, m in MASTERS.items()}
+
+
+def need(rights, master, right):
+    """Stops the call when the person may not do this."""
+    if master not in MASTERS:
+        raise Refused('There is no such master', 404)
+    if right not in rights.get(f'/masters/{master}', []):
+        raise Refused(f'You do not have the right to {right} in {sheet_name(master)}. Ask the admin.')
 
 
 class MastersView(Base):
     def get(self, request):
-        return Response({'masters': all_masters(), 'level': LEVEL})
+        return Response({'masters': all_masters(my_rights(request.user)), 'level': LEVEL})
 
 
 class CopyView(Base):
     """Once, while the database has no masters: takes over what one browser had, with the same codes."""
+    permission_classes = [IsAdmin]
 
     def post(self, request):
         given = request.data.get('masters')
@@ -255,13 +314,25 @@ class CopyView(Base):
                     save_rows(master, given.get(master) or [], request.user, copied=True)
                 except Refused as error:
                     raise Refused(f'{master}: {error.message}')
-        return Response({'masters': all_masters()})
+        return Response({'masters': all_masters(my_rights(request.user))})
 
 
 class MasterView(Base):
     def post(self, request, master):
-        if master not in MASTERS:
-            raise Refused('There is no such master', 404)
+        rows, rights = request.data.get('rows'), my_rights(request.user)
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            rows = [{}]  # save_rows says what is wrong, after the check of the right
+        for right in sorted({'update' if r.get('id') else 'add' for r in rows}) or ['view']:
+            need(rights, master, right)
         with ONE, transaction.atomic():
             rows = save_rows(master, request.data.get('rows'), request.user)
         return Response({'rows': to_json(rows, MASTERS[master])})
+
+
+class DeleteView(Base):
+    def post(self, request, master):
+        rights = my_rights(request.user)
+        need(rights, master, 'delete')
+        with ONE, transaction.atomic():
+            delete_rows(master, request.data.get('rows'), rights)
+        return Response({})

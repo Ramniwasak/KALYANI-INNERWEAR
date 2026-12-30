@@ -13,7 +13,8 @@ import { GateEntry, MR, StockIn } from '../modules/purchase/receiving'
 import { Approval, QC, Rejected } from '../modules/quality/qc'
 import { FilesPage } from '../modules/reports/files'
 import { Page } from '../components/kit'
-import { PLACES } from '../navigation/modules'
+import { Users } from '../login/Users'
+import { ALL_MODULES, placesOf } from '../navigation/modules'
 
 const StockTransfer = () => <Page about="Goods scanned out from WIP, and what the main godown received."><SentOut /></Page>
 
@@ -24,7 +25,7 @@ const SCREENS: Record<string, ComponentType> = {
   '/cut-plan': CutPlans, '/lots': MakeLots, '/cutted-1': Cutted1, '/cutted-2': Cutted2, '/material-order': MaterialOrder, '/manual-issue': ManualIssue, '/stitching': Stitching, '/unpack': Unpack, '/branding': Branding,
   '/qc': QC, '/approval': Approval, '/rejected': Rejected,
   '/wip-stock': WipStock, '/main-stock': MainStock, '/dispatch-stock': DispatchStock, '/stock-transfer': StockTransfer,
-  '/wip': Wip, '/scan-out': ScanOut, '/dispatched': FromFg, '/files': FilesPage,
+  '/wip': Wip, '/scan-out': ScanOut, '/dispatched': FromFg, '/files': FilesPage, '/users': Users,
 }
 /** Screen of a page in the module list. Masters and reports have their own routes. */
-export const screenOf = (path: string): ComponentType | undefined => SCREENS[path] ?? (PLACES.find(p => p.page.path === path)?.page.confirm ? ToConfirm : undefined)
+export const screenOf = (path: string): ComponentType | undefined => SCREENS[path] ?? (placesOf(ALL_MODULES).find(p => p.page.path === path)?.page.confirm ? ToConfirm : undefined)

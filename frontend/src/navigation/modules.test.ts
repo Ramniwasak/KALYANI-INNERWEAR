@@ -3,7 +3,7 @@ import { MASTERS } from '../domain/masters'
 import { REPORTS } from '../domain/reports'
 import { search } from '../layout/search'
 import { sampleState } from '../sample/sample'
-import { ALL_MODULES, FLOW_ORDER, HOME, MODULES, placesOf, PLACES, SHEETS, shown, TASKS } from './modules'
+import { ALL_MODULES, FLOW_ORDER, HOME, MODULES, placesOf, PLACES, SHEETS, can, setRights, shown, TASKS } from './modules'
 
 const ALL = placesOf(ALL_MODULES)
 
@@ -22,14 +22,25 @@ describe('module list', () => {
     for (const t of TASKS) expect(t.page.count).toBeTypeOf('function')
     expect(ALL.filter(p => p.page.count).map(p => p.page.path).sort()).toEqual([...FLOW_ORDER].sort())
   })
-  it('shows only Masters for now, and nothing that leads to a hidden tab', () => {
-    expect(MODULES.map(m => m.name)).toEqual(['Masters'])
-    expect(PLACES.every(p => p.page.path.startsWith('/masters/'))).toBe(true)
+  it('shows only Masters and Manage users for now, and nothing that leads to a hidden tab', () => {
+    expect(MODULES.map(m => m.name)).toEqual(['Masters', 'Manage users'])
+    expect(PLACES.every(p => p.page.path.startsWith('/masters/') || p.page.path === '/users')).toBe(true)
     expect(HOME).toBe('/masters/item')
     expect(['/', '/lots?open=NK-1', '/reports/stock', '/notifications'].some(shown)).toBe(false)
     expect(shown('/masters/vendor?open=V001')).toBe(true)
     const s = sampleState(), hits = ['V001', 'NK-', 'stock', 'item', 'a'].flatMap(t => search(s, {}, t + ' ').concat(search(s, {}, t)))
     expect(hits.length).toBeGreaterThan(0)
     expect(hits.filter(h => !shown(h.to))).toEqual([])
+  })
+  it('follows the rights of the person', () => {
+    setRights({ admin: false, rights: { '/masters/cup': ['view', 'add'], '/masters/article': ['view'] } })
+    expect(PLACES.map(p => p.page.path)).toEqual(['/masters/cup', '/masters/article'])
+    expect([HOME, shown('/masters/item'), shown('/users'), can('/masters/cup', 'add'), can('/masters/cup', 'delete')]).toEqual(['/masters/cup', false, false, true, false])
+    expect(setRights({ admin: false, rights: { '/masters/cup': ['view', 'add', 'update', 'delete', 'admin'] } })).toBe(true)
+    expect(MODULES.map(m => m.name)).toEqual(['Masters', 'Manage users'])
+    setRights({ admin: false, rights: {} })
+    expect([PLACES.length, TASKS.length]).toEqual([0, 0])
+    setRights({ admin: true, rights: {} })
+    expect(PLACES.length).toBe(SHEETS.length + 1)
   })
 })

@@ -1,27 +1,26 @@
 import { Activity, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, type Location } from 'react-router-dom'
+import { Btn } from '../components/kit'
 import { Shell } from '../layout/Shell'
 import { setDirty, useWorkspace } from '../layout/workspace'
 import { usePerson } from '../login/Gate'
-import { Users } from '../login/Users'
 import { MasterPage } from '../modules/masters/masters'
 import { ReportPage } from '../modules/reports/reports'
 import { VendorApp } from '../modules/vendor/vendor'
 import { HOME, placeOf, PLACES, shown } from '../navigation/modules'
 import { screenOf } from './pages'
 
-const paths = [...new Set(PLACES.map(p => p.page.path))].filter(p => !p.startsWith('/masters/') && !p.startsWith('/reports/'))
 /** An address that does not exist, or a page of a tab that is not shown now. */
 const ToHome = () => <Navigate to={HOME} replace />
 const ReportOrHome = () => (placeOf(useLocation().pathname) ? <ReportPage /> : <ToHome />)
 
 const Screen = ({ location }: { location: Partial<Location> & { pathname: string } }) => {
-  const { admin } = usePerson()
+  usePerson() // the pages follow the rights of the person
+  const paths = [...new Set(PLACES.map(p => p.page.path))].filter(p => !p.startsWith('/masters/') && !p.startsWith('/reports/'))
   return <Routes location={location}>
     {paths.map(p => { const S = screenOf(p) ?? ToHome; return <Route key={p} path={p} element={<S />} /> })}
     <Route path="/masters/:key" element={<MasterPage />} />
     <Route path="/reports/:id" element={<ReportOrHome />} />
-    {admin && <Route path="/users" element={<Users />} />}
     <Route path="*" element={<ToHome />} />
   </Routes>
 }
@@ -50,7 +49,22 @@ const OpenPages = () => {
   </>
 }
 
+const NoRights = () => {
+  const { user, logout } = usePerson()
+  return (
+    <main className="gate"><section className="gate-box">
+      <h1>No page is open for you yet</h1>
+      <p>You are logged in as <b>{user}</b>, but the admin has not given you any rights.</p>
+      <p>Ask the admin to open <b>Manage users</b> and tick your rights. Then press Check again.</p>
+      <Btn kind="primary" onClick={() => location.reload()}>Check again</Btn>
+      <Btn kind="primary" onClick={logout}>Logout</Btn>
+    </section></main>
+  )
+}
+
 export const App = () => {
   const { pathname } = useLocation()
+  usePerson()
+  if (!PLACES.length) return <NoRights />
   return pathname === '/vendor' && shown('/stitching') ? <VendorApp /> : <Shell><OpenPages /></Shell>
 }

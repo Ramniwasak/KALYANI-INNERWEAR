@@ -37,7 +37,10 @@ const masters = (name: string, keys: string): SubTab => sub(name, ...keys.split(
  * Only these main tabs are shown for now. Their pages, links, search results and phone buttons all follow this list.
  * To bring a tab back, add its name here. An empty list shows every tab.
  */
-const SHOWN: string[] = ['Masters']
+const SHOWN: string[] = ['Masters', 'Manage users']
+
+/** Only for people who may give rights to others. It has no rights of its own. */
+const USERS = '/users'
 
 export const ALL_MODULES: MainTab[] = [
   { name: 'Dashboard', subs: [sub('Overview', page('/', 'Overview')), sub('Pending tasks', page('/pending', 'Pending tasks')), sub('Notifications', page('/notifications', 'Notifications'))] },
@@ -105,13 +108,29 @@ export const ALL_MODULES: MainTab[] = [
     sub('Stock', rep('stock-in', 'Stock in report'), rep('stock-item', 'Stock by item'), rep('wip-godown', 'WIP to godown'), rep('all-godown', 'All godown report')),
     sub('Your ERP files', page('/files', 'Your ERP files')),
   ] },
+  { name: 'Manage users', subs: [sub('Users and rights', page(USERS, 'Users and rights'))] },
 ]
 
-export const MODULES = ALL_MODULES.filter(m => !SHOWN.length || SHOWN.includes(m.name))
+/** What a person may do on a page. The same names as in backend/accounts/rights.py. */
+export type Right = 'view' | 'add' | 'update' | 'delete' | 'admin'
+export type Rights = Record<string, Right[]>
+/** Whose rights the lists below follow. Nobody before the login: then every tab that is shown for now counts. */
+let who: { admin: boolean; rights: Rights } | undefined
+
+/** May this person do it on this page? Only for what the screens show: the server checks every call by itself. */
+export const can = (path: string, right: Right): boolean => !who || who.admin || !!who.rights[path]?.includes(right)
+const opens = (path: string) => (path === USERS ? !who || who.admin || Object.values(who.rights).some(has => has.includes('admin')) : can(path, 'view'))
+const mine = (): MainTab[] => ALL_MODULES.filter(m => !SHOWN.length || SHOWN.includes(m.name)).flatMap(m => {
+  const subs = m.subs.map(s => ({ ...s, pages: s.pages.filter(p => opens(p.path)) })).filter(s => s.pages.length)
+  return subs.length ? [{ ...m, subs }] : []
+})
+
+/** The tabs of the person who is logged in. These lists change with the login, see setRights. */
+export let MODULES = mine()
 
 export interface Place { main: MainTab; sub: SubTab; page: PageDef }
 export const placesOf = (modules: MainTab[]): Place[] => modules.flatMap(main => main.subs.flatMap(s => s.pages.map(p => ({ main, sub: s, page: p }))))
-export const PLACES = placesOf(MODULES)
+export let PLACES = placesOf(MODULES)
 
 /** A page can be listed under two tabs. The place it was last opened from is remembered here. */
 const chosen = new Map<string, Place>()
@@ -120,8 +139,22 @@ export const placeOf = (path: string): Place | undefined => chosen.get(path) ?? 
 /** Is this address, such as /lots?open=NK-1, one of the pages shown now? */
 export const shown = (to: string): boolean => !!placeOf(to.split('?')[0])
 /** The first page after login. */
-export const HOME = shown('/') ? '/' : PLACES[0].page.path
+const home = () => (shown('/') ? '/' : PLACES[0]?.page.path ?? '/')
+export let HOME = home()
 
 /** Pages with waiting work, in the order of the work. */
 export const FLOW_ORDER = ['/po', '/gate', '/mr', '/qc', '/approval', '/rejected', '/stock-in', '/scan-cutting', '/cut-plan', '/lots', '/cutted-1', '/cutted-2', '/material-order', '/unpack', '/branding', '/wip', '/scan-out']
-export const TASKS = FLOW_ORDER.flatMap(path => PLACES.find(p => p.page.path === path) ?? [])
+const tasks = () => FLOW_ORDER.flatMap(path => PLACES.find(p => p.page.path === path) ?? [])
+export let TASKS = tasks()
+
+/** Called with every answer about who is logged in. True when the tabs are other ones now. */
+export const setRights = (next: { admin: boolean; rights: Rights }): boolean => {
+  if (who && JSON.stringify([who.admin, who.rights]) === JSON.stringify([next.admin, next.rights])) return false
+  who = { admin: next.admin, rights: next.rights }
+  chosen.clear()
+  MODULES = mine()
+  PLACES = placesOf(MODULES)
+  HOME = home()
+  TASKS = tasks()
+  return true
+}

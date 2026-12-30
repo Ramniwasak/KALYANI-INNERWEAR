@@ -25,6 +25,12 @@ const set = (change: Partial<Workspace>) => {
 }
 export const useWorkspace = (): Workspace => useSyncExternalStore(fn => { listeners.add(fn); return () => { listeners.delete(fn) } }, () => state)
 
+/** After the rights of the person changed: pages that this person may not open are closed. */
+export const keepOnlyMine = () => set({
+  open: state.open.filter(o => placeOf(o.path)), dirty: state.dirty.filter(p => placeOf(p)),
+  favourites: state.favourites.filter(p => placeOf(p)), recent: state.recent.filter(p => placeOf(p)),
+})
+
 /** Called when the address changes. Opens the page if it is not open. */
 export const visit = (path: string, search: string) => {
   const old = state.open.find(o => o.path === path)
