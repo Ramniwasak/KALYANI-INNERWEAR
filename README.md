@@ -77,7 +77,7 @@ The other pages of the tab Purchase still use sample data and are hidden: see `L
 
 `backend/accounts/vendors.py`. A vendor is a row of the Vendor master, not a line in `users`. The user name is the phone number, 10 digits, different for each vendor.
 
-- A new vendor gets a strong password by mail at once. When the mail does not go, the vendor is saved anyway. Send password in the list makes a new one later, also for vendors from Excel. Only a hash is kept, and `vendors.password_sent_on` says when the last one was sent.
+- A new vendor gets a strong password by mail at once. When the mail does not go, the vendor is saved anyway. Send password in the list makes a new one later, also for vendors from Excel. Only a hash is kept, and `vendors.password_sent_on` says when the last one was sent. After the mail, a box offers the same message for WhatsApp: a `wa.me` link opens the chat with the vendor, and the person presses send there. The software cannot see whether it was sent. The OTP goes only by Gmail.
 - Login: phone number, password, then an OTP that comes by Gmail. An OTP is valid for 10 minutes, for 5 tries and for one login. At most 5 OTPs in an hour.
 - The login of a vendor stands apart from users in the session, so every view for users refuses a vendor. A new view for vendors needs `IsVendor` and may show only what belongs to `request.vendor`.
 - After the login a vendor sees the own POs that were marked as sent (`backend/purchase/vendor.py`), without rates, amounts and the article. The vendor sets Accept or Reject, then Process, Done, and Dispatch in parts. This is only information in `purchase_orders.vendor_status` and `purchase_order_items.vendor_dispatched_qty` and never changes stock. Take back clears it.

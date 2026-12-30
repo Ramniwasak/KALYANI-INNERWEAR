@@ -1,7 +1,7 @@
-import { KeyRound, Pencil, Trash2 } from 'lucide-react'
+import { KeyRound, MessageCircle, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
-import { deleteRows, saveAndMail, saveRows, sendPassword } from '../../api/masters'
+import { deleteRows, saveAndMail, saveRows, sendPassword, type Mail } from '../../api/masters'
 import { say, useData } from '../../api/store'
 import { DataTable, Table } from '../../components/DataTable'
 import { readExcel } from '../../components/excel'
@@ -32,6 +32,7 @@ const Master = ({ def }: { def: MasterDef }) => {
   const [uploading, setUploading] = useState(false)
   const [deleting, setDeleting] = useState<Row>()
   const [sending, setSending] = useState<Row>()
+  const [sent, setSent] = useState<Sent>()
   const may = (right: 'add' | 'update' | 'delete') => !def.readOnly && can(`/masters/${def.key}`, right)
   const cols = def.fields
   const vendor = def.key === 'vendor'
@@ -50,15 +51,16 @@ const Master = ({ def }: { def: MasterDef }) => {
           {may('delete') && <Btn kind="danger" icon={<Trash2 size={16} />} onClick={() => setDeleting(r)}>Delete</Btn>}
         </> : undefined}
         cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.itemCode ?? r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), ...(vendor ? [{ label: 'Password sent', val: (r: Row) => when(r.passwordSent) || 'Not sent' }] : []), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
-      {editing === 'new' && !may('add') || editing && editing !== 'new' && !may('update') ? null : def.key === 'article' && editing === 'new' ? <NewArticle def={def} onClose={() => setOpen('')} /> : editing && <Edit key={open} def={def} row={editing} onClose={() => setOpen('')} />}
+      {editing === 'new' && !may('add') || editing && editing !== 'new' && !may('update') ? null : def.key === 'article' && editing === 'new' ? <NewArticle def={def} onClose={() => setOpen('')} /> : editing && <Edit key={open} def={def} row={editing} onSent={setSent} onClose={() => setOpen('')} />}
       {deleting && <Delete def={def} row={deleting} onClose={() => setDeleting(undefined)} />}
-      {sending && <SendPassword row={sending} onClose={() => setSending(undefined)} />}
+      {sending && <SendPassword row={sending} onSent={setSent} onClose={() => setSending(undefined)} />}
+      {sent && <OnWhatsApp {...sent} onClose={() => setSent(undefined)} />}
       {uploading && <Upload def={def} onClose={() => setUploading(false)} />}
     </Page>
   )
 }
 
-const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose: () => void }) => {
+const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new'; onSent: (sent: Sent) => void; onClose: () => void }) => {
   const s = useData()
   const [v, setV] = useState<Record<string, string>>(row === 'new' ? Object.fromEntries(def.fields.flatMap(f => (f.start ? [[f.key, f.start]] : []))) : row)
   const [busy, setBusy] = useState(false)
@@ -72,6 +74,7 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
     setBusy(true)
     try {
       const { rows: done, mail } = await saveAndMail(def.key, rows), [made] = done
+      if (mail?.whatsapp) { onSent({ row: made, mail }); return onClose() }
       if (mail) { say(mail.sent ? `${made.name} is saved as ${made.id}. The password was sent to ${mail.sent}.` : `${made.name} is saved as ${made.id}, but the password was not sent. ${mail.problem}`, !mail.sent); return onClose() }
       say(done.length > 1 ? `${plural(done.length, 'line')} saved in the database` : row === 'new' ? `Saved in the database. The ${CODE[def.key] ?? 'code'} is ${made.id}.` : made ? 'Saved in the database' : 'Nothing was changed')
       onClose()
@@ -89,7 +92,7 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
           return <Text key={f.key} {...p} suggest={f.suggest ? [...new Set(s.masters[def.key].map(r => r[f.key]).filter(Boolean))] : undefined} hint={HINTS[f.check ?? '']} />
         })}
         </div>
-        {def.key === 'vendor' && <p className="hint">{row === 'new' ? 'When you save, the software makes a strong password and sends it to this Gmail.' : 'The password stays as it is. For a new one, press Send password in the list.'}</p>}
+        {def.key === 'vendor' && <p className="hint">{row === 'new' ? 'When you save, the software makes a strong password and sends it to this Gmail. Then you can send it on WhatsApp too.' : 'The password stays as it is. For a new one, press Send password in the list.'}</p>}
         {article && <p className="hint">Barcode, Size, MRP, WSP and Box MRP are only for this size. Article Name, Type, Brand, Article Category and HSN Code change on the whole article. All other details change on every size of {article.itemCode}.</p>}
         {!!alike.length && <Check checked={everywhere} onChange={setEverywhere}>Use these prices for size {article!.size} in all colours and cups of {article!.name}</Check>}
       </Form>
@@ -130,12 +133,12 @@ const Delete = ({ def, row, onClose }: { def: MasterDef; row: Row; onClose: () =
 }
 
 /** Asks first, because the password that the vendor has now stops working. */
-const SendPassword = ({ row, onClose }: { row: Row; onClose: () => void }) => {
+const SendPassword = ({ row, onSent, onClose }: { row: Row; onSent: (sent: Sent) => void; onClose: () => void }) => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const go = async () => {
     setBusy(true); setError('')
-    try { const { mail } = await sendPassword(row.id); say(`A new password was sent to ${mail?.sent}`); onClose() } catch (e) { setError(why(e)); setBusy(false) }
+    try { const { mail } = await sendPassword(row.id); if (mail?.whatsapp) onSent({ row, mail }); else say(`A new password was sent to ${mail?.sent}`); onClose() } catch (e) { setError(why(e)); setBusy(false) }
   }
   return (
     <PopUp title="Send a new password?" onClose={onClose}>
@@ -143,6 +146,29 @@ const SendPassword = ({ row, onClose }: { row: Row; onClose: () => void }) => {
       <p>The software makes a new strong password. {row.passwordSent && 'The old password stops working.'}</p>
       {error && <p className="note bad" role="alert">{error}</p>}
       <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy} onClick={go}>{busy ? 'Sending…' : 'Send password'}</Btn></div>
+    </PopUp>
+  )
+}
+
+interface Sent { row: Row; mail: Mail }
+
+/** The mail is gone. The same message for WhatsApp is ready in this pop-up only, because the server keeps no password. */
+const OnWhatsApp = ({ row, mail, onClose }: Sent & { onClose: () => void }) => {
+  const { to, text } = mail.whatsapp!
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); say('Message copied') } catch { say('Could not copy. Press Open WhatsApp.', true) }
+  }
+  return (
+    <PopUp title="Send it on WhatsApp too" onClose={onClose}>
+      <p><b>{row.name}</b> ({row.id})</p>
+      <p className="note good" role="status">The password was sent to {mail.sent}</p>
+      <p>Open WhatsApp opens the chat with +91 {to.slice(2)}. The message with the user name and password is already written. Press send there.</p>
+      <p className="hint">Do it before you close this box. Later you need Send password again, and that makes a new password.</p>
+      <div className="form-end">
+        <Btn onClick={onClose}>Close</Btn>
+        <Btn onClick={copy}>Copy message</Btn>
+        <Btn kind="primary" icon={<MessageCircle size={16} />} onClick={() => window.open(`https://wa.me/${to}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')}>Open WhatsApp</Btn>
+      </div>
     </PopUp>
   )
 }

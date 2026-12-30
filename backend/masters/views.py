@@ -358,7 +358,7 @@ class MasterView(Base):
         if master == 'vendor' and len(rows) == 1 and not rows[0].get('id'):
             # A new vendor gets the first password at once. The row stays saved when the mail does not go.
             try:
-                mail = {'sent': send_password(saved[0].code).email}
+                mail = send_password(saved[0].code)
             except Refused as error:
                 mail = {'problem': error.message}
             return Response({'rows': vendor_rows(saved[0].code), 'mail': mail})
@@ -374,8 +374,9 @@ class VendorPasswordView(Base):
 
     def post(self, request):
         need(my_rights(request.user), 'vendor', 'update')
-        vendor = send_password(str(request.data.get('id') or ''))
-        return Response({'rows': vendor_rows(vendor.code), 'mail': {'sent': vendor.email}})
+        code = str(request.data.get('id') or '')
+        mail = send_password(code)
+        return Response({'rows': vendor_rows(code), 'mail': mail})
 
 
 class DeleteView(Base):

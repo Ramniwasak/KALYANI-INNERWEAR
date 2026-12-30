@@ -25,8 +25,8 @@ export const loadMasters = async (): Promise<boolean> => {
   return Object.values(masters).some(rows => rows.length)
 }
 
-/** What happened to the mail with the password of a vendor: sent to this address, or why not. */
-export interface Mail { sent?: string; problem?: string }
+/** What happened to the mail with the password of a vendor: sent to this address, or why not. WhatsApp gets the same text, but a person sends it. */
+export interface Mail { sent?: string; problem?: string; whatsapp?: { to: string; text: string } }
 
 /** Saves all rows or none, and gives them back as they are in the database. */
 export const saveRows = async (master: string, rows: Record<string, string>[]): Promise<Row[]> => (await saveAndMail(master, rows)).rows
