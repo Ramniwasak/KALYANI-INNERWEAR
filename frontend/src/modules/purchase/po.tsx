@@ -1,4 +1,4 @@
-import { Pencil, Trash2 } from 'lucide-react'
+import { MessageCircle, Pencil, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { say } from '../../api/store'
 import { DataTable } from '../../components/DataTable'
@@ -8,6 +8,7 @@ import { usePerson } from '../../login/Gate'
 import { api, why } from '../../login/server'
 import { can } from '../../navigation/modules'
 import { PoForm } from './po-form'
+import { SharePo } from './po-share'
 import { PoSheet, PrintPo } from './po-sheet'
 
 const TONE: Record<PoStatus, 'wait' | 'plain' | 'good' | 'bad'> = { 'Needs approval': 'wait', Approved: 'plain', Sent: 'good', Destroyed: 'bad' }
@@ -16,6 +17,8 @@ const vendorText = (o: Po) => (o.status !== 'Sent' ? '' : `${o.vendorStatus || '
 const may = (right: 'add' | 'update' | 'delete' | 'admin') => can('/po', right)
 /** Only a PO that waits for its approval can be changed. After a first approval its number must stay, so it cannot be deleted. */
 const mayUpdate = (o: Po) => may('update') && o.status === 'Needs approval'
+/** Only an approved PO goes to a vendor. */
+const mayShare = (o: Po) => (may('add') || may('update')) && (o.status === 'Approved' || o.status === 'Sent')
 const mayDelete = (o: Po) => may('delete') && o.status === 'Needs approval' && !o.approvedOn
 
 type Step = 'approve' | 'send' | 'destroy' | 'takeBack' | 'delete'
@@ -32,6 +35,7 @@ export const PurchaseOrders = () => {
   const [data, setData] = useState<{ orders: Po[]; lists: PoLists | null }>()
   const [error, setError] = useState('')
   const [asking, setAsking] = useState<{ step: Step; o: Po }>()
+  const [sharing, setSharing] = useState(false)
   const load = useCallback(async () => { try { setData(await api('orders')); setError('') } catch (e) { setError(why(e)) } }, [])
   // Runs again each time the page is looked at, so what others saved is there.
   useEffect(() => { load() }, [load])
@@ -64,9 +68,9 @@ export const PurchaseOrders = () => {
           { label: 'User Name', filter: true, val: o => o.madeBy },
         ]} />}
       {lists && (open === 'new' && may('add') || editing && mayUpdate(editing)) && <PoForm key={open} order={editing} orders={orders} lists={lists} onClose={() => setOpen('')} onDone={o => { setData(d => d && { ...d, orders: [o, ...d.orders.filter(x => x.id !== o.id)] }); setOpen(o.id); load() }} />}
-      {current && <FormView title={current.id} onClose={() => setOpen('')} action={<PrintPo o={current} />}>
+      {current && <FormView title={current.id} onClose={() => setOpen('')} action={<>{mayShare(current) && <Btn kind="primary" icon={<MessageCircle size={16} />} onClick={() => setSharing(true)}>Send on WhatsApp</Btn>}<PrintPo o={current} /></>}>
         <div className="po-status"><Status tone={TONE[current.status]}>{current.status}</Status><span className="hint">{{
-          'Needs approval': may('admin') ? 'Check it, then approve it.' : 'An admin has to approve it.', Approved: 'Print it and send it to the vendor, then press Mark as sent. The vendor sees it in the vendor login only after that.', Sent: '', Destroyed: '',
+          'Needs approval': may('admin') ? 'Check it, then approve it.' : 'An admin has to approve it.', Approved: 'Send it to the vendor, then press Mark as sent. The vendor sees it in the vendor login only after that.', Sent: '', Destroyed: '',
         }[current.status]}</span></div>
         {current.status === 'Sent' && <VendorPart o={current} />}
         <PoSheet o={current} />
@@ -79,6 +83,8 @@ export const PurchaseOrders = () => {
           {may('update') && current.status === 'Approved' && <Btn kind="primary" onClick={() => go(current, 'send')}>Mark as sent</Btn>}
         </div>
       </FormView>}
+      {current && sharing && mayShare(current) && <SharePo o={current} phone={lists?.vendors.find(v => v.id === current.vendor)?.phone ?? ''} onClose={() => setSharing(false)}
+        onSent={may('update') && current.status === 'Approved' ? () => { setSharing(false); go(current, 'send') } : undefined} />}
       {asking && <Ask {...ASK[asking.step]!} id={asking.o.id} onClose={() => setAsking(undefined)} onYes={() => step(asking.o, asking.step)} />}
     </Page>
   )

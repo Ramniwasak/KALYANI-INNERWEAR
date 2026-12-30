@@ -145,6 +145,11 @@ fieldset { border: 0; padding: 0; margin: 0 }
 .po-sheet > p { margin: 6px 0; overflow-wrap: anywhere } .po-scroll { overflow-x: auto; margin: 12px 0 } .po-sheet th, .po-sheet td { border: 1px solid #9aa5b5; padding: 6px 8px }
 .po-sheet > footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 32px; align-items: start } .po-sheet > footer dl { min-width: 260px; gap: 4px 20px } .po-terms { white-space: pre-wrap; overflow-wrap: anywhere } .po-sheet > .po-sign { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; margin-top: 40px }
 
+/* Purchase order: sending it on WhatsApp. The copy is drawn from a sheet that nobody sees. */
+.share-steps { list-style: decimal; padding-left: 22px; margin-bottom: 14px } .share-steps li { margin: 6px 0 } .share-text { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--soft); border-radius: 8px; padding: 12px 14px; font-size: 15px; max-height: 260px; overflow-y: auto }
+.share-done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px }
+.po-copy { height: 0; overflow: hidden } .po-copy .po-sheet { padding: 40px 38px; font-size: 13px } .po-copy .po-sheet :is(th, dt, dd) { font-size: inherit } .po-copy .po-sheet table { font-size: 11px } .po-copy .po-sheet :is(th, td) { padding: 4px 5px } .po-copy .po-sheet th { white-space: normal } .po-copy .po-sheet :is(td.num, .po-fix) { white-space: nowrap } .po-copy .po-sheet .po-net { font-size: 16px } .po-copy .po-scroll { overflow: visible } .po-copy .po-sheet > footer { grid-template-columns: minmax(0, 1fr) auto }
+
 /* Barcode labels */
 .labels { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center } .label { border: 1px solid var(--line); padding: 1.5mm; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; font-size: 9px; line-height: 1.25; text-align: center; background: #fff; color: #000 } .label svg { max-width: 100%; flex: 0 1 auto; min-height: 0 }
 .print-sheet { display: none }

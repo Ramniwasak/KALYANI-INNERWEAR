@@ -1,5 +1,6 @@
+import { cutPages } from '../modules/purchase/po-copy'
 import { describe, expect, it } from 'vitest'
-import { amountOf, balanceOf, inParts, lastRate, qtyByUnit, showPaisa, totalsOf, type Po } from './po'
+import { amountOf, balanceOf, inParts, lastRate, poFileName, poMessage, qtyByUnit, showPaisa, totalsOf, type Po } from './po'
 
 describe('purchase order', () => {
   it('counts money like the server', () => {
@@ -25,5 +26,17 @@ describe('what the vendor still has to send', () => {
   it('is exact to the third digit and never below 0', () => {
     expect([['120.5', '100.3'], ['1', '1'], ['1', '2'], ['0.3', '0.1']].map(([qty, dispatched]) => balanceOf({ qty, dispatched }))).toEqual(['20.2', '0', '0', '0.2'])
     expect([inParts([{ qty: '2', dispatched: '1' }]), inParts([{ qty: '2', dispatched: '2' }]), inParts([{ qty: '2', dispatched: '0' }])]).toEqual([true, false, false])
+  })
+  it('writes the WhatsApp message without rates', () => {
+    const line = { itemName: 'Power net', qty: '120.5', unit: 'KG', rate: '245.75' } as Po['lines'][number]
+    const o = { id: 'DEC26/0001', date: '2026-12-30', delivery: '2027-01-15', vendorName: 'Test Fabrics', lines: [line] }
+    expect(poMessage(o)).toBe('Hello Test Fabrics,\n\nPlease find our Purchase Order DEC26/0001 of 30 Dec 2026.\n\n1. Power net: 120.5 KG\n\nDelivery date: 15 Jan 2027\n\nPlease confirm the order.\n\nKalyani')
+    expect(poMessage({ ...o, lines: Array(17).fill(line) })).toContain('and 2 more items')
+    expect(poFileName(o)).toBe('PO DEC26-0001.pdf')
+  })
+  it('cuts pages between rows', () => {
+    expect(cutPages(900, [100], 1000)).toEqual([[0, 900]])
+    expect(cutPages(2300, [400, 950, 1100, 1900, 2050], 1000)).toEqual([[0, 950], [950, 1900], [1900, 2300]])
+    expect(cutPages(2300, [], 1000)).toEqual([[0, 1000], [1000, 2000], [2000, 2300]])
   })
 })

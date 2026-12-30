@@ -62,6 +62,8 @@ A row that another master uses cannot be deleted. A deleted number can be given 
 
 `backend/purchase/` has the server part, `frontend/src/modules/purchase/po*.tsx` the screens. `purchase_orders` has one line for each PO, `purchase_order_items` one for each item on it. Numbers look like DEC26/0001 and start again each month. Needs approval, Approved, Sent or Destroyed: a PO can be changed only while it needs approval, and only an admin of the page approves, destroys or takes back. "Mark as sent" sends no mail, but it puts the PO into the vendor login. Vendor and item follow a new name in their master; the other details of the item are copied into the PO and stay as they were. Money is counted in whole paisa, the same way in `purchase/views.py` and `domain/po.ts`; both tests use the same numbers.
 
+An approved PO goes to the vendor with Send on WhatsApp (`po-share.tsx`), from the WhatsApp of the person who uses the software. A `wa.me` link opens the vendor's chat and can carry only text, so the copy goes along in another way: on a phone the share menu gets a PDF, on a computer a picture of the PO is copied, to paste with Ctrl + V. A PO longer than a page is saved as a PDF to attach. `po-copy.ts` draws both in the browser from the sheet that is also printed. The software cannot see whether it was sent.
+
 The other pages of the tab Purchase still use sample data and are hidden: see `LATER` in `modules.ts`.
 
 ## Login rules
