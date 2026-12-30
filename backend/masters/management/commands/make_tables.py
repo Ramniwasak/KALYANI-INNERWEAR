@@ -9,6 +9,7 @@ from django.db import connection, models
 
 from accounts.models import UserRight
 from masters.models import MASTERS
+from purchase.models import TABLES
 
 
 def add_columns(cursor, model):
@@ -23,7 +24,7 @@ class Command(BaseCommand):
     help = __doc__
 
     def handle(self, *args, **options):
-        for model in [get_user_model(), UserRight, *MASTERS.values()]:
+        for model in [get_user_model(), UserRight, *MASTERS.values(), *TABLES]:
             table = model._meta.db_table
             with connection.cursor() as cursor:
                 if table not in connection.introspection.table_names(cursor):
@@ -43,4 +44,4 @@ class Command(BaseCommand):
             if isinstance(field, models.ForeignKey) and name not in there:
                 to = field.related_model._meta.db_table
                 cursor.execute(f'alter table {table} add constraint {name} foreign key ({field.column}) '
-                               f'references {to} (name) on update cascade')
+                               f'references {to} ({field.target_field.column}) on update cascade')

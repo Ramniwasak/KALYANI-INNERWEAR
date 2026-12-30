@@ -12,12 +12,13 @@ from rest_framework.response import Response
 
 from accounts.rights import PAGES, my_rights
 from accounts.views import Base, IsAdmin, Refused
+from purchase.models import PurchaseOrder, PurchaseOrderItem
 
 from . import articles
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 10
+LEVEL = 11
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
     'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
@@ -142,13 +143,15 @@ def new_codes(master, model, count):
 
 def rename_links(model, names):
     """A name that was changed is changed in the rows that point to it. MySQL does it by itself (see make_tables.py)."""
+    if model is MASTERS['article']:  # its name stands on many lines, so no database can link to it
+        for was, now in names:
+            if not model.objects.filter(name=was).exists():
+                PurchaseOrderItem.objects.filter(article=was).update(article=now)
     if connection.vendor != 'sqlite':
         return
-    for other in MASTERS.values():
-        for f in other._meta.local_fields:
-            if isinstance(f, models.ForeignKey) and f.related_model is model:
-                for was, now in names:
-                    other.objects.filter(**{f.attname: was}).update(**{f.attname: now})
+    for _, other, f in links_to(model):
+        for was, now in names:
+            other.objects.filter(**{f.attname: was}).update(**{f.attname: now})
 
 
 def save_rows(master, rows, user, copied=False):
@@ -230,13 +233,23 @@ def save_rows(master, rows, user, copied=False):
     return add + change
 
 
-def sheet_name(master):
-    return PAGES[f'/masters/{master}'][2]
-
-
 def links_to(model):
-    """The masters and fields that point to this one."""
-    return [(k, f) for k, m in MASTERS.items() for f in m._meta.local_fields if isinstance(f, models.ForeignKey) and f.related_model is model]
+    """Page, table and field of everything that points to this master."""
+    tables = [(f'/masters/{k}', m) for k, m in MASTERS.items()] + [('/po', PurchaseOrder), ('/po', PurchaseOrderItem)]
+    return [(page, m, f) for page, m in tables for f in m._meta.local_fields if isinstance(f, models.ForeignKey) and f.related_model is model]
+
+
+def refuse_used(names, used, page, shown_by, rights):
+    """Stops the delete when `used`, the rows that use these names, is not empty."""
+    count = used.count()
+    if not count:
+        return
+    what = f'"{names[0]}"' if len(names) == 1 else 'One of these rows'
+    where = f'{count} line{"s" if count > 1 else ""} of {PAGES[page][2]}'
+    if page in rights:
+        some = sorted(set(used.order_by(shown_by).values_list(shown_by, flat=True)[:50]))
+        where += f' ({", ".join(some[:3])}{" and more" if len(some) > 3 else ""})'
+    raise Refused(f'{what} cannot be deleted. It is used in {where}. Change it there first.')
 
 
 def delete_rows(master, rows, rights):
@@ -252,16 +265,12 @@ def delete_rows(master, rows, rights):
         if asked[row.code] != stamp(row.saved_on):
             raise Refused(f'{row.saved_by} changed {row.name} meanwhile. Look at it again before you delete it.')
     names = [r.name for r in found]
-    for other, field in links_to(model):
-        used = MASTERS[other].objects.filter(**{f'{field.attname}__in': names})
-        count = used.count()
-        if count:
-            what = f'"{names[0]}"' if len(names) == 1 else 'One of these rows'
-            where = f'{count} line{"s" if count > 1 else ""} of {sheet_name(other)}'
-            if f'/masters/{other}' in rights:
-                some = sorted(set(used.order_by('name').values_list('name', flat=True)[:50]))
-                where += f' ({", ".join(some[:3])}{" and more" if len(some) > 3 else ""})'
-            raise Refused(f'{what} cannot be deleted. It is used in {where}. Change it there first.')
+    for page, other, field in links_to(model):
+        refuse_used(names, other.objects.filter(**{f'{field.attname}__in': names}), page, getattr(other, 'SHOWN_BY', 'name'), rights)
+    if master == 'article':
+        gone = sorted(set(names) - set(model.objects.exclude(code__in=asked).values_list('name', flat=True)))
+        if gone:  # the last lines of an article
+            refuse_used(gone, PurchaseOrderItem.objects.filter(article__in=gone), '/po', 'order_id', rights)
     try:
         with transaction.atomic():
             model.objects.filter(code__in=asked).delete()
@@ -275,7 +284,7 @@ def all_masters(rights):
     # Rows in the order of their numbers: i2 stands before i10
     order = lambda r: [int(x) if x.isdigit() else x for x in re.split(r'(\d+)', r.code)]  # noqa: E731
     seen = {k for k in MASTERS if f'/masters/{k}' in rights}
-    needed = {k for k, m in MASTERS.items() if any(other in seen for other, _ in links_to(m))}
+    needed = {k for k, m in MASTERS.items() if any(page.startswith('/masters/') and page in rights for page, _, _ in links_to(m))}
 
     def rows(master, model):
         if master not in seen | needed:
@@ -290,7 +299,7 @@ def need(rights, master, right):
     if master not in MASTERS:
         raise Refused('There is no such master', 404)
     if right not in rights.get(f'/masters/{master}', []):
-        raise Refused(f'You do not have the right to {right} in {sheet_name(master)}. Ask the admin.')
+        raise Refused(f'You do not have the right to {right} in {PAGES[f'/masters/{master}'][2]}. Ask the admin.')
 
 
 class MastersView(Base):

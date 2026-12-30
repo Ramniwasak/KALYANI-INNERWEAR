@@ -1,0 +1,225 @@
+"""Read, save, approve and delete purchase orders. The rights are those of the page /po (accounts/rights.py).
+
+Needs approval -> Approved -> Sent, or Destroyed. A PO can be changed only while it needs approval. Approve, destroy and
+take back need the right "admin" on the page.
+"""
+import re
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.db import transaction
+from django.db.models import Prefetch
+from django.utils import timezone
+from rest_framework.response import Response
+
+from accounts.rights import my_rights
+from accounts.views import Base, Refused
+from masters.models import Article, Item, Vendor
+from masters.views import ONE, plain, read, stamp
+
+from .models import APPROVED, DESTROYED, SENT, WAITING, PurchaseOrder, PurchaseOrderItem
+
+PAGE = '/po'
+MONTHS = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split()
+RAW = 'Raw material'  # only these vendors get a PO. Job work, stitching and finished goods have orders of their own
+MOST = Decimal(10) ** 12
+ORDER = {f.name: f for f in PurchaseOrder._meta.fields}
+LINE = {f.name: f for f in PurchaseOrderItem._meta.fields}
+#: Step -> from which status, to which status, the right it needs
+STEPS = {
+    'approve': ([WAITING], APPROVED, 'admin'),
+    'send': ([APPROVED], SENT, 'update'),
+    'destroy': ([WAITING, APPROVED], DESTROYED, 'admin'),
+    'takeBack': ([APPROVED, SENT, DESTROYED], WAITING, 'admin'),
+}
+
+
+def need(user, right):
+    if right not in my_rights(user).get(PAGE, []):
+        what = 'approve, destroy or take back a Purchase order' if right == 'admin' else f'{right} in Purchase order'
+        raise Refused(f'You do not have the right to {what}. Ask the admin.')
+
+
+def money(value):
+    """To the paisa, half a paisa up. frontend/src/domain/po.ts counts the same way."""
+    return value.quantize(Decimal('0.01'), ROUND_HALF_UP)
+
+
+def read_date(value, name, needed=False):
+    text = str(value or '').strip()
+    if not text:
+        if needed:
+            raise Refused(f'{name} is blank')
+        return None
+    try:
+        day = date.fromisoformat(text)
+    except ValueError:
+        raise Refused(f'{name} is not a date')
+    if not 2020 <= day.year <= timezone.localdate().year + 2:
+        raise Refused(f'{name}: the year {day.year} looks wrong')
+    return day
+
+
+def next_number(day):
+    """DEC26/0001. Every month starts at 1 again."""
+    start = f'{MONTHS[day.month - 1]}{day:%y}/'
+    used = [int(m[1]) for c in PurchaseOrder.objects.filter(code__startswith=start).values_list('code', flat=True)
+            if (m := re.fullmatch(re.escape(start) + r'(\d{1,9})', c))]
+    return f'{start}{max(used, default=0) + 1:04}'
+
+
+def find(data):
+    """The PO that the person has on the screen, as long as nobody changed it since."""
+    order = PurchaseOrder.objects.filter(code=str(data.get('id') or '')).first()
+    if order is None:
+        raise Refused('This PO is not there any more. Open the list again.')
+    if data.get('savedOn') != stamp(order.saved_on):
+        raise Refused(f'{order.saved_by} changed {order.code} meanwhile. Open it again.')
+    return order
+
+
+def read_lines(given, order):
+    """Checks the lines, and takes the details of each item from the item master."""
+    if not isinstance(given, list) or not all(isinstance(x, dict) for x in given):
+        raise Refused('Wrong data')
+    if not given:
+        raise Refused('Add at least one item')
+    items = {i.code: i for i in Item.objects.filter(code__in={str(x.get('item') or '') for x in given})}
+    old = list(order.lines.all()) if order.code else []
+    had, had_articles = {x.itemCode for x in old}, {x.article for x in old}
+    articles = {n.lower(): n for n in Article.objects.values_list('name', flat=True).distinct()}
+    lines = []
+    for n, x in enumerate(given, 1):
+        try:
+            item = items.get(str(x.get('item') or ''))
+            if item is None:
+                raise Refused('This item is not in the item master any more' if x.get('item') else 'Choose the item')
+            if item.active == 'Deactive' and item.code not in had:
+                raise Refused(f'{item.name} is Deactive in the item master')
+            article = str(x.get('article') or '').strip()
+            if article and article not in had_articles:
+                if article.lower() not in articles:
+                    raise Refused(f'Article "{article}" is not in the article master')
+                article = articles[article.lower()]
+            line = PurchaseOrderItem(
+                line=n, itemCode=item.code, item_id=item.name, technicalName=item.technicalName, category=item.category_id,
+                gsm=item.gsm, width=item.width, unit=item.unit_id, article=article,
+                **{k: read('po', LINE[k], x.get(k), {}) for k in ('qty', 'rate', 'remarks')},
+                gst=read('po', LINE['gst'], x.get('gst') or '0', {}))
+            if not line.qty:
+                raise Refused('Qty must be more than 0')
+            line.amount = money(line.qty * line.rate)
+            if line.amount >= MOST:
+                raise Refused('Amount is too big')
+        except Refused as error:
+            raise Refused(f'Line {n}: {error.message}')
+        lines.append(line)
+    return lines
+
+
+def save(data, user):
+    fresh = not data.get('id')
+    need(user, 'add' if fresh else 'update')
+    order = PurchaseOrder(made_by=user.get_username()) if fresh else find(data)
+    if order.status != WAITING:
+        raise Refused(f'{order.code} is {order.status}, so it cannot be changed. An admin can take it back first.')
+    order.date = read_date(data.get('date'), 'Order Date', True)
+    order.delivery = read_date(data.get('delivery'), 'Delivery Date')
+    if order.delivery and order.delivery < order.date:
+        raise Refused('Delivery Date is before the Order Date')
+    vendor = Vendor.objects.filter(code=str(data.get('vendor') or '')).first()
+    if vendor is None:
+        raise Refused('Choose the Party Name')
+    if vendor.type != RAW and vendor.name != order.vendor_id:
+        raise Refused(f'{vendor.name} is not a vendor for {RAW}')
+    order.vendor_id = vendor.name
+    order.remarks = read('po', ORDER['remarks'], data.get('remarks'), {})
+    order.terms = read('po', ORDER['terms'], data.get('terms'), {})
+    order.freight = read('po', ORDER['freight'], data.get('freight') or '0', {})
+    lines = read_lines(data.get('lines'), order)
+    order.totalQty = sum(x.qty for x in lines)
+    order.subTotal = sum(x.amount for x in lines)
+    order.gstAmt = sum(money(x.amount * x.gst / 100) for x in lines)
+    order.netTotal = order.subTotal + order.gstAmt + order.freight
+    if order.netTotal >= MOST:
+        raise Refused('Net Total is too big')
+    order.saved_by, order.saved_on = user.get_username(), timezone.now()
+    if fresh:
+        order.code = next_number(order.date)
+        order.save(force_insert=True)
+    else:
+        order.save(force_update=True)
+        order.lines.all().delete()
+    for x in lines:
+        x.order_id = order.code
+    PurchaseOrderItem.objects.bulk_create(lines)
+    return order.code
+
+
+def orders_json(orders):
+    vendors = {name.lower(): code for code, name in Vendor.objects.values_list('code', 'name')}
+    orders = orders.prefetch_related(Prefetch('lines', PurchaseOrderItem.objects.order_by('line')))
+    return [{
+        'id': o.code, 'date': o.date.isoformat(), 'vendor': vendors.get(o.vendor_id.lower(), ''), 'vendorName': o.vendor_id,
+        'delivery': o.delivery.isoformat() if o.delivery else '', 'remarks': o.remarks, 'terms': o.terms, 'status': o.status,
+        **{k: plain(getattr(o, k)) for k in ('totalQty', 'subTotal', 'gstAmt', 'freight', 'netTotal')},
+        'madeBy': o.made_by, 'approvedBy': o.approved_by, 'approvedOn': stamp(o.approved_on) if o.approved_on else '',
+        'savedBy': o.saved_by, 'savedOn': stamp(o.saved_on),
+        'lines': [{'item': x.itemCode, 'itemName': x.item_id,
+                   **{k: getattr(x, k) for k in ('technicalName', 'category', 'gsm', 'width', 'unit', 'article', 'remarks')},
+                   **{k: plain(getattr(x, k)) for k in ('qty', 'rate', 'gst', 'amount')}} for x in o.lines.all()],
+    } for o in orders]
+
+
+def lists():
+    """What the PO form can choose from. Only the details that a PO shows: somebody with the right on the PO may have none
+    on the masters."""
+    return {
+        'vendors': [{'id': v.code, 'name': v.name} for v in Vendor.objects.filter(type=RAW).order_by('name')],
+        'items': [{'id': i.code, 'name': i.name, 'technicalName': i.technicalName, 'category': i.category_id, 'gsm': i.gsm,
+                   'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else '', 'active': i.active != 'Deactive'}
+                  for i in Item.objects.order_by('name')],
+        'articles': list(Article.objects.exclude(active='Deactive').order_by('name').values_list('name', flat=True).distinct()),
+    }
+
+
+class OrdersView(Base):
+    def get(self, request):
+        need(request.user, 'view')
+        mine = my_rights(request.user)[PAGE]
+        orders = orders_json(PurchaseOrder.objects.all())
+        orders.sort(key=lambda o: (o['date'], o['id']), reverse=True)
+        return Response({'orders': orders, 'lists': lists() if {'add', 'update'} & set(mine) else None})
+
+    def post(self, request):
+        with ONE, transaction.atomic():
+            code = save(request.data, request.user)
+        return Response(orders_json(PurchaseOrder.objects.filter(code=code))[0])
+
+
+class OrderStepView(Base):
+    def post(self, request, step):
+        if step not in STEPS:
+            raise Refused('There is no such step', 404)
+        start, end, right = STEPS[step]
+        need(request.user, right)
+        with ONE, transaction.atomic():
+            order = find(request.data)
+            if order.status not in start:
+                raise Refused(f'{order.code} is {order.status}. This cannot be done now.')
+            order.status, order.saved_by, order.saved_on = end, request.user.get_username(), timezone.now()
+            if step == 'approve':
+                order.approved_by, order.approved_on = order.saved_by, order.saved_on
+            order.save(force_update=True)
+        return Response(orders_json(PurchaseOrder.objects.filter(code=order.code))[0])
+
+
+class OrderDeleteView(Base):
+    def post(self, request):
+        need(request.user, 'delete')
+        with ONE, transaction.atomic():
+            order = find(request.data)
+            if order.status != WAITING or order.approved_on:
+                raise Refused(f'{order.code} was approved or destroyed, so its number must stay. It cannot be deleted.')
+            order.delete()
+        return Response({})

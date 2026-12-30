@@ -353,9 +353,12 @@ class SameListTests(TestCase):
         sheets = re.search(r'SHEETS = \[(.*?)\]', (source / 'navigation/modules.ts').read_text())[1]
         self.assertEqual(sorted(re.findall(r"'(\w+)'", sheets)), sorted(MASTERS))
         text = (source / 'domain/masters.ts').read_text()
-        self.assertEqual(sorted(PAGES), sorted(f'/masters/{m}' for m in MASTERS))
+        self.assertEqual(sorted(PAGES), sorted(['/po', *(f'/masters/{m}' for m in MASTERS)]))
         tabs = dict(re.findall(r"masters\('([^']+)', '([^']+)'\)", (source / 'navigation/modules.ts').read_text()))
         for page, (tab, sub_tab, sheet) in PAGES.items():
+            if page == '/po':
+                self.assertRegex((source / 'navigation/modules.ts').read_text(), rf"name: '{tab}', subs: \[\s*sub\('{sub_tab}',\s*page\('{page}', '{sheet}'")
+                continue
             key = page.split('/')[-1]
             self.assertIn(key, tabs[sub_tab].split())
             self.assertRegex(text, rf"('{key}', '\w+', '|key: '{key}', no: '\w+', name: '){re.escape(sheet)}'")

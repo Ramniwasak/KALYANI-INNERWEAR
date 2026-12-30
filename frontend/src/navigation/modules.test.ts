@@ -22,11 +22,11 @@ describe('module list', () => {
     for (const t of TASKS) expect(t.page.count).toBeTypeOf('function')
     expect(ALL.filter(p => p.page.count).map(p => p.page.path).sort()).toEqual([...FLOW_ORDER].sort())
   })
-  it('shows only Masters and Manage users for now, and nothing that leads to a hidden tab', () => {
-    expect(MODULES.map(m => m.name)).toEqual(['Masters', 'Manage users'])
-    expect(PLACES.every(p => p.page.path.startsWith('/masters/') || p.page.path === '/users')).toBe(true)
+  it('shows only Masters, Purchase order and Manage users for now, and nothing that leads to a hidden tab', () => {
+    expect(MODULES.map(m => m.name)).toEqual(['Masters', 'Purchase', 'Manage users'])
+    expect(PLACES.every(p => p.page.path.startsWith('/masters/') || ['/po', '/users'].includes(p.page.path))).toBe(true)
     expect(HOME).toBe('/masters/item')
-    expect(['/', '/lots?open=NK-1', '/reports/stock', '/notifications'].some(shown)).toBe(false)
+    expect(['/', '/lots?open=NK-1', '/reports/stock', '/notifications', '/gate', '/fg-purchase'].some(shown)).toBe(false)
     expect(shown('/masters/vendor?open=V001')).toBe(true)
     const s = sampleState(), hits = ['V001', 'NK-', 'stock', 'item', 'a'].flatMap(t => search(s, {}, t + ' ').concat(search(s, {}, t)))
     expect(hits.length).toBeGreaterThan(0)
@@ -41,6 +41,6 @@ describe('module list', () => {
     setRights({ admin: false, rights: {} })
     expect([PLACES.length, TASKS.length]).toEqual([0, 0])
     setRights({ admin: true, rights: {} })
-    expect(PLACES.length).toBe(SHEETS.length + 1)
+    expect(PLACES.length).toBe(SHEETS.length + 2)
   })
 })

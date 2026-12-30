@@ -13,6 +13,7 @@ PAGES = {f'/masters/{key}': ('Masters', sub_tab, name) for sub_tab, sheets in {
                 'warehouse': 'Warehouse', 'bin': 'Bin', 'table': 'Table', 'cup': 'Cup', 'brand': 'Brand'},
     'Finished goods': {'article': 'Article', 'fgCategory': 'Article category'},
 }.items() for key, name in sheets.items()}
+PAGES['/po'] = ('Purchase', 'Orders', 'Purchase order')  # its admin is also the one who approves
 
 COLUMNS = {'view': 'can_view', 'add': 'can_add', 'update': 'can_update', 'delete': 'can_delete', 'admin': 'is_admin'}
 ALL = list(COLUMNS)

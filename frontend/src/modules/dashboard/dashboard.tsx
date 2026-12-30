@@ -40,7 +40,7 @@ const STAGES = [
   ['cutInline', 'Cutting inline', 'Fabric, cut plan, LOT', '/reports/cut-inline'], ['cutted', 'Cutted 1 + 2', 'In the store', '/reports/cutted-1'], ['inline', 'Vendor inline', 'At stitching vendors', '/reports/stitching-pending'],
   ['unpack', 'Unpack', 'Back from vendors', '/wip-stock'], ['wip', 'WIP packing', 'In packing', '/wip-stock'], ['main', 'Main stock', 'From FG software', '/main-stock'], ['dispatch', 'Dispatch stock', 'From FG software', '/dispatch-stock'],
 ] as const
-const QUICK = [['/po?new=1', 'New PO'], ['/challan?new=1', 'Fabric challan'], ['/cut-plan', 'Cut plan'], ['/lots', 'Make LOT'], ['/cutted-1', 'Receive LOT'], ['/files', 'Open ERP files']] as const
+const QUICK = [['/po?open=new', 'New PO'], ['/challan?new=1', 'Fabric challan'], ['/cut-plan', 'Cut plan'], ['/lots', 'Make LOT'], ['/cutted-1', 'Receive LOT'], ['/files', 'Open ERP files']] as const
 
 export const Overview = () => {
   const s = useData()

@@ -1,0 +1,52 @@
+/** Purchase orders as the server gives them. Every number comes as text, so that nothing is rounded on the way. */
+export interface PoLine {
+  item: string; itemName: string; technicalName: string; category: string; gsm: string; width: string; unit: string
+  article: string; qty: string; rate: string; gst: string; amount: string; remarks: string
+}
+export type PoStatus = 'Needs approval' | 'Approved' | 'Sent' | 'Destroyed'
+export interface Po {
+  id: string; date: string; vendor: string; vendorName: string; delivery: string; remarks: string; terms: string
+  totalQty: string; subTotal: string; gstAmt: string; freight: string; netTotal: string
+  status: PoStatus; madeBy: string; approvedBy: string; approvedOn: string; savedBy: string; savedOn: string; lines: PoLine[]
+}
+export interface PoItem { id: string; name: string; technicalName: string; category: string; gsm: string; width: string; unit: string; gst: string; active: boolean }
+/** What the form can choose from. */
+export interface PoLists { vendors: { id: string; name: string }[]; items: PoItem[]; articles: string[] }
+/** A line while it is typed. */
+export interface TypedLine { key: number; item: string; article: string; qty: string; rate: string; gst: string; remarks: string }
+
+/** A typed number as a whole number of its smallest part: 1.5 with 3 places is 1500. Money is never counted with fractions. */
+const whole = (text: string, places: number): bigint => {
+  const m = /^(\d*)\.?(\d*)$/.exec(text.trim())
+  return m ? BigInt((m[1] || '0') + m[2].slice(0, places).padEnd(places, '0')) : 0n
+}
+const half = (n: bigint, by: bigint) => (n + by / 2n) / by
+
+/** All amounts in paisa. The server counts the same way (money in backend/purchase/views.py), and its result is what is saved. */
+export const amountOf = (l: { qty: string; rate: string }): bigint => half(whole(l.qty, 3) * whole(l.rate, 4), 100_000n)
+export const totalsOf = (lines: { qty: string; rate: string; gst: string }[], freight: string) => {
+  const sub = lines.reduce((n, l) => n + amountOf(l), 0n)
+  const gst = lines.reduce((n, l) => n + half(amountOf(l) * whole(l.gst, 4), 1_000_000n), 0n)
+  const extra = whole(freight, 2)
+  return { sub, gst, net: sub + gst + extra }
+}
+const rupees = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+export const showPaisa = (paisa: bigint): string => rupees.format(Number(paisa) / 100)
+export const showMoney = (text: string): string => rupees.format(Number(text))
+
+/** Metres and pieces are not one number, so each unit has its own total: 120.5 KG + 500 PCS. */
+export const qtyByUnit = (lines: { qty: string; unit: string }[]): string => {
+  const sums = new Map<string, bigint>()
+  for (const l of lines) if (Number(l.qty)) sums.set(l.unit, (sums.get(l.unit) ?? 0n) + whole(l.qty, 3))
+  return [...sums].map(([unit, n]) => `${(Number(n) / 1000).toLocaleString('en-IN', { maximumFractionDigits: 3 })} ${unit}`.trim()).join(' + ')
+}
+
+/** The rate of this item on the newest PO of this vendor. `orders` has the newest first. */
+export const lastRate = (orders: Po[], vendor: string, item: string): string => {
+  for (const o of orders) {
+    if (o.vendor !== vendor || o.status === 'Destroyed') continue
+    const line = o.lines.find(l => l.item === item)
+    if (line) return line.rate
+  }
+  return ''
+}

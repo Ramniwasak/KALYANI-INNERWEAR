@@ -66,7 +66,7 @@ tbody tr:hover { background: #f8fafc }
 .wide td { white-space: nowrap; padding-block: 8px } .on-computer { display: flex; gap: 8px } tfoot td { font-weight: 600; background: #f7f9fb }
 .open-record { all: unset; cursor: pointer; color: var(--act); font-weight: 600; white-space: nowrap } .open-record:hover { text-decoration: underline } .open-record:focus-visible { outline: 3px solid #f5b800; outline-offset: 2px }
 .pager { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 14px; color: var(--mute) } .pager select { font: inherit; padding: 4px; border: 1px solid #94a3b8; border-radius: 6px; background: #fff; color: var(--ink) }
-.status { display: inline-block; font-size: 13.5px; font-weight: 600; border-radius: 12px; padding: 1px 10px; background: var(--soft) }
+.status { display: inline-block; font-size: 13.5px; font-weight: 600; border-radius: 12px; padding: 1px 10px; white-space: nowrap; background: var(--soft) }
 .status.wait { background: var(--wait-soft); color: var(--wait) } .status.good { background: var(--good-soft); color: var(--good) } .status.bad { background: var(--bad-soft); color: var(--bad) } .status.plain { background: var(--act-soft); color: var(--act-dark) }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px }
 
@@ -132,6 +132,19 @@ fieldset { border: 0; padding: 0; margin: 0 }
 .track { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 14px 0; font-size: 14px; color: var(--mute) } .track li { border-top: 5px solid var(--line); padding-top: 5px } .track .done { border-color: #2f8a5c; color: var(--ink); font-weight: 600 }
 .vendor-line { border-top: 1px solid var(--line); padding: 12px 0 } .vendor-line .facts { margin: 6px 0 10px } .vendor-card details { border-top: 1px solid var(--line); padding: 8px 0 } .vendor-card summary { cursor: pointer; min-height: 32px }
 
+/* Purchase order: the form */
+.form-panel:has(.po-form, .po-sheet) { max-width: none }
+.po-lines { border: 1px solid var(--line); border-radius: 10px; margin: 4px 0 18px; overflow-x: auto } .po-lines td { padding: 8px 6px } .po-lines th { padding-inline: 6px } .po-lines tbody tr:hover { background: none }
+.po-lines td:first-child, .po-unit, .po-amount { padding-top: 17px !important } .po-lines .po-item { min-width: 250px; width: 27% } .po-lines .po-article { min-width: 190px } .po-lines td:not(.po-item, .po-article, .po-remove):has(input) { min-width: 96px } .po-lines .num input { text-align: right } .po-amount { white-space: nowrap; font-weight: 600 }
+.po-end { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); gap: 0 32px; align-items: start }
+:is(.po-end, .po-sheet footer) dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; align-items: center } :is(.po-end, .po-sheet footer) dd { text-align: right; font-variant-numeric: tabular-nums } .po-end dd .field { margin: 0; justify-self: end; max-width: 160px; margin-left: auto } .po-end dd label { display: none } .po-end dd input { text-align: right }
+:is(dt, dd).po-net { font-weight: 600; font-size: 18px; color: var(--ink); border-top: 1px solid var(--line); padding-top: 8px; align-self: stretch }
+/* Purchase order: as it is printed */
+.po-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 14px }
+.po-sheet { color: #000; background: #fff; font-size: 15px } .po-sheet > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; border-bottom: 2px solid #151515; padding-bottom: 12px; margin-bottom: 12px } .po-sheet > header img { width: 150px; height: auto; background: #151515; border-radius: 6px; padding: 8px 12px; print-color-adjust: exact; -webkit-print-color-adjust: exact } .po-sheet h2 { margin: 0; font-size: 21px } .po-sheet > header dl { display: grid; grid-template-columns: auto auto; gap: 2px 14px } .po-mark { color: var(--bad); font-size: 14px }
+.po-sheet > p { margin: 6px 0; overflow-wrap: anywhere } .po-scroll { overflow-x: auto; margin: 12px 0 } .po-sheet th, .po-sheet td { border: 1px solid #9aa5b5; padding: 6px 8px }
+.po-sheet > footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 32px; align-items: start } .po-sheet > footer dl { min-width: 260px; gap: 4px 20px } .po-terms { white-space: pre-wrap; overflow-wrap: anywhere } .po-sheet > .po-sign { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; margin-top: 40px }
+
 /* Barcode labels */
 .labels { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center } .label { border: 1px solid var(--line); padding: 1.5mm; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; font-size: 9px; line-height: 1.25; text-align: center; background: #fff; color: #000 } .label svg { max-width: 100%; flex: 0 1 auto; min-height: 0 }
 .print-sheet { display: none }
@@ -162,10 +175,17 @@ fieldset { border: 0; padding: 0; margin: 0 }
   .table-wrap:not(.wide) td:has(> div:empty), .table-wrap:not(.wide) td.blank, .table-wrap:not(.wide) td:empty { display: none } .table-wrap:not(.wide) td:has(small, .open-record, .status, .check) { grid-column: 1 / -1 }
   .table-wrap:not(.wide) td.row-action { grid-column: 1 / -1; padding-top: 4px } td.row-action::before { display: none !important } .row-action .actions button { flex: 1 } .table-wrap:not(.wide) .sizes { justify-content: flex-start } .open-record { font-size: 17px }
 }
+@media (max-width: 800px) {
+  .po-end, .po-sheet > footer { grid-template-columns: 1fr }
+  .po-lines { border: 0; overflow: visible } .po-lines :is(table, tbody) { display: block } .po-lines thead, .po-lines .po-unit { display: none }
+  .po-lines tr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; position: relative; border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px } .po-lines td { display: block; border: 0; padding: 0 !important; min-width: 0 !important }
+  .po-lines td[data-label]::before { content: attr(data-label); display: block; font-size: 13.5px; font-weight: 400; color: var(--mute); text-align: left } .po-lines td:first-child { font-weight: 600; grid-column: 1 / -1 } .po-lines .po-item, .po-lines .po-article, .po-lines td[data-label="Item Remarks"] { grid-column: 1 / -1; width: auto } .po-lines .po-amount { text-align: left; grid-column: 1 / -1 } .po-lines .po-remove { position: absolute; right: 6px; top: 4px }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important } }
 
 @media print {
   .topbar, .level-1, .level-2, .level-3, .show-side, .open-pages, .bottom-bar, .crumbs, .actions, .toolbar, .filter-panel, .pager, .report-links, .toast-area, .rules, .data-from, .page-title button { display: none !important }
   :root { background: #fff } .body { display: block !important } main { padding: 0 } .table-wrap { overflow: visible; border: 0 } table { font-size: 9pt } td, th { padding: 3px 5px !important; white-space: normal !important; overflow-wrap: anywhere } tr { break-inside: avoid }
+  body.print-po > :not(.print-sheet) { display: none !important } body.print-po .print-sheet { display: block } .print-sheet .po-sheet { font-size: 10pt } .print-sheet.half .po-sheet { font-size: 8pt } .print-sheet.half .po-sheet table { font-size: 7.5pt !important } .print-sheet.half .po-sheet > header img { width: 90px } .print-sheet.half .po-sheet > .po-sign { margin-top: 20px } .print-sheet .po-scroll { overflow: visible } .print-sheet :is(th, dt, dd) { font-size: inherit } .print-sheet .po-net { font-size: 1.2em } .print-sheet :is(td, th) { overflow-wrap: break-word } .print-sheet :is(th, .num, .po-fix) { white-space: nowrap !important } .print-sheet .po-sheet table { font-size: 8.5pt } .print-sheet .po-sheet tr > * { padding: 3px 4px !important }
   body.print-labels > :not(.print-sheet) { display: none !important } body.print-labels .print-sheet { display: block } body.print-labels .labels { display: block } body.print-labels .label { border: 0; break-after: page }
 }
