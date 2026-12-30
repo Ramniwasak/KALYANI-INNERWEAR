@@ -124,7 +124,7 @@ class GoogleTests(TestCase):
     def test_only_the_right_file_the_main_admin_and_the_laptop(self):
         for wrong in ('x', '[]', '{"web": {"client_id": "a", "client_secret": "b"}}', '{"installed": {"client_id": "a", "client_secret": "b"}}'):
             self.assertEqual(self.api('put', 'mail/google', {'file': wrong})[0], 400)
-        self.assertIn('one-time setup', self.api('post', 'mail/google', {})[1]['message'])
+        self.assertIn('first-time setup', self.api('post', 'mail/google', {})[1]['message'])
         self.begin()
         with override_settings(ALLOWED_HOSTS=['x.trycloudflare.com']):
             r = self.boss.post('/api/mail/google', {}, content_type='application/json', HTTP_HOST='x.trycloudflare.com')

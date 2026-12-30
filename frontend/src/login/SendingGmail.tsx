@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { say } from '../api/store'
 import { Btn, PopUp, Text } from '../components/kit'
 import { api, why } from './server'
@@ -20,20 +20,22 @@ export const SendingGmail = ({ onClose }: { onClose: () => void }) => {
   const old = now && now.ready === undefined
   return (
     <PopUp title="Sending Gmail" onClose={onClose}>
-      <p>This Gmail sends the passwords, OTPs and orders to your vendors. {now && (now.address ? <>Now it is <b>{now.address}</b>.</> : 'It is not set yet, so no vendor can log in.')}</p>
+      {now && <p>{now.address ? <>Passwords, OTPs and orders go to your vendors from <b>{now.address}</b>.</> : 'Choose the Gmail that sends the passwords, OTPs and orders to your vendors.'}</p>}
       {error && <p className="note bad" role="alert">{error}</p>}
       {old && <p className="note bad" role="alert">This needs version 24. Close the black window, start Kalyani again and type y.</p>}
       {now && !old && (part === 'password' ? <AppPassword address={now.address} onClose={onClose} onBack={() => go('google')} setError={setError} />
-        : part === 'setup' || !now.ready ? <Setup again={now.ready!} onDone={m => { setNow(m); go('google') }} onBack={() => go('google')} onPassword={() => go('password')} setError={setError} />
+        : part === 'setup' ? <Setup onDone={m => { setNow(m); go('google') }} onBack={() => go('google')} setError={setError} />
           : <SignIn now={now} setNow={setNow} setError={setError} onClose={onClose} onSetup={() => go('setup')} onPassword={() => go('password')} />)}
     </PopUp>
   )
 }
 
+/** One button. Everything else is needed seldom, so it is only a small link. */
 const SignIn = ({ now, setNow, setError, onClose, onSetup, onPassword }: { now: Mail; setNow: (m: Mail) => void; setError: (e: string) => void; onClose: () => void; onSetup: () => void; onPassword: () => void }) => {
   const [waiting, setWaiting] = useState(false)
   const [link, setLink] = useState('')
   const start = async () => {
+    if (!now.ready) return onSetup()
     setError(''); setLink('')
     const tab = window.open('', '_blank')  // at once, or the browser blocks it
     try {
@@ -54,42 +56,49 @@ const SignIn = ({ now, setNow, setError, onClose, onSetup, onPassword }: { now: 
     return () => clearInterval(t)
   }, [waiting])
   return <>
-    <ol className="steps">
-      <li>Press the button and choose the Google account: a normal Gmail or the Gmail of Kalyani.</li>
-      <li>Google may say that it has not verified this app. This is your own app: press <b>Advanced</b>, then <b>Go to Kalyani</b>.</li>
-      <li>Tick the box <b>Send email on your behalf</b> if you see it, and press <b>Continue</b>.</li>
-    </ol>
-    <p className="hint">The software can only send mails from this account. It cannot read any mail.</p>
-    {waiting && <p className="note" role="status">Finish the sign-in in the Google tab. This box closes by itself. Is no tab open? <Out to={link}>Open Google</Out></p>}
-    <div className="form-end">
-      <Btn onClick={onClose}>Close</Btn>
-      <Btn kind="primary" onClick={start}>{waiting ? 'Start again' : now.google ? 'Sign in again or change the Gmail' : 'Sign in with Google'}</Btn>
-    </div>
-    <div className="actions"><Btn kind="quiet" onClick={onSetup}>One-time setup</Btn><Btn kind="quiet" onClick={onPassword}>Use an app password instead</Btn></div>
+    {waiting && <div className="note" role="status">
+      <p>Log in with your Gmail in the Google tab. This box closes by itself.</p>
+      <p>Does Google say that the app is not verified? Press <b>Advanced</b>, then <b>Go to Kalyani</b>. Tick <b>Send email on your behalf</b> if you see it.</p>
+      <p>Is no tab open? <Out to={link}>Open Google</Out></p>
+    </div>}
+    <div className="one-button"><Btn kind="primary" onClick={start}>{waiting ? 'Start again' : now.address ? 'Change Gmail' : 'Set up Gmail'}</Btn></div>
+    <div className="actions small-links"><Btn kind="quiet" onClick={onSetup}>First-time setup</Btn><Btn kind="quiet" onClick={onPassword}>App password</Btn></div>
   </>
 }
 
-/** Once for the company. The same file can be chosen on another laptop. */
-const Setup = ({ again, onDone, onBack, onPassword, setError }: { again: boolean; onDone: (m: Mail) => void; onBack: () => void; onPassword: () => void; setError: (e: string) => void }) => {
+const CONSOLE = 'https://console.cloud.google.com/'
+const STEPS: { open: string; name: string; text: ReactNode }[] = [
+  { name: 'Turn on Gmail', open: `${CONSOLE}apis/enableflow;apiid=gmail.googleapis.com`, text: <>Log in with your Gmail and press <b>Enable</b>. Is there no project yet? Make one with the name Kalyani.</> },
+  { name: 'Give the name', open: `${CONSOLE}auth/branding`, text: <>Press <b>Get started</b>. App name: Kalyani. Choose your Gmail. Audience: <b>External</b>. Type your Gmail again and press <b>Create</b>.</> },
+  { name: 'Publish', open: `${CONSOLE}auth/audience`, text: <>Press <b>Publish app</b> and confirm. Without this, the login ends after 7 days.</> },
+  { name: 'Get the file', open: `${CONSOLE}auth/clients`, text: <>Press <b>Create client</b>, choose <b>Desktop app</b>, press <b>Create</b> and then <b>Download JSON</b>. Then choose that file here.</> },
+]
+
+/** Once for the company, one step at a time. The same file can be chosen on another laptop. */
+const Setup = ({ onDone, onBack, setError }: { onDone: (m: Mail) => void; onBack: () => void; setError: (e: string) => void }) => {
+  const [at, setAt] = useState(0)
   const file = useRef<HTMLInputElement>(null)
   const pick = async (f?: File) => {
     if (!f) return
     setError('')
-    try { onDone(await api<Mail>('mail/google', 'PUT', { file: await f.text() })); say('The setup is done. Now sign in with Google.') } catch (e) { setError(why(e)) }
+    try { onDone(await api<Mail>('mail/google', 'PUT', { file: await f.text() })); say('The first-time setup is done. Now press the button and log in.') } catch (e) { setError(why(e)) }
     if (file.current) file.current.value = ''
   }
+  const step = STEPS[at], last = at === STEPS.length - 1
   return <>
-    <p><b>One-time setup.</b> Only one person does this, once. After it there is only the button Sign in with Google.</p>
-    <ol className="steps">
-      <li>Open <Out to="https://console.cloud.google.com/apis/enableflow;apiid=gmail.googleapis.com">Gmail API</Out>, log in with your Google account and press <b>Enable</b>. Is there no project yet? Make one with the name Kalyani.</li>
-      <li>Open <Out to="https://console.cloud.google.com/auth/branding">Branding</Out> and press <b>Get started</b>. App name: Kalyani. Choose your Gmail. Audience: <b>External</b>. Type your Gmail again and press <b>Create</b>.</li>
-      <li>Open <Out to="https://console.cloud.google.com/auth/audience">Audience</Out> and press <b>Publish app</b>. Without this, the sign-in ends after 7 days.</li>
-      <li>Open <Out to="https://console.cloud.google.com/auth/clients">Clients</Out>, press <b>Create client</b>, choose <b>Desktop app</b>, press <b>Create</b> and then <b>Download JSON</b>.</li>
-      <li>Choose that file here:</li>
-    </ol>
-    <div className="field"><label htmlFor="google-file">File from Google (.json)</label><input ref={file} id="google-file" type="file" accept=".json,application/json" onChange={e => pick(e.target.files?.[0])} /></div>
-    <p className="hint">The file stays only on this laptop. Do not put it in a chat. On your second laptop choose the same file.</p>
-    <div className="actions">{again && <Btn kind="quiet" onClick={onBack}>Back</Btn>}<Btn kind="quiet" onClick={onPassword}>Use an app password instead</Btn></div>
+    <p className="hint">First-time setup at Google. It is needed only once. After it, you only press the button and log in.</p>
+    <h3>Step {at + 1} of {STEPS.length}: {step.name}</h3>
+    <p>{step.text}</p>
+    <div className="one-button"><Btn kind={last ? undefined : 'primary'} onClick={() => window.open(step.open, '_blank', 'noopener,noreferrer')}>Open Google</Btn></div>
+    {last && <>
+      <div className="field"><label htmlFor="google-file">File from Google (.json)</label><input ref={file} id="google-file" type="file" accept=".json,application/json" onChange={e => pick(e.target.files?.[0])} /></div>
+      <p className="hint">The file stays only on this laptop. Do not put it in a chat.</p>
+    </>}
+    <div className="form-end">
+      <Btn onClick={() => at ? setAt(at - 1) : onBack()}>Back</Btn>
+      {!last && <Btn onClick={() => setAt(at + 1)}>Done, next step</Btn>}
+    </div>
+    {!last && <div className="actions small-links"><Btn kind="quiet" onClick={() => setAt(STEPS.length - 1)}>I have the file already</Btn></div>}
   </>
 }
 
