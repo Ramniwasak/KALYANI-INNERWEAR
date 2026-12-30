@@ -16,6 +16,8 @@ urlpatterns = [
     path('api/vendor/orders', orders.MyOrdersView.as_view()),
     path('api/vendor/orders/<str:step>', orders.MyOrderStepView.as_view()),
     path('api/mail', mail.MailView.as_view()),
+    path('api/mail/google', mail.GoogleView.as_view()),
+    path('google', mail.signed_in),
     path('api/outside', outside.OutsideView.as_view()),
     path('api/users', views.UsersView.as_view()),
     path('api/users/<int:pk>', views.UserView.as_view()),

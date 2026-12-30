@@ -1,7 +1,7 @@
 """Sends mails from the Gmail of the company.
 
-The address and its app password are typed once in the software by the main admin. They are kept in a file on the
-computer with the server (settings.MAIL_FILE), not in the database and never in this repository.
+The main admin signs in once with Google (google.py), or types an address and its app password. Both are kept in a file
+on the computer with the server (settings.MAIL_FILE), not in the database and never in this repository.
 """
 import json
 import logging
@@ -10,22 +10,23 @@ import smtplib
 import socket
 import ssl
 from contextlib import suppress
-from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMessage, get_connection
 from django.core.mail.backends.smtp import EmailBackend
 from django.core.validators import validate_email
+from django.http import HttpResponse
 from django.utils.functional import cached_property
+from django.utils.html import escape
 from rest_framework.response import Response
 
+from . import google
 from .base import Base, Refused
 
 HOST = 'smtp.gmail.com'
 #: Port 587 starts plain and turns safe, 465 is safe from the start. Some networks close only one of them.
 WAYS = [(587, {'use_tls': True, 'use_ssl': False}), (465, {'use_tls': False, 'use_ssl': True})]
-ROOTS = Path(__file__).with_name('google-roots.pem')
 NOT_SET = 'The Gmail that sends the mails is not set yet. The main admin sets it in Manage users, button "Sending Gmail".'
 log = logging.getLogger(__name__)
 
@@ -71,12 +72,7 @@ class Gmail(EmailBackend):
 
     @cached_property
     def ssl_context(self):
-        rules = ssl.create_default_context()  # with the certificates that the computer trusts
-        rules.load_verify_locations(ROOTS)
-        # Many antivirus programs use a certificate of their own that breaks this newer, strict rule about its form.
-        # The certificate and the name are still checked.
-        rules.verify_flags &= ~ssl.VERIFY_X509_STRICT
-        return rules
+        return google.safe_rules()
 
 
 def connect(by):
@@ -138,10 +134,14 @@ def send(to, subject, text, by=None, pdf=None):
     by = by or account()
     if not by:
         raise Refused(NOT_SET)
-    gmail = connect(by)
+    files = [(*pdf, 'application/pdf')] if pdf else None
+    mail = EmailMessage(subject, text, f'Kalyani <{by["address"]}>', [to], attachments=files)
+    if 'refresh' in by:
+        google.deliver(by, mail.message().as_bytes(linesep='\r\n'))
+        return
+    gmail = mail.connection = connect(by)
     try:
-        files = [(*pdf, 'application/pdf')] if pdf else None
-        EmailMessage(subject, text, f'Kalyani <{by["address"]}>', [to], connection=gmail, attachments=files).send()
+        mail.send()
     except smtplib.SMTPRecipientsRefused as error:
         raise Refused(f'Gmail does not accept the address {to}.') from error
     except (smtplib.SMTPException, OSError) as error:
@@ -149,6 +149,11 @@ def send(to, subject, text, by=None, pdf=None):
     finally:
         with suppress(smtplib.SMTPException, OSError):
             gmail.close()
+
+
+def test_and_keep(new):
+    send(new['address'], 'Kalyani software: test mail', 'This Gmail now sends the mails of the Kalyani software.', new)
+    settings.MAIL_FILE.write_text(json.dumps(new), encoding='utf-8')
 
 
 class MailView(Base):
@@ -159,7 +164,8 @@ class MailView(Base):
         return [IsAdmin()]
 
     def get(self, request):
-        return Response({'address': (account() or {}).get('address', '')})
+        by = account() or {}
+        return Response({'address': by.get('address', ''), 'google': 'refresh' in by, 'ready': bool(google.client()), 'signIn': google.status()})
 
     def put(self, request):
         address = str(request.data.get('address') or '').strip().lower()
@@ -171,6 +177,49 @@ class MailView(Base):
         if not re.fullmatch('[A-Za-z]{16}', password):
             raise Refused('The app password has 16 letters and no numbers. It is not your normal Gmail password: Google makes it, see step 2.')
         new = {'address': address, 'password': password}
-        send(address, 'Kalyani software: test mail', 'This Gmail now sends the passwords and OTPs of the Kalyani software.', new)
-        settings.MAIL_FILE.write_text(json.dumps(new), encoding='utf-8')
+        test_and_keep(new)
         return Response({'address': address})
+
+
+class GoogleView(MailView):
+    """PUT keeps the file of the one-time setup, POST begins the sign-in and gives the address of Google's page."""
+
+    def put(self, request):
+        google.save_client(str(request.data.get('file') or ''))
+        return self.get(request)
+
+    def post(self, request):
+        host, _, port = request.get_host().partition(':')
+        if not settings.LAPTOP or host not in ('localhost', '127.0.0.1'):
+            raise Refused('Sign in with Google works only on the laptop where Start Kalyani runs. Open the software there.')
+        return Response({'go': google.begin(f'http://127.0.0.1:{port or 80}/google')})
+
+
+def signed_in(request):
+    """Google sends the browser here after the sign-in. The secret `state` shows that it belongs to our own button."""
+    mine = google.take(request.GET.get('state', ''))
+    if not mine:
+        return answer_page('This sign-in is over', 'Go back to the software and press "Sign in with Google" again.')
+    try:
+        if 'code' not in request.GET:
+            raise Refused('You did not allow it at Google, so nothing was changed.' if request.GET.get('error') == 'access_denied'
+                          else f'Google says: {request.GET.get("error", "")[:100]}')
+        new = google.account_of(request.GET['code'], mine)
+        test_and_keep(new)
+    except Refused as error:
+        google.end(mine, error.message)
+        return answer_page('It did not work', error.message)
+    except Exception:
+        log.exception('The sign-in with Google failed')
+        google.end(mine, 'The sign-in failed. Try again.')
+        raise
+    google.end(mine)
+    return answer_page('Done', f'{new["address"]} now sends the mails. A test mail is on its way to it. Close this tab.')
+
+
+def answer_page(title, text):
+    page = HttpResponse(f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>{escape(title)}</title><body style="font:18px/1.6 system-ui,sans-serif;max-width:520px;margin:15vh auto;padding:0 20px">
+<h1 style="font-size:26px">{escape(title)}</h1><p>{escape(text)}</p></body></html>''')
+    page['Cache-Control'], page['Referrer-Policy'] = 'no-store', 'no-referrer'
+    return page
