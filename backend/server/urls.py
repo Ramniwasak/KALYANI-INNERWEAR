@@ -27,5 +27,6 @@ urlpatterns = [
     path('api/masters/<str:master>/delete', masters.DeleteView.as_view()),
     path('api/orders', purchase.OrdersView.as_view()),
     path('api/orders/delete', purchase.OrderDeleteView.as_view()),
+    path('api/orders/mail', purchase.OrderMailView.as_view()),
     path('api/orders/<str:step>', purchase.OrderStepView.as_view()),
 ]

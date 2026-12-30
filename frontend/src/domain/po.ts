@@ -13,7 +13,7 @@ export interface Po {
 }
 export interface PoItem { id: string; name: string; technicalName: string; category: string; gsm: string; width: string; unit: string; gst: string; active: boolean }
 /** What the form can choose from. */
-export interface PoLists { vendors: { id: string; name: string; phone: string }[]; items: PoItem[]; articles: string[] }
+export interface PoLists { vendors: { id: string; name: string; phone: string; email: string }[]; items: PoItem[]; articles: string[] }
 /** A line while it is typed. */
 export interface TypedLine { key: number; item: string; article: string; qty: string; rate: string; gst: string; remarks: string }
 

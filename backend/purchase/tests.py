@@ -1,7 +1,13 @@
+import base64
+import json
+import tempfile
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.cache import cache
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -120,15 +126,50 @@ class OrderTests(Orders):
         self.refused('right to delete', self.step(o, 'delete'))
         UserRight.objects.filter(pk=right.pk).update(can_add=True, can_update=True)
         lists = self.send('orders')[1]['lists']
-        self.assertEqual((lists['vendors'], lists['articles'], [i['name'] for i in lists['items']]), ([{'id': self.raw, 'name': 'Fabrics Ltd', 'phone': '9876543210'}], ['KRISTEN'], ['Hook', 'Power net']))
+        self.assertEqual((lists['vendors'], lists['articles'], [i['name'] for i in lists['items']]), ([{'id': self.raw, 'name': 'Fabrics Ltd', 'phone': '9876543210', 'email': 'f@gmail.com'}], ['KRISTEN'], ['Hook', 'Power net']))
         self.assertEqual(self.make()['madeBy'], 'meena')
         for step in ('approve', 'destroy', 'takeBack'):
             self.refused('Ask the admin', self.step(o, step))
         UserRight.objects.filter(pk=right.pk).update(is_admin=True)
         self.assertEqual(self.step(o, 'approve')[1]['approvedBy'], 'meena')
         self.client.logout()
-        for path, body in (('orders', None), ('orders', {}), ('orders/approve', {}), ('orders/delete', {})):
+        for path, body in (('orders', None), ('orders', {}), ('orders/approve', {}), ('orders/mail', {}), ('orders/delete', {})):
             self.assertEqual(self.send(path, body)[0], 403)
+
+    def test_mail_to_the_vendor(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        file = Path(folder.name) / 'mail.json'
+
+        def post(o, pdf=b'%PDF-1.4 x'):
+            return self.send('orders/mail', {'id': o['id'], 'savedOn': o['savedOn'], 'pdf': base64.b64encode(pdf).decode()})
+        with override_settings(MAIL_FILE=file):
+            o = self.make(delivery='2027-01-15')
+            self.refused('Only an approved PO', post(o))
+            o = self.step(o, 'approve')[1]
+            self.refused('not set yet', post(o))
+            file.write_text(json.dumps({'address': 'office@gmail.com', 'password': 'a' * 16}))
+            self.refused('did not arrive', post(o, b'<html>'))
+            self.refused('did not arrive', self.send('orders/mail', {'id': o['id'], 'savedOn': o['savedOn'], 'pdf': 'é'}))
+            with patch('purchase.views.BIGGEST_PDF', 5):
+                self.refused('too big', post(o))
+            Vendor.objects.filter(code=self.raw).update(email='')
+            self.refused('has no Gmail', post(o))
+            Vendor.objects.filter(code=self.raw).update(email='f@gmail.com')
+            self.assertEqual((mail.outbox, self.send('orders')[1]['orders'][0]['status']), ([], 'Approved'))
+            self.assertEqual(post(o), (200, {'sent': 'f@gmail.com'}))
+            sent, = mail.outbox
+            self.assertEqual((sent.to, sent.subject), (['f@gmail.com'], 'Purchase Order DEC26/0001 from Kalyani'))
+            self.assertIn('DEC26/0001 of 30 Dec 2026.\n\nDelivery date: 15 Jan 2027\n\nPlease', sent.body)
+            self.assertEqual([tuple(a) for a in sent.attachments], [('PO DEC26-0001.pdf', b'%PDF-1.4 x', 'application/pdf')])
+            now = self.send('orders')[1]['orders'][0]
+            self.assertEqual(now['status'], 'Sent')
+            self.refused('meanwhile', post(o))
+            self.assertEqual(post(now)[0], 200)  # once more is possible, and changes nothing
+            self.assertEqual(self.send('orders')[1]['orders'][0], now)
+            self.client.force_login(self.staff)
+            self.refused('Ask the admin', post(now))
+            self.assertEqual(len(mail.outbox), 2)
 
     def test_masters_in_use(self):
         self.make()
