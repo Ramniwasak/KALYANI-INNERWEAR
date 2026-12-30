@@ -78,7 +78,7 @@ The other pages of the tab Purchase still use sample data and are hidden: see `L
 - A new vendor gets a strong password by mail at once. When the mail does not go, the vendor is saved anyway. Send password in the list makes a new one later, also for vendors from Excel. Only a hash is kept, and `vendors.password_sent_on` says when the last one was sent.
 - Login: phone number, password, then an OTP that comes by Gmail. An OTP is valid for 10 minutes, for 5 tries and for one login. At most 5 OTPs in an hour.
 - The login of a vendor stands apart from users in the session, so every view for users refuses a vendor. A new view for vendors needs `IsVendor` and may show only what belongs to `request.vendor`. For now a vendor sees only the own details and can change the password.
-- The Gmail that sends the mails is set by the main admin in Manage users, Sending Gmail. It needs a Google app password. Both are in `data/mail.json` on the laptop (`mail.local` in this folder while programming, which git ignores), never in the database or this repository.
+- The Gmail that sends the mails is set by the main admin in Manage users, Sending Gmail. It needs a Google app password. The software tries port 587 and then 465, and an error names the cause (`reason` in `mail.py`). `google-roots.pem` has the root certificates of Google, because Python on Windows does not always know them. The address and the password are in `data/mail.json` on the laptop (`mail.local` in this folder while programming, which git ignores), never in the database or this repository.
 - The server is on one laptop, so vendors cannot reach the login from outside until it is hosted.
 
 ## Put it in the cloud
