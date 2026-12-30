@@ -62,8 +62,10 @@ class Vendor(models.Model):
     code = code('vendor_id')
     name = models.CharField(max_length=200, unique=True)
     type = models.CharField(max_length=20, db_column='work')
-    phone = text('phone', 40)
+    phone = text('phone', 40)  # 10 digits, the user name of the vendor's login
+    email = text('gmail', 254)
     password = models.CharField(max_length=128, db_column='password_hash')  # never the password itself
+    passwordSent = models.DateTimeField(null=True, db_column='password_sent_on')
     saved_by = saved_by()
     saved_on = models.DateTimeField()
 

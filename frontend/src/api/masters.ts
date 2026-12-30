@@ -10,7 +10,7 @@ import { browserState, saved, setMasters } from './store'
 type Masters = State['masters']
 
 /** The server these screens need: LEVEL in backend/masters/views.py. An older one would drop the new fields without a word. */
-const LEVEL = 11
+const LEVEL = 12
 
 let current: Masters | undefined
 let saves = 0
@@ -25,9 +25,17 @@ export const loadMasters = async (): Promise<boolean> => {
   return Object.values(masters).some(rows => rows.length)
 }
 
+/** What happened to the mail with the password of a vendor: sent to this address, or why not. */
+export interface Mail { sent?: string; problem?: string }
+
 /** Saves all rows or none, and gives them back as they are in the database. */
-export const saveRows = async (master: string, rows: Record<string, string>[]): Promise<Row[]> => {
-  const got = (await api<{ rows: Row[] }>(`masters/${master}`, 'POST', { rows })).rows
+export const saveRows = async (master: string, rows: Record<string, string>[]): Promise<Row[]> => (await saveAndMail(master, rows)).rows
+export const saveAndMail = async (master: string, rows: Record<string, string>[]) => keep(master, await api<{ rows: Row[]; mail?: Mail }>(`masters/${master}`, 'POST', { rows }))
+/** The server makes a new password for a vendor and mails it. */
+export const sendPassword = async (id: string) => keep('vendor', await api<{ rows: Row[]; mail?: Mail }>('masters/vendor/password', 'POST', { id }))
+
+const keep = <T extends { rows: Row[] }>(master: string, answer: T): T => {
+  const got = answer.rows
   saves++
   const fresh = new Map(got.map(r => [r.id, r]))
   const old = current![master]
@@ -35,7 +43,7 @@ export const saveRows = async (master: string, rows: Record<string, string>[]): 
   current = { ...current!, [master]: [...old.map(r => fresh.get(r.id) ?? r), ...got.filter(r => !known.has(r.id))] }
   setMasters(current)
   saved()
-  return got
+  return answer
 }
 
 /** Deletes all of these rows or none. The server refuses a row that another master uses, and says where. */

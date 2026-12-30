@@ -201,13 +201,17 @@ class MasterTests(TestCase):
 
     def test_vendor_password_is_never_shown_or_kept_as_text(self):
         self.copy()
-        code, data = self.save('vendor', {'name': 'Stitch', 'type': 'Stitching', 'phone': '1', 'password': 'secret one'})
+        new = {'name': 'Stitch', 'type': 'Stitching', 'phone': '+91 98765 43210', 'email': 'Stitch@gmail.com', 'password': 'secret one'}
+        code, data = self.save('vendor', new)
         row = data['rows'][0]
-        self.assertEqual((row['id'], row['password']), ('V007', ''))
-        self.assertEqual(self.save('vendor', row | {'phone': '2'})[0], 200)
-        self.assertTrue(check_password('secret one', Vendor.objects.get(pk='V007').password))
-        self.assertNotIn('secret one', json.dumps(self.send('')[1]))
-        self.assertEqual(self.save('vendor', {'name': 'No password', 'type': 'Stitching'})[0], 400)
+        self.assertEqual((row['id'], row['phone'], row['email']), ('V007', '9876543210', 'stitch@gmail.com'))
+        self.assertNotIn('password', row)
+        self.assertFalse(check_password('secret one', Vendor.objects.get(pk='V007').password))  # only a sent one counts
+        for word, more in [('Gmail is blank', {'email': ''}), ('Phone is blank', {'phone': ''}), ('10 digits', {'phone': '12345'}),
+                           ('full mail', {'email': 'ram'}), ('Stitch has the same', {'phone': '09876543210'})]:
+            code, data = self.save('vendor', new | {'name': 'Other', 'phone': '9876543211'} | more)
+            self.assertEqual(code, 400)
+            self.assertIn(word, data['message'])
 
     def test_tables_read_well_and_a_new_name_goes_everywhere(self):
         self.copy()
@@ -336,7 +340,7 @@ class SampleTests(TestCase):
         i5 = to_json([Item.objects.get(pk='i5')], Item)[0]
         save_rows('item', [i5 | {'gsm': '90'}], self.user)
         v1 = to_json([Vendor.objects.get(pk='V001')], Vendor)[0]
-        save_rows('vendor', [v1 | {'password': 'a new one 5'}], self.user)
+        save_rows('vendor', [v1 | {'phone': '9876543210', 'email': 'v1@gmail.com'}], self.user)
         away, stay = find()
         self.assertEqual(stay, {'item': ['Hook 2 x 3'], 'vendor': ['Sample Fabrics'], 'unit': ['mtr', 'pcs'], 'category': ['Lace', 'Hook and eye']})
         for master, codes in away.items():

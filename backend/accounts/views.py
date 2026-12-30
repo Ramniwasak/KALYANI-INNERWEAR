@@ -1,11 +1,10 @@
 """Login, logout and the list of people who may log in.
 
 Every new API view needs a login by itself (see REST_FRAMEWORK in settings.py).
-Only MeView and LoginView are open, because they are used before the login.
+Only MeView, LoginView and the OTP views are open, because they are used before the login. Vendors: see vendors.py.
 """
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
-from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
@@ -17,10 +16,11 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
+from .base import Base, Refused, good_password, mobile
 from .models import UserRight
 from .rights import ALL, COLUMNS, PAGES, complete, my_rights, rights_of
+from .vendors import check_vendor, count_wrong, send_otp, stop_guessing, tries_key, vendor_json, vendor_of
 
 User = get_user_model()
 
@@ -48,24 +48,6 @@ def page(request):
     return response
 
 
-class Refused(Exception):
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.message, self.status = message, status
-
-
-class Base(APIView):
-    def initial(self, request, *args, **kwargs):
-        super().initial(request, *args, **kwargs)
-        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and not isinstance(request.data, dict):
-            raise Refused('Wrong data')
-
-    def handle_exception(self, error):
-        if isinstance(error, Refused):
-            return Response({'message': error.message}, status=error.status)
-        return super().handle_exception(error)
-
-
 def clean_name(value):
     """User names are kept in small letters, because phones write the first letter big."""
     return str(value or '').strip().lower()
@@ -81,31 +63,46 @@ class MeView(Base):
 
     def get(self, request):
         get_token(request)
-        return Response(me_json(request.user) if request.user.is_authenticated else {'user': None, 'admin': False, 'rights': {}})
+        if request.user.is_authenticated:
+            return Response(me_json(request.user))
+        vendor = vendor_of(request)
+        return Response(vendor_json(vendor) if vendor else {'user': None, 'admin': False, 'rights': {}})
 
 
 @method_decorator(csrf_protect, name='dispatch')
 class LoginView(Base):
+    """One login for all. A user is in after this. A vendor types the mobile number, and then still needs the OTP."""
     permission_classes = [AllowAny]
-    TRIES, WAIT = 8, 15 * 60
 
     def post(self, request):
-        name = clean_name(request.data.get('user'))[:150]
-        key = 'login:' + name.encode().hex()
-        tries = cache.get(key, 0)
-        if tries >= self.TRIES:
-            raise Refused('Too many wrong tries. Wait 15 minutes.', 429)
-        # authenticate() also refuses a user who is turned off, with the same answer
-        user = authenticate(request, username=name, password=str(request.data.get('password') or ''))
-        if not user:
-            cache.set(key, tries + 1, self.WAIT)
+        name, password = clean_name(request.data.get('user'))[:150], str(request.data.get('password') or '')
+        phone = '' if User.objects.filter(username=name).exists() else mobile(name)
+        key = tries_key(phone or name)
+        stop_guessing(key)
+        # Both checks also refuse somebody who is turned off or not there, with the same answer
+        who = check_vendor(phone, password) if phone else authenticate(request, username=name, password=password)
+        if not who:
+            count_wrong(key)
             raise Refused('User name or password is wrong.')
         cache.delete(key)
-        login(request, user)
-        return Response(me_json(user))
+        if phone:
+            return Response(send_otp(who))
+        request.session.pop('vendor', None)
+        login(request, who)
+        return Response(me_json(who))
 
 
+class LoggedIn(BasePermission):
+    """A user or a vendor."""
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated) or vendor_of(request) is not None
+
+
+@method_decorator(csrf_protect, name='dispatch')
 class LogoutView(Base):
+    permission_classes = [LoggedIn]
+
     def post(self, request):
         logout(request)
         return Response({})
@@ -133,15 +130,6 @@ def user_json(user, rights=None):
             'lastLogin': user.last_login, 'rights': rights or {}}
 
 
-def set_password(user, password):
-    password = str(password or '')
-    try:
-        validate_password(password, user)
-    except ValidationError as error:
-        raise Refused(' '.join(error.messages))
-    user.set_password(password)
-
-
 class UsersView(Base):
     def get_permissions(self):
         return [ManagesUsers() if self.request.method == 'GET' else IsAdmin()]
@@ -161,7 +149,9 @@ class UsersView(Base):
             user.clean_fields(exclude=['password'])
         except ValidationError:
             raise Refused('User name: use only letters, numbers and . _ - @ + with no space.')
-        set_password(user, request.data.get('password'))
+        if mobile(user.username):
+            raise Refused('A mobile number is the user name of a vendor. Choose another user name.')
+        user.set_password(good_password(request.data.get('password'), user))
         try:
             with transaction.atomic():
                 user.save()
@@ -184,10 +174,10 @@ class UserView(Base):
                 raise Refused('You cannot turn off your own login.')
             user.is_active = active
         if 'password' in request.data:
-            set_password(user, request.data['password'])
+            user.set_password(good_password(request.data['password'], user))
         user.save()
         if 'password' in request.data:
-            cache.delete('login:' + user.get_username().encode().hex())
+            cache.delete(tries_key(user.get_username()))
             if user == request.user:
                 update_session_auth_hash(request, user)
         return Response(user_json(user))

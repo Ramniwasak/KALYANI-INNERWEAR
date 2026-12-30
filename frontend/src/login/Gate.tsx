@@ -6,11 +6,13 @@ import { Btn, Field } from '../components/kit'
 import { keepOnlyMine, leaveAll } from '../layout/workspace'
 import { setRights, type Rights } from '../navigation/modules'
 import logo from './logo.png'
-import { allowed, api, ApiError, forget, ON_WEB, onProblem, why, type Me } from './server'
+import { VendorHome } from './VendorHome'
+import { Otp } from './Otp'
+import { allowed, api, ApiError, forget, ON_WEB, onProblem, why, type Me, type OtpAsked, type Vendor } from './server'
 
 /** connect: the browser will ask for permission, so it waits for a press. off: no server. blocked: permission refused. */
 type State = 'opening' | 'connect' | 'off' | 'blocked' | 'error' | 'login' | 'in'
-interface Person { user: string; admin: boolean; rights: Rights; logout: () => void }
+interface Person { user: string; admin: boolean; rights: Rights; vendor?: Vendor; logout: () => void }
 
 const Who = createContext<Person | null>(null)
 export const usePerson = () => useContext(Who)!
@@ -33,7 +35,7 @@ export const Gate = ({ children }: { children: ReactNode }) => {
   const enter = useCallback((m: Me) => {
     last.current = Date.now()
     if (m.user) {
-      const next = { user: m.user, admin: m.admin, rights: m.rights ?? {} }
+      const next = { user: m.user, admin: m.admin, rights: m.rights ?? {}, vendor: m.vendor }
       if (setRights(next)) keepOnlyMine()
       setMe(next); setState('in')
     } else { forget(); setState('login') }
@@ -101,7 +103,7 @@ export const Gate = ({ children }: { children: ReactNode }) => {
         {state !== 'opening' && <Btn kind="primary" onClick={again} disabled={busy}>{busy ? 'Connecting…' : state === 'connect' ? 'Connect' : 'Try again'}</Btn>}
       </section>}
     </main>}
-    {me && <Activity key={me.user} mode={inside ? 'visible' : 'hidden'}><Who.Provider value={{ ...me, logout }}>{children}</Who.Provider></Activity>}
+    {me && <Activity key={me.user} mode={inside ? 'visible' : 'hidden'}><Who.Provider value={{ ...me, logout }}>{me.vendor ? <VendorHome vendor={me.vendor} logout={logout} /> : children}</Who.Provider></Activity>}
   </>
 }
 
@@ -111,23 +113,28 @@ const Login = ({ done }: { done: (me: Me) => void }) => {
   const [show, setShow] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [asked, setAsked] = useState<OtpAsked>()
   const secret = useRef<HTMLInputElement>(null)
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!user.trim() || !password) return setError('Type your user name and password.')
     setBusy(true); setError('')
-    try { done(await api<Me>('login', 'POST', { user, password })) } catch (x) { setError(why(x)); setBusy(false); secret.current?.select() }
+    try {
+      const got = await api<Me | OtpAsked>('login', 'POST', { user, password })
+      if ('otp' in got) { setAsked(got); setPassword(''); setBusy(false) } else done(got)
+    } catch (x) { setError(why(x)); setBusy(false); secret.current?.select() }
   }
+  if (asked) return <Otp key={asked.otp} asked={asked} again={setAsked} done={done} back={() => setAsked(undefined)} />
   const plain = { autoCapitalize: 'none', spellCheck: false }
   return (
     <form className="gate-box" onSubmit={submit} noValidate>
       <h1>Login</h1>
       {error && <p className="note bad" role="alert">{error}</p>}
-      <Field label="User name">{id => <OutlinedInput id={id} fullWidth autoFocus autoComplete="username" slotProps={{ input: plain }} value={user} onChange={e => setUser(e.target.value)} />}</Field>
+      <Field label="User name" hint="Vendor: your mobile number">{id => <OutlinedInput id={id} fullWidth autoFocus autoComplete="username" slotProps={{ input: plain }} value={user} onChange={e => setUser(e.target.value)} />}</Field>
       <Field label="Password">{id => <OutlinedInput id={id} fullWidth inputRef={secret} type={show ? 'text' : 'password'} autoComplete="current-password" slotProps={{ input: plain }} value={password} onChange={e => setPassword(e.target.value)}
         endAdornment={<button type="button" className="show-secret" aria-label="Show password" aria-pressed={show} onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button>} />}</Field>
       <Btn type="submit" kind="primary" disabled={busy}>{busy ? 'Please wait…' : 'Login'}</Btn>
-      <p className="hint">Forgot your password? Ask the admin for a new one.</p>
+      <p className="hint">Forgot your password? Ask the admin for a new one. Vendor: ask Kalyani.</p>
     </form>
   )
 }

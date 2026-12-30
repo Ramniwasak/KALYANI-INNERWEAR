@@ -1,7 +1,7 @@
-import { Pencil, Trash2 } from 'lucide-react'
+import { KeyRound, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
-import { deleteRows, saveRows } from '../../api/masters'
+import { deleteRows, saveAndMail, saveRows, sendPassword } from '../../api/masters'
 import { say, useData } from '../../api/store'
 import { DataTable, Table } from '../../components/DataTable'
 import { readExcel } from '../../components/excel'
@@ -14,6 +14,8 @@ import { NewArticle } from './article'
 
 /** Masters whose number is shown, with the name of that number. */
 const CODE: Record<string, string> = { vendor: 'Vendor ID', item: 'Item Code', article: 'Item Code', cup: 'Cup Code', colour: 'Colour Code' }
+
+const HINTS: Record<string, string> = { mobile: '10 digits. It is the user name for the vendor login.', mail: 'The password and the OTP go to this address.' }
 
 /** Year first, so that a list sorts right. */
 const when = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : '')
@@ -29,8 +31,10 @@ const Master = ({ def }: { def: MasterDef }) => {
   const editing = open === 'new' ? 'new' : s.masters[def.key].find(r => r.id === open)
   const [uploading, setUploading] = useState(false)
   const [deleting, setDeleting] = useState<Row>()
+  const [sending, setSending] = useState<Row>()
   const may = (right: 'add' | 'update' | 'delete') => !def.readOnly && can(`/masters/${def.key}`, right)
-  const cols = def.fields.filter(f => f.key !== 'password')
+  const cols = def.fields
+  const vendor = def.key === 'vendor'
   const rows = s.masters[def.key]
   const plain = (f: FieldDef, r: Row) => f.kind === 'number' && r[f.key] ? Number(r[f.key]) : fieldText(s, f, r)
   return (
@@ -42,11 +46,13 @@ const Master = ({ def }: { def: MasterDef }) => {
       <DataTable name={def.name} rows={rows} id={r => r.id} empty="This master is empty." onOpen={may('update') ? r => setOpen(r.id) : undefined}
         action={may('update') || may('delete') ? r => <>
           {may('update') && <Btn icon={<Pencil size={16} />} onClick={() => setOpen(r.id)}>Update</Btn>}
+          {vendor && may('update') && <Btn icon={<KeyRound size={16} />} onClick={() => setSending(r)}>Send password</Btn>}
           {may('delete') && <Btn kind="danger" icon={<Trash2 size={16} />} onClick={() => setDeleting(r)}>Delete</Btn>}
         </> : undefined}
-        cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.itemCode ?? r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
+        cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.itemCode ?? r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), ...(vendor ? [{ label: 'Password sent', val: (r: Row) => when(r.passwordSent) || 'Not sent' }] : []), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
       {editing === 'new' && !may('add') || editing && editing !== 'new' && !may('update') ? null : def.key === 'article' && editing === 'new' ? <NewArticle def={def} onClose={() => setOpen('')} /> : editing && <Edit key={open} def={def} row={editing} onClose={() => setOpen('')} />}
       {deleting && <Delete def={def} row={deleting} onClose={() => setDeleting(undefined)} />}
+      {sending && <SendPassword row={sending} onClose={() => setSending(undefined)} />}
       {uploading && <Upload def={def} onClose={() => setUploading(false)} />}
     </Page>
   )
@@ -65,7 +71,8 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
     const rows = [v, ...(everywhere ? alike.map(r => ({ ...r, ...Object.fromEntries(PRICES.map(k => [k, v[k] ?? ''])) })) : [])]
     setBusy(true)
     try {
-      const done = await saveRows(def.key, rows), [made] = done
+      const { rows: done, mail } = await saveAndMail(def.key, rows), [made] = done
+      if (mail) { say(mail.sent ? `${made.name} is saved as ${made.id}. The password was sent to ${mail.sent}.` : `${made.name} is saved as ${made.id}, but the password was not sent. ${mail.problem}`, !mail.sent); return onClose() }
       say(done.length > 1 ? `${plural(done.length, 'line')} saved in the database` : row === 'new' ? `Saved in the database. The ${CODE[def.key] ?? 'code'} is ${made.id}.` : made ? 'Saved in the database' : 'Nothing was changed')
       onClose()
     } catch (e) { say(why(e), true); setBusy(false) }
@@ -79,9 +86,10 @@ const Edit = ({ def, row, onClose }: { def: MasterDef; row: Row | 'new'; onClose
           if (f.kind === 'ref') return <Select key={f.key} {...p} options={s.masters[f.to!].map(o => ({ id: o.id, name: f.to === 'bin' ? `${o.name}` : o.name }))} />
           if (f.kind === 'choice') return <Select key={f.key} {...p} options={f.choices!.map(c => ({ id: c, name: c }))} />
           if (f.kind === 'number') return <Num key={f.key} {...p} />
-          return <Text key={f.key} {...p} suggest={f.suggest ? [...new Set(s.masters[def.key].map(r => r[f.key]).filter(Boolean))] : undefined} hint={f.secret && row !== 'new' ? 'Leave it blank to keep the old one.' : undefined} />
+          return <Text key={f.key} {...p} suggest={f.suggest ? [...new Set(s.masters[def.key].map(r => r[f.key]).filter(Boolean))] : undefined} hint={HINTS[f.check ?? '']} />
         })}
         </div>
+        {def.key === 'vendor' && <p className="hint">{row === 'new' ? 'When you save, the software makes a strong password and sends it to this Gmail.' : 'The password stays as it is. For a new one, press Send password in the list.'}</p>}
         {article && <p className="hint">Barcode, Size, MRP, WSP and Box MRP are only for this size. Article Name, Type, Brand, Article Category and HSN Code change on the whole article. All other details change on every size of {article.itemCode}.</p>}
         {!!alike.length && <Check checked={everywhere} onChange={setEverywhere}>Use these prices for size {article!.size} in all colours and cups of {article!.name}</Check>}
       </Form>
@@ -121,6 +129,24 @@ const Delete = ({ def, row, onClose }: { def: MasterDef; row: Row; onClose: () =
   )
 }
 
+/** Asks first, because the password that the vendor has now stops working. */
+const SendPassword = ({ row, onClose }: { row: Row; onClose: () => void }) => {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const go = async () => {
+    setBusy(true); setError('')
+    try { const { mail } = await sendPassword(row.id); say(`A new password was sent to ${mail?.sent}`); onClose() } catch (e) { setError(why(e)); setBusy(false) }
+  }
+  return (
+    <PopUp title="Send a new password?" onClose={onClose}>
+      <p><b>{row.name}</b> ({row.id}){row.email && <> gets a mail at <b>{row.email}</b></>}</p>
+      <p>The software makes a new strong password. {row.passwordSent && 'The old password stops working.'}</p>
+      {error && <p className="note bad" role="alert">{error}</p>}
+      <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy} onClick={go}>{busy ? 'Sending…' : 'Send password'}</Btn></div>
+    </PopUp>
+  )
+}
+
 const TONE = { New: 'good', Changed: 'wait', Same: 'plain', Wrong: 'bad' } as const
 
 /** Choose a file, see the check report, then save. */
@@ -148,7 +174,7 @@ const Upload = ({ def, onClose }: { def: MasterDef; onClose: () => void }) => {
   const save = n('New') + n('Changed')
   return (
     <FormView title={`Upload ${def.name}`} onClose={onClose}>
-      <p>Columns needed: {def.fields.map(f => f.optional || f.key === 'password' ? `${f.label}${f.optional ? ' (optional)' : ''}` : f.label).join(', ')}. The Excel button of the list gives a sheet with these names.</p>
+      <p>Columns needed: {def.fields.map(f => f.optional ? `${f.label} (optional)` : f.label).join(', ')}.{def.key === 'vendor' && ' New vendors from Excel get their password when you press Send password in the list.'} The Excel button of the list gives a sheet with these names.</p>
       <div className="field"><label htmlFor="file">Excel file (.xlsx)</label><input id="file" type="file" accept=".xlsx" onChange={e => pick(e.target.files?.[0])} /></div>
       {error && <p className="note bad" role="alert">{error}</p>}
       {rows && <>
@@ -156,7 +182,7 @@ const Upload = ({ def, onClose }: { def: MasterDef; onClose: () => void }) => {
         <p>{n('New')} new, {n('Changed')} changed, {n('Same')} same, {n('Wrong')} wrong. Wrong lines are not saved.</p>
         <Table rows={[...rows].sort((a, b) => Number(b.result === 'Wrong') - Number(a.result === 'Wrong')).slice(0, 200)} id={r => String(r.line)} empty="The sheet has no lines." cols={[
           { label: 'Excel row', num: true, cell: r => r.line }, { label: 'Result', cell: r => <Status tone={TONE[r.result]}>{r.result}</Status> },
-          { label: 'Line', cell: r => def.fields.filter(f => f.key !== 'password').map(f => r.cells[f.key]).filter(Boolean).join(', ') }, { label: 'Problem or change', cell: r => r.message },
+          { label: 'Line', cell: r => def.fields.map(f => r.cells[f.key]).filter(Boolean).join(', ') }, { label: 'Problem or change', cell: r => r.message },
         ]} />
         {rows.length > 200 && <p className="hint">First 200 lines are shown.</p>}
         <div className="form-end"><Btn kind="primary" disabled={!save || busy} onClick={store}>{busy ? 'Saving…' : `Save ${plural(save, 'line')}`}</Btn></div>

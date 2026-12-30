@@ -189,3 +189,6 @@ fieldset { border: 0; padding: 0; margin: 0 }
   body.print-po > :not(.print-sheet) { display: none !important } body.print-po .print-sheet { display: block } .print-sheet .po-sheet { font-size: 10pt } .print-sheet.half .po-sheet { font-size: 8pt } .print-sheet.half .po-sheet table { font-size: 7.5pt !important } .print-sheet.half .po-sheet > header img { width: 90px } .print-sheet.half .po-sheet > .po-sign { margin-top: 20px } .print-sheet .po-scroll { overflow: visible } .print-sheet :is(th, dt, dd) { font-size: inherit } .print-sheet .po-net { font-size: 1.2em } .print-sheet :is(td, th) { overflow-wrap: break-word } .print-sheet :is(th, .num, .po-fix) { white-space: nowrap !important } .print-sheet .po-sheet table { font-size: 8.5pt } .print-sheet .po-sheet tr > * { padding: 3px 4px !important }
   body.print-labels > :not(.print-sheet) { display: none !important } body.print-labels .print-sheet { display: block } body.print-labels .labels { display: block } body.print-labels .label { border: 0; break-after: page }
 }
+.otp-more { display: flex; justify-content: center; gap: 8px; margin-top: 12px }
+.steps { list-style: decimal; margin: 12px 0; padding-left: 22px } .steps li { margin: 6px 0 }
+.gate-box .facts { margin-top: 16px }

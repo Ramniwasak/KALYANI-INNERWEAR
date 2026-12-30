@@ -46,7 +46,7 @@ Change data only in the software, not in Workbench, or its checks are skipped. T
 
 `backend/masters/models.py` has the tables, `frontend/src/domain/masters.ts` the screens: a new field goes in both, and a new master also in `SHEETS` in `frontend/src/navigation/modules.ts`. A test checks that. `python manage.py make_tables` adds missing tables and columns; it is used in place of Django's `migrate`, which would add tables of its own. When the screens need something new from the server, raise `LEVEL` on both sides: the page then asks for the new laptop version instead of losing data.
 
-Vendor passwords are kept only as a hash. Open logins are kept in the memory of the server, so a restart asks everybody to log in again, and the server must be one process.
+Open logins are kept in the memory of the server, so a restart asks everybody to log in again, and the server must be one process.
 
 ## Rights
 
@@ -68,7 +68,18 @@ The other pages of the tab Purchase still use sample data and are hidden: see `L
 - 8 wrong tries on one user name stop that name for 15 minutes.
 - A login ends 12 hours after the last use. A new password or turning a user off ends that person's open logins at once.
 - Every new API view needs a login by default. Only `me` and `login` are open.
+- A user name that is a mobile number is always a vendor, see below.
 - `ADMIN_USER` and `ADMIN_PASSWORD` make the first user only. If the admin password is lost: `python manage.py changepassword NAME`, with `DATABASE_URL` set.
+
+## Vendor login
+
+`backend/accounts/vendors.py`. A vendor is a row of the Vendor master, not a line in `users`. The user name is the phone number, 10 digits, different for each vendor.
+
+- A new vendor gets a strong password by mail at once. When the mail does not go, the vendor is saved anyway. Send password in the list makes a new one later, also for vendors from Excel. Only a hash is kept, and `vendors.password_sent_on` says when the last one was sent.
+- Login: phone number, password, then an OTP that comes by Gmail. An OTP is valid for 10 minutes, for 5 tries and for one login. At most 5 OTPs in an hour.
+- The login of a vendor stands apart from users in the session, so every view for users refuses a vendor. A new view for vendors needs `IsVendor` and may show only what belongs to `request.vendor`. For now a vendor sees only the own details and can change the password.
+- The Gmail that sends the mails is set by the main admin in Manage users, Sending Gmail. It needs a Google app password. Both are in `data/mail.json` on the laptop (`mail.local` in this folder while programming, which git ignores), never in the database or this repository.
+- The server is on one laptop, so vendors cannot reach the login from outside until it is hosted.
 
 ## Put it in the cloud
 
