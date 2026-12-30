@@ -58,7 +58,7 @@ A row that another master uses cannot be deleted. A deleted number can be given 
 
 ## Purchase order
 
-`backend/purchase/` has the server part, `frontend/src/modules/purchase/po*.tsx` the screens. `purchase_orders` has one line for each PO, `purchase_order_items` one for each item on it. Numbers look like DEC26/0001 and start again each month. Needs approval, Approved, Sent or Destroyed: a PO can be changed only while it needs approval, and only an admin of the page approves, destroys or takes back. "Mark as sent" is only a mark, nothing is sent by the software. Vendor and item follow a new name in their master; the other details of the item are copied into the PO and stay as they were. Money is counted in whole paisa, the same way in `purchase/views.py` and `domain/po.ts`; both tests use the same numbers.
+`backend/purchase/` has the server part, `frontend/src/modules/purchase/po*.tsx` the screens. `purchase_orders` has one line for each PO, `purchase_order_items` one for each item on it. Numbers look like DEC26/0001 and start again each month. Needs approval, Approved, Sent or Destroyed: a PO can be changed only while it needs approval, and only an admin of the page approves, destroys or takes back. "Mark as sent" sends no mail, but it puts the PO into the vendor login. Vendor and item follow a new name in their master; the other details of the item are copied into the PO and stay as they were. Money is counted in whole paisa, the same way in `purchase/views.py` and `domain/po.ts`; both tests use the same numbers.
 
 The other pages of the tab Purchase still use sample data and are hidden: see `LATER` in `modules.ts`.
 
@@ -77,7 +77,8 @@ The other pages of the tab Purchase still use sample data and are hidden: see `L
 
 - A new vendor gets a strong password by mail at once. When the mail does not go, the vendor is saved anyway. Send password in the list makes a new one later, also for vendors from Excel. Only a hash is kept, and `vendors.password_sent_on` says when the last one was sent.
 - Login: phone number, password, then an OTP that comes by Gmail. An OTP is valid for 10 minutes, for 5 tries and for one login. At most 5 OTPs in an hour.
-- The login of a vendor stands apart from users in the session, so every view for users refuses a vendor. A new view for vendors needs `IsVendor` and may show only what belongs to `request.vendor`. For now a vendor sees only the own details and can change the password.
+- The login of a vendor stands apart from users in the session, so every view for users refuses a vendor. A new view for vendors needs `IsVendor` and may show only what belongs to `request.vendor`.
+- After the login a vendor sees the own POs that were marked as sent (`backend/purchase/vendor.py`), without rates, amounts and the article. The vendor sets Accept or Reject, then Process, Done, and Dispatch in parts. This is only information in `purchase_orders.vendor_status` and `purchase_order_items.vendor_dispatched_qty` and never changes stock. Take back clears it.
 - The Gmail that sends the mails is set by the main admin in Manage users, Sending Gmail. It needs a Google app password. The software tries port 587 and then 465, and an error names the cause (`reason` in `mail.py`). `google-roots.pem` has the root certificates of Google, because Python on Windows does not always know them. The address and the password are in `data/mail.json` on the laptop (`mail.local` in this folder while programming, which git ignores), never in the database or this repository.
 - The server is on one laptop, so vendors cannot reach the login from outside until it is hosted.
 

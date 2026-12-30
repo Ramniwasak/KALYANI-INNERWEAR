@@ -1,26 +1,30 @@
 import OutlinedInput from '@mui/material/OutlinedInput'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Btn, Facts, Field } from '../components/kit'
+import { say } from '../api/store'
+import { Btn, Facts, Field, PopUp, ToastBox } from '../components/kit'
+import { VendorOrders } from '../modules/vendor/VendorOrders'
 import logo from './logo.png'
 import { api, why, type Vendor } from './server'
 
-/** All that a vendor sees after the login for now: the own details, and a form to change the password. */
+/** What a vendor sees after the login: the own orders. The own details and the password are behind a button. */
 export const VendorHome = ({ vendor, logout }: { vendor: Vendor; logout: () => void }) => {
-  const [changing, setChanging] = useState(false)
-  const [done, setDone] = useState(false)
+  const [open, setOpen] = useState<'details' | 'password'>()
   useEffect(() => { document.title = `${vendor.name} · Kalyani` }, [vendor.name])
+  if (open === 'password') return <main className="gate">
+    <img src={logo} width="442" height="198" alt="Kalyani, Comfort Within" />
+    <ChangePassword phone={vendor.phone} onClose={ok => { setOpen(undefined); if (ok) say('Your new password is saved. Use it from the next login.') }} />
+  </main>
   return (
-    <main className="gate">
-      <img src={logo} width="442" height="198" alt="Kalyani, Comfort Within" />
-      {changing ? <ChangePassword phone={vendor.phone} onClose={ok => { setChanging(false); setDone(ok) }} /> : <section className="gate-box">
-        <h1>{vendor.name}</h1>
-        {done && <p className="note" role="status">Your new password is saved. Use it from the next login.</p>}
-        <Facts facts={[['Vendor ID', vendor.id], ['Work', vendor.work], ['Phone', vendor.phone], ['Gmail', vendor.email]]} />
+    <div className="vendor">
+      <header className="vendor-bar"><img src={logo} width="442" height="198" alt="Kalyani" /><span>{vendor.name}</span><Btn onClick={() => setOpen('details')}>My details</Btn><Btn onClick={logout}>Logout</Btn></header>
+      <main><VendorOrders vendor={vendor} /></main>
+      {open === 'details' && <PopUp title="My details" onClose={() => setOpen(undefined)}>
+        <Facts facts={[['Name', vendor.name], ['Vendor ID', vendor.id], ['Work', vendor.work], ['Phone', vendor.phone], ['Gmail', vendor.email]]} />
         <p className="hint">Is something wrong here? Tell Kalyani.</p>
-        <Btn kind="primary" onClick={() => { setDone(false); setChanging(true) }}>Change password</Btn>
-        <div className="otp-more"><Btn kind="quiet" onClick={logout}>Logout</Btn></div>
-      </section>}
-    </main>
+        <div className="form-end"><Btn kind="primary" onClick={() => setOpen('password')}>Change password</Btn></div>
+      </PopUp>}
+      <ToastBox />
+    </div>
   )
 }
 

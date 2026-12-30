@@ -1,13 +1,15 @@
 /** Purchase orders as the server gives them. Every number comes as text, so that nothing is rounded on the way. */
 export interface PoLine {
   item: string; itemName: string; technicalName: string; category: string; gsm: string; width: string; unit: string
-  article: string; qty: string; rate: string; gst: string; amount: string; remarks: string
+  article: string; qty: string; rate: string; gst: string; amount: string; remarks: string; dispatched: string
 }
 export type PoStatus = 'Needs approval' | 'Approved' | 'Sent' | 'Destroyed'
+/** Blank: the vendor has not answered yet. */
+export type VendorStatus = '' | 'Accept' | 'Reject' | 'Process' | 'Done' | 'Dispatch'
 export interface Po {
   id: string; date: string; vendor: string; vendorName: string; delivery: string; remarks: string; terms: string
   totalQty: string; subTotal: string; gstAmt: string; freight: string; netTotal: string
-  status: PoStatus; madeBy: string; approvedBy: string; approvedOn: string; savedBy: string; savedOn: string; lines: PoLine[]
+  status: PoStatus; madeBy: string; approvedBy: string; approvedOn: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusOn: string; savedBy: string; savedOn: string; lines: PoLine[]
 }
 export interface PoItem { id: string; name: string; technicalName: string; category: string; gsm: string; width: string; unit: string; gst: string; active: boolean }
 /** What the form can choose from. */
@@ -40,6 +42,14 @@ export const qtyByUnit = (lines: { qty: string; unit: string }[]): string => {
   for (const l of lines) if (Number(l.qty)) sums.set(l.unit, (sums.get(l.unit) ?? 0n) + whole(l.qty, 3))
   return [...sums].map(([unit, n]) => `${(Number(n) / 1000).toLocaleString('en-IN', { maximumFractionDigits: 3 })} ${unit}`.trim()).join(' + ')
 }
+
+/** What the vendor still has to send of a line, exact to the third digit. */
+export const balanceOf = (l: { qty: string; dispatched: string }): string => {
+  const left = whole(l.qty, 3) - whole(l.dispatched, 3)
+  return left > 0n ? String(Number(left) / 1000) : '0'
+}
+/** Did the vendor send a part, but not all? */
+export const inParts = (lines: { qty: string; dispatched: string }[]): boolean => lines.some(l => Number(l.dispatched) > 0) && lines.some(l => balanceOf(l) !== '0')
 
 /** The rate of this item on the newest PO of this vendor. `orders` has the newest first. */
 export const lastRate = (orders: Po[], vendor: string, item: string): string => {
