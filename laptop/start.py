@@ -186,7 +186,8 @@ def main():
     from server.wsgi import application
     print(f'\nKalyani is running: {URL}\nFrom the web, on this laptop: {WEB_PAGE}\nKeep this window open. Close it to stop the software.')
     threading.Timer(1.5, webbrowser.open, [URL]).start()
-    serve(application, host='127.0.0.1', port=8770)
+    # The link for other devices (accounts/outside.py) comes from this computer too, and says that it was https outside
+    serve(application, host='127.0.0.1', port=8770, threads=8, trusted_proxy='127.0.0.1', trusted_proxy_headers={'x-forwarded-proto'})
 
 
 try:
