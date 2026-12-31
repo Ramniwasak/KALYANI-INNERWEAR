@@ -21,7 +21,7 @@ from rest_framework.response import Response
 from masters.models import Vendor
 
 from .base import Base, Refused, good_password
-from .mail import send
+from .mail import WrongAddress, send
 
 VALID, TRIES = 10 * 60, 5  # an OTP
 MOST, HOUR = 5, 60 * 60  # OTPs for one vendor in an hour
@@ -38,35 +38,71 @@ def new_password():
     return ''.join(letters)
 
 
-def send_password(code):
-    """Makes a new strong password and mails it. The old one stays when the mail cannot be sent.
+def people(vendor):
+    """Everybody of a vendor who can get the login: key -> who it is, name, mobile number, Gmail."""
+    found = {'vendor': ('Vendor', vendor.name, vendor.phone, vendor.email)}
+    for i in (1, 2, 3):
+        found[f'c{i}'] = (f'Coordinator {i}', *(getattr(vendor, f'c{i}{x}') for x in ('Name', 'Phone', 'Email')))
+    found['owner'] = ('Owner', vendor.ownerName, vendor.ownerPhone, vendor.ownerEmail)
+    return {key: p for key, p in found.items() if p[1] and (p[2] or p[3])}
 
-    The answer has the same text for WhatsApp, which a person of the office sends from the own WhatsApp. This is the only
-    time that the password leaves the server in an answer. Only a hash is kept.
+
+def password_text(vendor, key, name, password):
+    own = key == 'vendor'
+    return f'''Hello {name},
+
+This is {"your login" if own else f"the login of {vendor.name}"} for the Kalyani software.
+
+User name: {vendor.phone} ({"your" if own else "the"} mobile number{"" if own else f" of {vendor.name}"})
+Password: {password}
+
+After the password, an OTP comes to {"your" if own else "the"} Gmail {vendor.email} each time you log in.
+You can change the password after the login. Do not share the password or the OTP with anybody.
+
+Kalyani
+'''
+
+
+def send_password(code, share=None):
+    """Makes a new strong password and mails it to the people in `share` (keys of `people`). Without it, to the vendor.
+
+    The old password stays when no mail can be sent. Somebody without a Gmail gets it only on WhatsApp. The answer has
+    the text for WhatsApp, which a person of the office sends from the own WhatsApp. This is the only time that the
+    password leaves the server in an answer. Only a hash is kept.
     """
     vendor = Vendor.objects.filter(code=code).first()
     if not vendor:
         raise Refused('This vendor is not there any more.')
     if not vendor.phone or not vendor.email:
         raise Refused(f'{vendor.name} has no mobile number or Gmail yet. Press Update and fill them first.')
+    everybody = people(vendor)
+    share = ['vendor'] if share is None else share
+    if not isinstance(share, list) or not share or any(not isinstance(k, str) or k not in everybody for k in share):
+        raise Refused('Choose who gets the password. Each one needs a name, and a mobile number or Gmail.')
     password = new_password()
-    text = f'''Hello {vendor.name},
-
-This is your login for the Kalyani software.
-
-User name: {vendor.phone} (your mobile number)
-Password: {password}
-
-After the password, an OTP comes to your Gmail {vendor.email} each time you log in.
-You can change the password after the login. Do not share the password or the OTP with anybody.
-
-Kalyani
-'''
-    send(vendor.email, 'Your Kalyani vendor login', text)
+    got, problems, stop = set(), {}, None
+    for key in dict.fromkeys(share):
+        _, name, _, email = everybody[key]
+        if not email or email in got or email in problems:
+            continue
+        if stop:  # the connection does not work, so do not wait for it again
+            problems[email] = stop
+            continue
+        try:
+            send(email, 'Your Kalyani vendor login', password_text(vendor, key, name, password))
+            got.add(email)
+        except Refused as error:
+            problems[email] = error.message
+            stop = None if isinstance(error, WrongAddress) else error.message
+    if problems and not got:
+        raise Refused(next(iter(problems.values())))
     # Only these two columns, so that a change of the row by somebody else meanwhile stays
     Vendor.objects.filter(code=code).update(password=make_password(password), passwordSent=timezone.now())
     cache.delete(tries_key(vendor.phone))
-    return {'sent': vendor.email, 'whatsapp': {'to': '91' + vendor.phone, 'text': text.strip()}}
+    return {'people': [{
+        'key': key, 'who': who, 'name': name, 'email': email, 'mailed': email in got, 'problem': problems.get(email, ''),
+        'to': phone and '91' + phone, 'text': password_text(vendor, key, name, password).strip(),
+    } for key, (who, name, phone, email) in everybody.items() if key in share]}
 
 
 def tries_key(name):

@@ -136,8 +136,8 @@ export const Field = ({ label, children, hint }: { label: string; children: (id:
   return <div className="field"><label htmlFor={id}>{label}</label>{children(id)}{hint && <small>{hint}</small>}</div>
 }
 
-export const Text = ({ label, value, onChange, type = 'text', hint, auto, suggest }: { label: string; value: string; onChange: (v: string) => void; type?: string; hint?: ReactNode; auto?: boolean; suggest?: string[] }) => (
-  <Field label={label} hint={hint}>{id => <><OutlinedInput size="small" fullWidth id={id} type={type} autoFocus={auto} autoComplete="off" slotProps={{ input: { list: suggest && `${id}-list` } }} value={value} onChange={e => onChange(e.target.value)} />{suggest && <datalist id={`${id}-list`}>{suggest.map(x => <option key={x} value={x} />)}</datalist>}</>}</Field>
+export const Text = ({ label, value, onChange, type = 'text', hint, auto, suggest, max }: { label: string; value: string; onChange: (v: string) => void; type?: string; hint?: ReactNode; auto?: boolean; suggest?: string[]; max?: string }) => (
+  <Field label={label} hint={hint}>{id => <><OutlinedInput size="small" fullWidth id={id} type={type} autoFocus={auto} autoComplete="off" slotProps={{ input: { list: suggest && `${id}-list`, max } }} value={value} onChange={e => onChange(e.target.value)} />{suggest && <datalist id={`${id}-list`}>{suggest.map(x => <option key={x} value={x} />)}</datalist>}</>}</Field>
 )
 export const Num = ({ label, value, onChange, unit, hint }: { label: string; value: string; onChange: (v: string) => void; unit?: string; hint?: ReactNode }) => (
   <Field label={unit ? `${label} (${unit})` : label} hint={hint}>{id => <OutlinedInput size="small" fullWidth id={id} type="number" slotProps={{ input: { inputMode: 'decimal', min: 0, step: 'any' } }} value={value} onChange={e => onChange(e.target.value)} />}</Field>

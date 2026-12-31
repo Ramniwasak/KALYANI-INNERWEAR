@@ -38,6 +38,10 @@ def account():
         return None
 
 
+class WrongAddress(Refused):
+    """Gmail works, but not for this one address."""
+
+
 class LoginCut(smtplib.SMTPServerDisconnected):
     """Gmail closed the line in answer to the login."""
 
@@ -143,7 +147,7 @@ def send(to, subject, text, by=None, pdf=None):
     try:
         mail.send()
     except smtplib.SMTPRecipientsRefused as error:
-        raise Refused(f'Gmail does not accept the address {to}.') from error
+        raise WrongAddress(f'Gmail does not accept the address {to}.') from error
     except (smtplib.SMTPException, OSError) as error:
         raise Refused(reason([error])) from error
     finally:

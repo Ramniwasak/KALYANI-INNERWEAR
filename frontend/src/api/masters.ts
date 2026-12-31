@@ -10,7 +10,7 @@ import { browserState, saved, setMasters } from './store'
 type Masters = State['masters']
 
 /** The server these screens need: LEVEL in backend/masters/views.py. An older one would drop the new fields without a word. */
-const LEVEL = 15
+const LEVEL = 16
 
 let current: Masters | undefined
 let saves = 0
@@ -25,14 +25,14 @@ export const loadMasters = async (): Promise<boolean> => {
   return Object.values(masters).some(rows => rows.length)
 }
 
-/** What happened to the mail with the password of a vendor: sent to this address, or why not. WhatsApp gets the same text, but a person sends it. */
-export interface Mail { sent?: string; problem?: string; whatsapp?: { to: string; text: string } }
+/** The password of a vendor went to these people, or why to nobody. WhatsApp gets the same text, but a person sends it. */
+export interface Mail { problem?: string; people?: { key: string; who: string; name: string; email: string; mailed: boolean; problem: string; to: string; text: string }[] }
 
 /** Saves all rows or none, and gives them back as they are in the database. */
 export const saveRows = async (master: string, rows: Record<string, string>[]): Promise<Row[]> => (await saveAndMail(master, rows)).rows
-export const saveAndMail = async (master: string, rows: Record<string, string>[]) => keep(master, await api<{ rows: Row[]; mail?: Mail }>(`masters/${master}`, 'POST', { rows }))
-/** The server makes a new password for a vendor and mails it. */
-export const sendPassword = async (id: string) => keep('vendor', await api<{ rows: Row[]; mail?: Mail }>('masters/vendor/password', 'POST', { id }))
+export const saveAndMail = async (master: string, rows: Record<string, string>[], share?: string[]) => keep(master, await api<{ rows: Row[]; mail?: Mail }>(`masters/${master}`, 'POST', { rows, share }))
+/** The server makes a new password for a vendor and mails it to these people. */
+export const sendPassword = async (id: string, share: string[]) => keep('vendor', await api<{ rows: Row[]; mail?: Mail }>('masters/vendor/password', 'POST', { id, share }))
 
 const keep = <T extends { rows: Row[] }>(master: string, answer: T): T => {
   const got = answer.rows
