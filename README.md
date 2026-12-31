@@ -6,7 +6,7 @@ Production software for Kalyani. A web app for phones and computers.
 
 **Live page:** https://ramniwasak.github.io/KALYANI-INNERWEAR/ . GitHub Pages only gives the screens. The login is checked by the server on the laptop (see below), so for now the page works only on that laptop, while the server runs there.
 
-GitHub Pages shows the files in the top folder: `index.html`, `assets/`, the icons, `manifest.webmanifest`, `sw.js` and `.nojekyll`. `npm run build` in `frontend/` writes them. Do not move or delete them, or the live page stops.
+GitHub Pages shows the files in the top folder: `index.html`, `assets/`, the icons, `manifest.webmanifest`, `sw.js`, `privacy.html` (Google asks for it) and `.nojekyll`. `npm run build` in `frontend/` writes them. Do not move or delete them, or the live page stops.
 
 This repository is public. Never put real business data, passwords, keys or a database address in it.
 
@@ -36,7 +36,7 @@ Checks: `python manage.py test` in `backend/`, and `npm test` in `frontend/`.
 
 `sh laptop/build.sh OUT` makes `Start Kalyani.bat` and `kalyani-app.zip` in the folder OUT. Copy both to the laptop and double-click the first. It carries its own Python. The data goes to the MySQL on that laptop, in a new database `kalyani_test`. The first start asks for the MySQL root password once, makes the database and a MySQL user for it, and does not keep the root password. The passwords it needs later stay in the folder `data` beside the start file, never in this repository. Only that laptop can open the software, at http://127.0.0.1:8770 or on the live page. The server answers no other web address (`WEB_ORIGIN`, `backend/accounts/web.py`).
 
-For testing with other people, the main admin can press Manage users > Open for others (`backend/accounts/outside.py`). It runs cloudflared, checked by its SHA-256, and gives a free https address on trycloudflare.com that opens this server only, never MySQL. It is off at every start, and the address is a new one each time.
+For testing with other people, the main admin can press Manage users > Open for others (`backend/accounts/outside.py`). It gives the fixed https domain of a free ngrok account, which opens this server only, never MySQL. ngrok's Python library is downloaded once and checked by its SHA-256. The token is typed once in the software and stays in `data/link/ngrok.json`. The link stays on until the admin turns it off, so after an update the same link opens again.
 
 After a change, raise `laptop/version.txt`, build again and commit. The build also writes `laptop/update/`, which the live page serves: from version 6 on, Start Kalyani looks there first and offers a newer version. It gets it only when the person types y. So whoever can push to this repository decides what runs on the laptops. A change of Python or `laptop/requirements.txt` still needs the two files copied by hand.
 
