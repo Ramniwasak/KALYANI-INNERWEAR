@@ -13,6 +13,8 @@ export interface PageDef {
   count?: (s: State) => number
   /** Reports that belong to this step, as in the workflow diagram. */
   reports?: string[]
+  /** Pages with the same word here are one line in the menus, and tabs on the page. */
+  tabs?: string
   /** The data comes from the FG software. */
   fg?: boolean
   /** The meaning is not agreed yet. The text is our guess. */
@@ -30,8 +32,13 @@ const page = (path: string, name: string, more: Omit<PageDef, 'path' | 'name'> =
 const rep = (id: string, name: string): PageDef => page(`/reports/${id}`, name)
 const ask = (path: string, name: string, confirm: string, more = {}): PageDef => page(path, name, { confirm, ...more })
 /** Only these masters have a table in the database for now, so only these are shown. The others are in the lists below. */
-export const SHEETS = ['item', 'vendor', 'category', 'colour', 'unit', 'warehouse', 'bin', 'table', 'cup', 'brand', 'article', 'fgCategory']
-const masters = (name: string, keys: string): SubTab => sub(name, ...keys.split(' ').filter(k => SHEETS.includes(k)).map(k => page(`/masters/${k}`, MASTERS.find(m => m.key === k)!.name)))
+export const SHEETS = ['item', 'vendor', 'itemType', 'category', 'subCategory', 'colour', 'unit', 'warehouse', 'bin', 'table', 'cup', 'brand', 'article', 'fgCategory']
+/** The three levels of raw material are tabs of one page. */
+const LEVELS = ['itemType', 'category', 'subCategory']
+const masters = (name: string, keys: string): SubTab => sub(name, ...keys.split(' ').filter(k => SHEETS.includes(k)).map(k => page(`/masters/${k}`, MASTERS.find(m => m.key === k)!.name, LEVELS.includes(k) ? { tabs: 'Category' } : {})))
+/** The lines of a menu: pages that are tabs of one page are one line, which opens the first of them. */
+export const linesOf = (sub: SubTab): PageDef[] => sub.pages.filter((p, i, all) => !p.tabs || all.findIndex(x => x.tabs === p.tabs) === i)
+export const tabsOf = (at: Place | undefined): PageDef[] => (at?.page.tabs ? at.sub.pages.filter(p => p.tabs === at.page.tabs) : [])
 
 /**
  * Only these main tabs are shown for now. Their pages, links, search results and phone buttons all follow this list.
@@ -47,7 +54,7 @@ const USERS = '/users'
 export const ALL_MODULES: MainTab[] = [
   { name: 'Dashboard', subs: [sub('Overview', page('/', 'Overview')), sub('Pending tasks', page('/pending', 'Pending tasks')), sub('Notifications', page('/notifications', 'Notifications'))] },
   { name: 'Masters', subs: [
-    masters('General', 'item vendor category colour unit warehouse bin table cup brand terms'),
+    masters('General', 'item vendor itemType category subCategory colour unit warehouse bin table cup brand terms'),
     masters('Finished goods', 'article fgCategory size season msl restriction barcode'),
     masters('BOM', 'bomFabric cutRatio bomJob bomMaterial'),
     masters('Rates', 'vendorRate jobRate stitchRate'),

@@ -14,7 +14,7 @@ from django.test import TestCase, override_settings
 
 from accounts.models import UserRight
 from masters.models import Article, Item, Vendor
-from masters.views import save_rows, stamp
+from masters.views import save_rows, stamp, to_json
 from .models import PurchaseOrder, PurchaseOrderItem
 from .views import next_number
 
@@ -37,7 +37,7 @@ class Orders(TestCase):
 
         def make(master, *rows):
             return [r.code for r in save_rows(master, list(rows), self.boss)]
-        [cat], [unit, pcs], [colour], [art] = make('category', {'name': 'Net'}), make('unit', {'name': 'KG'}, {'name': 'PCS'}), make('colour', {'name': 'Red'}), make('fgCategory', {'name': 'Bra'})
+        [cat], [unit, pcs], [colour], [art] = make('category', {'name': 'Net', 'itemType': make('itemType', {'name': 'Fabric'})[0]}), make('unit', {'name': 'KG'}, {'name': 'PCS'}), make('colour', {'name': 'Red'}), make('fgCategory', {'name': 'Bra'})
         self.net, self.hook = make('item', {'name': 'Power net', 'category': cat, 'unit': unit, 'gsm': '180', 'gst': '5'},
                                    {'name': 'Hook', 'category': cat, 'unit': pcs, 'gst': '12'})
         person = {'c1Name': 'Asha', 'c1Phone': '9811111111', 'c1Role': 'Manager'}
@@ -73,11 +73,21 @@ class OrderTests(Orders):
         self.assertEqual([o[k] for k in ('id', 'status', 'totalQty', 'subTotal', 'gstAmt', 'netTotal', 'vendorName', 'madeBy')],
                          ['DEC26/0001', 'Needs approval', '453.5', '29724.44', '1494.03', '31368.47', 'Fabrics Ltd', 'boss'])
         line = PurchaseOrderItem.objects.get(line=1)
-        self.assertEqual((line.itemCode, line.item_id, line.gsm, line.unit, line.article, line.amount), (self.net, 'Power net', '180', 'KG', 'KRISTEN', Decimal('29612.88')))
+        self.assertEqual((line.item_id, line.itemName, line.gsm, line.unit, line.article, line.amount), (self.net, 'Power net', '180', 'KG', 'KRISTEN', Decimal('29612.88')))
         self.assertEqual(self.send('orders')[1]['orders'], [o])
         self.assertEqual(self.make()['id'], 'DEC26/0002')
         self.assertEqual(self.make(date='2027-01-02')['id'], 'JAN27/0001')
         self.assertEqual(next_number(date(2026, 12, 1)), 'DEC26/0003')
+
+    def test_one_item_in_two_colours(self):
+        row, = to_json(Item.objects.filter(pk=self.net), Item)
+        blue, = save_rows('colour', [{'name': 'Blue'}], self.boss)
+        blue, = save_rows('item', [{**row, 'id': '', 'savedOn': '', 'colour': blue.code}], self.boss)
+        o = self.make(lines=[{'item': i, 'qty': '1', 'rate': '1'} for i in (blue.code, self.net)])
+        self.assertEqual([(x['item'], x['itemName'], x['colour']) for x in o['lines']], [(blue.code, 'Power net', 'Blue'), (self.net, 'Power net', '')])
+        self.assertIn(('Power net', 'Blue'), [(i['name'], i['colour']) for i in self.send('orders')[1]['lists']['items']])
+        save_rows('item', [{**to_json([blue], Item)[0], 'name': 'Net B'}], self.boss)  # only the line of this colour follows
+        self.assertEqual([x['itemName'] for x in self.send('orders')[1]['orders'][0]['lines']], ['Net B', 'Power net'])
 
     def test_change(self):
         o = self.make()

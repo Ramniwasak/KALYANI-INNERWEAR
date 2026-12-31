@@ -1,6 +1,6 @@
 /** Purchase orders as the server gives them. Every number comes as text, so that nothing is rounded on the way. */
 export interface PoLine {
-  item: string; itemName: string; technicalName: string; category: string; gsm: string; width: string; unit: string
+  item: string; itemName: string; colour: string; technicalName: string; category: string; gsm: string; width: string; unit: string
   article: string; qty: string; rate: string; gst: string; amount: string; remarks: string; dispatched: string
 }
 export type PoStatus = 'Needs approval' | 'Approved' | 'Sent' | 'Destroyed'
@@ -11,7 +11,9 @@ export interface Po {
   totalQty: string; subTotal: string; gstAmt: string; freight: string; netTotal: string
   status: PoStatus; madeBy: string; approvedBy: string; approvedOn: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusBy: string; vendorStatusOn: string; savedBy: string; savedOn: string; lines: PoLine[]
 }
-export interface PoItem { id: string; name: string; technicalName: string; category: string; gsm: string; width: string; unit: string; gst: string }
+export interface PoItem { id: string; name: string; colour: string; technicalName: string; category: string; gsm: string; width: string; unit: string; gst: string }
+/** One item name can be there in many colours. An older name may have its colour inside already. */
+export const withColour = (name: string, colour: string | undefined): string => (colour && !name.toLowerCase().includes(colour.toLowerCase()) ? `${name}, ${colour}` : name)
 /** What the form can choose from. */
 export interface PoLists { vendors: { id: string; name: string; phone: string; email: string }[]; items: PoItem[]; articles: string[] }
 /** A line while it is typed. */
@@ -67,7 +69,7 @@ const MOST_LINES = 15
 /** The WhatsApp message to the vendor. Rates are only on the PO copy. */
 export const poMessage = (o: Pick<Po, 'id' | 'date' | 'delivery' | 'vendorName' | 'lines'>): string => [
   `Hello ${o.vendorName},`, '', `Please find our Purchase Order ${o.id} of ${dayText(o.date)}.`, '',
-  ...o.lines.slice(0, MOST_LINES).map((l, i) => `${i + 1}. ${l.itemName}: ${qtyByUnit([l])}`), ...(o.lines.length > MOST_LINES ? [`and ${o.lines.length - MOST_LINES} more items`] : []),
+  ...o.lines.slice(0, MOST_LINES).map((l, i) => `${i + 1}. ${withColour(l.itemName, l.colour)}: ${qtyByUnit([l])}`), ...(o.lines.length > MOST_LINES ? [`and ${o.lines.length - MOST_LINES} more items`] : []),
   ...(o.delivery ? ['', `Delivery date: ${dayText(o.delivery)}`] : []), '', 'Please confirm the order.', '', 'Kalyani',
 ].join('\n')
 export const poFileName = (o: Pick<Po, 'id'>): string => `PO ${o.id.replace(/[^\w-]/g, '-')}.pdf`

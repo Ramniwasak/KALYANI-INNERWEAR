@@ -104,7 +104,7 @@ def read_lines(given, order):
                     raise Refused(f'Article "{article}" is not in the article master')
                 article = articles[article.lower()]
             line = PurchaseOrderItem(
-                line=n, itemCode=item.code, item_id=item.name, technicalName=item.technicalName, category=item.category_id,
+                line=n, item=item, itemName=item.name, colour=item.colour_id or '', technicalName=item.technicalName, category=item.category_id,
                 gsm=item.gsm, width=item.width, unit=item.unit_id, article=article,
                 **{k: read('po', LINE[k], x.get(k), {}) for k in ('qty', 'rate', 'remarks')},
                 gst=read('po', LINE['gst'], x.get('gst') or '0', {}))
@@ -168,8 +168,8 @@ def orders_json(orders):
         'madeBy': o.made_by, 'approvedBy': o.approved_by, 'approvedOn': stamp(o.approved_on) if o.approved_on else '',
         'vendorStatus': o.vendorStatus, 'vendorNote': o.vendorNote, 'vendorStatusBy': o.vendorStatusBy, 'vendorStatusOn': stamp(o.vendorStatusOn) if o.vendorStatusOn else '',
         'savedBy': o.saved_by, 'savedOn': stamp(o.saved_on),
-        'lines': [{'item': x.itemCode, 'itemName': x.item_id,
-                   **{k: getattr(x, k) for k in ('technicalName', 'category', 'gsm', 'width', 'unit', 'article', 'remarks')},
+        'lines': [{'item': x.item_id,
+                   **{k: getattr(x, k) for k in ('itemName', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit', 'article', 'remarks')},
                    **{k: plain(getattr(x, k)) for k in ('qty', 'rate', 'gst', 'amount', 'dispatched')}} for x in o.lines.all()],
     } for o in orders]
 
@@ -179,9 +179,9 @@ def lists():
     on the masters."""
     return {
         'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else '', 'email': v.email} for v in Vendor.objects.filter(type=RAW).order_by('name')],
-        'items': [{'id': i.code, 'name': i.name, 'technicalName': i.technicalName, 'category': i.category_id, 'gsm': i.gsm,
+        'items': [{'id': i.code, 'name': i.name, 'colour': i.colour_id or '', 'technicalName': i.technicalName, 'category': i.category_id, 'gsm': i.gsm,
                    'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else ''}
-                  for i in Item.objects.order_by('name')],
+                  for i in Item.objects.order_by('name', 'colour_id')],
         'articles': list(Article.objects.exclude(active='Deactive').order_by('name').values_list('name', flat=True).distinct()),
     }
 

@@ -9,7 +9,8 @@ from .models import UserRight
 #: Page -> main tab, sub tab, sheet. The same as in frontend/src/navigation/modules.ts (a test checks it). A page that
 #: is not here can be used only by the main admin.
 PAGES = {f'/masters/{key}': ('Masters', sub_tab, name) for sub_tab, sheets in {
-    'General': {'item': 'Item (raw material)', 'vendor': 'Vendor', 'category': 'Category', 'colour': 'Colour', 'unit': 'Unit',
+    'General': {'item': 'Item (raw material)', 'vendor': 'Vendor', 'itemType': 'Item Type', 'category': 'Category',
+                'subCategory': 'Sub Category', 'colour': 'Colour', 'unit': 'Unit',
                 'warehouse': 'Warehouse', 'bin': 'Bin', 'table': 'Table', 'cup': 'Cup', 'brand': 'Brand'},
     'Finished goods': {'article': 'Article', 'fgCategory': 'Article category'},
 }.items() for key, name in sheets.items()}

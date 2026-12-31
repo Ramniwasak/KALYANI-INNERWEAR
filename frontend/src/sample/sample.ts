@@ -12,6 +12,7 @@ export const sampleState = (): State => {
   const article = (id: string, name: string, brand: string, category: string, colours: string, cups: string, sizes: string): Row => ({ id, name, brand, category, season: 'se1', colours, cups, sizes })
   const item = (id: string, name: string, kind: string, category: string, unit: string, colour = ''): Row => ({ id, name, kind, category, unit, colour })
   const masters: State['masters'] = {
+    itemType: [], subCategory: [],
     category: names('ca', ['Knit fabric', 'Lace', 'Elastic', 'Hook and eye', 'Label']),
     colour: names('co', ['Grey (undyed)', 'White', 'Black', 'Red', 'Skin']),
     unit: names('un', ['mtr', 'pcs', 'kg']),

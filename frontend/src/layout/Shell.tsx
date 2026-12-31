@@ -17,7 +17,7 @@ import { resetSample, useData } from '../api/store'
 import { Btn, PopUp, ToastBox } from '../components/kit'
 import { usePerson } from '../login/Gate'
 import { alertsOf } from '../modules/dashboard/dashboard'
-import { choose, HOME, MODULES, placeOf, shown, TASKS, type MainTab, type Place, type SubTab } from '../navigation/modules'
+import { choose, HOME, linesOf, MODULES, placeOf, shown, TASKS, type MainTab, type PageDef, type Place, type SubTab } from '../navigation/modules'
 import { search, type Hit } from './search'
 import { closePage, mayLeave, setSideMenu, useQuestion, useWorkspace, visit } from './workspace'
 
@@ -76,6 +76,8 @@ const UserMenu = () => {
   </>
 }
 
+const isNow = (page: PageDef, now?: Place) => page === now?.page || (!!page.tabs && page.tabs === now?.page.tabs)
+
 const Count = ({ n }: { n: number | undefined }) => (n ? <b className="badge">{n}</b> : null)
 
 /** All modules, for the phone. */
@@ -84,7 +86,7 @@ const AllModules = ({ onDone, now }: { onDone: () => void; now?: Place }) => {
   return <nav className="all-modules" aria-label="All modules">{MODULES.map(main => (
     <details key={main.name} open={main === now?.main}><summary>{main.name}<ChevronDown size={18} /></summary>
       {main.subs.map(sub => <div key={sub.name}>{(sub.pages.length > 1 || sub.name !== sub.pages[0].name) && <p>{sub.name}</p>}
-        {sub.pages.map(page => <Link key={page.path} to={page.path} aria-current={page === now?.page ? 'page' : undefined} onClick={() => { choose({ main, sub, page }); onDone() }}>{page.name}<Count n={page.count?.(s)} /></Link>)}</div>)}
+        {linesOf(sub).map(page => <Link key={page.path} to={page.path} aria-current={isNow(page, now) ? 'page' : undefined} onClick={() => { choose({ main, sub, page }); onDone() }}>{page.tabs ?? page.name}<Count n={page.count?.(s)} /></Link>)}</div>)}
     </details>
   ))}</nav>
 }
@@ -148,7 +150,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
       })}</div>}
       <div className={side && w.sideMenu ? 'body with-side' : 'body'}>
         {side && (w.sideMenu ? <nav className="level-3 desk-only" aria-label={`Pages of ${now.sub.name}`}>
-          {now.sub.pages.map(page => <Link key={page.path} to={page.path} aria-current={page === now.page ? 'page' : undefined} onClick={() => choose({ ...now, page })}>{page.name}<Count n={task({ ...now, page })} /></Link>)}
+          {linesOf(now.sub).map(page => <Link key={page.path} to={page.path} aria-current={isNow(page, now) ? 'page' : undefined} onClick={() => choose({ ...now, page })}>{page.tabs ?? page.name}<Count n={task({ ...now, page })} /></Link>)}
           <button onClick={() => setSideMenu(false)}><PanelLeftClose size={17} />Hide this menu</button>
         </nav> : <button className="show-side desk-only" aria-label={`Show pages of ${now.sub.name}`} onClick={() => setSideMenu(true)}><PanelLeftOpen size={18} /></button>)}
         <main ref={main} tabIndex={-1}>{children}</main>

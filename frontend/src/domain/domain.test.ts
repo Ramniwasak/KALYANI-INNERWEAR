@@ -3,7 +3,7 @@ import * as act from './actions'
 import type { DataRow } from './formats'
 import { lotsInTwoPlaces } from './godown'
 import { piecesFromFabric, splitBySize, stockOf, toDispatch, toReceive, total, vendorMaterial } from './logic'
-import { articleLines, checkUpload, sizeNumber, MASTERS, masterDef, rowErrors, rowProblems, uploadRows } from './masters'
+import { articleLines, checkUpload, itemLines, optionsOf, withLevel, sizeNumber, MASTERS, masterDef, rowErrors, rowProblems, uploadRows } from './masters'
 import { REPORTS } from './reports'
 import { sampleState } from '../sample/sample'
 import { softwareSources } from './sources'
@@ -196,9 +196,28 @@ describe('masters', () => {
     expect(articleLines({}, ['red'], [], ['S'], {})).toEqual([{ colour: 'red', cup: '', size: 'S' }])
     expect(rowErrors(masterDef('article'), lines[0], [])).toEqual([])
   })
-  it('has M1 to M26, each with data', () => {
-    expect(MASTERS.map(m => m.no)).toEqual(Array.from({ length: 26 }, (_, i) => `M${i + 1}`))
+  it('has M1 to M28, each with data', () => {
+    expect(new Set(MASTERS.map(m => m.no))).toEqual(new Set(Array.from({ length: 28 }, (_, i) => `M${i + 1}`)))
     for (const m of MASTERS) expect(Array.isArray(s.masters[m.key]), m.key).toBe(true)
+  })
+
+  it('keeps the three levels of an item together, in the form and in Excel', () => {
+    const t = sampleState(), m = t.masters
+    m.itemType = [{ id: 't1', name: 'Fabric' }, { id: 't2', name: 'Trims' }]
+    m.category = [{ id: 'c1', name: 'Net', itemType: 't1' }, { id: 'c2', name: 'Hook', itemType: 't2' }, { id: 'c3', name: 'Old', itemType: '' }]
+    m.subCategory = [{ id: 'u1', name: 'Plain', category: 'c1' }, { id: 'u2', name: 'Metal', category: 'c2' }]
+    m.item = [{ id: 'i1', name: 'T2 12D', itemType: 't1', category: 'c1', subCategory1: 'Plain', colour: 'co3', unit: 'un1' }, { id: 'i2', name: 'Net B', itemType: 't1', category: 'c1', subCategory1: '', colour: 'co3', unit: 'un1' }, { id: 'i3', name: 'Net B', itemType: 't1', category: 'c1', subCategory1: '', colour: 'co4', unit: 'un1' }]
+    const field = (key: string) => masterDef('item').fields.find(f => f.key === key)!
+    expect(optionsOf(t, field('category'), { itemType: 't1' }).map(r => r.id)).toEqual(['c1', 'c3'])
+    expect([optionsOf(t, field('subCategory1'), { category: 'c2' }).map(r => r.name), optionsOf(t, field('subCategory1'), {})]).toEqual([['Metal'], []])
+    expect(withLevel(t, m.item[0], 'itemType', 't2')).toMatchObject({ itemType: 't2', category: '', subCategory1: '' })
+    expect(withLevel(t, m.item[0], 'category', 'c2')).toMatchObject({ itemType: 't2', category: 'c2', subCategory1: '' })
+    expect(itemLines({ name: 'A' }, ['co1', 'co2']).concat(itemLines({ name: 'A' }, []))).toEqual([{ name: 'A', colour: 'co1' }, { name: 'A', colour: 'co2' }, { name: 'A', colour: '' }])
+    const head = ['Item Name', 'Item Type', 'Category', 'Sub Category 1', 'Colour Name', 'Unit']
+    const rows = checkUpload(t, 'item', [head, ['T2 12D', '', 'Net', 'plain', 'Red', 'mtr'], ['T2 12D', '', 'Hook', '', '', 'mtr'], ['Net B', '', 'Net', '', '', 'mtr'], ['X', 'Trims', 'Net', '', '', 'mtr'], ['Y', '', 'Net', 'Metal', '', 'mtr']])
+    expect(rows.map(r => r.result)).toEqual(['New', 'Changed', 'Wrong', 'Wrong', 'Wrong'])
+    expect(rows.slice(2).map(r => r.message)).toEqual(['Colour Name is blank, and this item is there in 2 colours', 'Category "Net" is under the Item Type "Fabric"', 'Sub Category "Metal" is not under the Category "Net"'])
+    expect(uploadRows(t, 'item', rows)[1]).toMatchObject({ id: 'i1', category: 'c2', itemType: '', subCategory1: '', colour: 'co3' })
   })
 
   it('checks an MSL sheet and saves only the good rows', () => {
