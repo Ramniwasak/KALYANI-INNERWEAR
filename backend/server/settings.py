@@ -70,6 +70,8 @@ AUTH_PASSWORD_VALIDATORS = [
 SESSION_COOKIE_AGE = 12 * 60 * 60
 SESSION_SAVE_EVERY_REQUEST = True
 WHITENOISE_ROOT = WEB if WEB.exists() else None
+# The names in assets/ change with their content, so a browser may keep them. That also saves the limit of the outside link.
+WHITENOISE_IMMUTABLE_FILE_TEST = r'^/assets/'
 TIME_ZONE = 'Asia/Kolkata'
 USE_TZ = True
 
