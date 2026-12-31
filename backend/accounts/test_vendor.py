@@ -13,13 +13,14 @@ from django.test import Client, TestCase, override_settings
 
 from masters.models import Vendor
 
-from .base import mobile
-from .mail import LoginCut, Plain
+from .base import Refused, mobile
+from .mail import LoginCut, Plain, WrongAddress
 from .models import UserRight
 from .vendors import new_password
 
 GOOD = 'green river 42'
-VENDOR = {'name': 'Stitch', 'type': 'Stitching', 'phone': '98765 43210', 'email': 'stitch@gmail.com'}
+VENDOR = {'name': 'Stitch', 'type': 'Stitching', 'phone': '98765 43210', 'email': 'stitch@gmail.com',
+          'c1Name': 'Asha', 'c1Phone': '9811111111', 'c1Role': 'Manager'}
 
 
 class VendorLoginTests(TestCase):
@@ -41,7 +42,7 @@ class VendorLoginTests(TestCase):
     def make(self, **more):
         self.assertEqual(self.send('mail', {'address': 'Office@gmail.com', 'password': 'abcd efgh ijkl mnop'}, self.boss, 'put')[0], 200)
         code, data = self.send('masters/vendor', {'rows': [VENDOR | more]}, self.boss)
-        self.assertEqual((code, data.get('mail', {}).get('sent')), (200, 'stitch@gmail.com'))
+        self.assertEqual((code, [p['mailed'] for p in data['mail']['people']]), (200, [True]), data)
         return re.search(r'Password: (\S+)', mail.outbox[-1].body)[1]
 
     def first(self, password, user='9876543210'):
@@ -112,11 +113,38 @@ class VendorLoginTests(TestCase):
         self.assertEqual(self.send('me', method='get')[1]['user'], '9876543210')
         self.assertEqual((self.first(password)[0], self.first(GOOD)[0]), (400, 200))
         code, data = self.send('masters/vendor/password', {'id': 'V001'}, self.boss)
-        self.assertEqual((code, data['mail']['sent']), (200, 'stitch@gmail.com'))
-        self.assertEqual(data['mail']['whatsapp']['to'], '919876543210')
-        self.assertEqual(data['mail']['whatsapp']['text'], mail.outbox[-1].body.strip())
+        [one] = data['mail']['people']
+        self.assertEqual((code, one['email'], one['mailed'], one['to']), (200, 'stitch@gmail.com', True, '919876543210'))
+        self.assertEqual(one['text'], mail.outbox[-1].body.strip())
         self.assertIsNone(self.send('me', method='get')[1]['user'])
         self.assertEqual(self.first(GOOD)[0], 400)
+
+    def test_the_password_goes_only_to_the_chosen_people(self):
+        self.make(c2Name='Bina', c2Phone='9822222222', ownerName='Ravi', ownerPhone='9833333333', ownerEmail='ravi@gmail.com', c1Email='asha@gmail.com')
+
+        def share(*keys):
+            mail.outbox.clear()
+            code, data = self.send('masters/vendor/password', {'id': 'V001', 'share': list(keys)}, self.boss)
+            return code, data.get('mail', {}).get('people') or data['message']
+        code, got = share('owner', 'c2')
+        self.assertEqual((code, [(p['who'], p['name'], p['to'], p['mailed'], p['problem']) for p in got]),
+                         (200, [('Coordinator 2', 'Bina', '919822222222', False, ''), ('Owner', 'Ravi', '919833333333', True, '')]))
+        self.assertEqual([m.to for m in mail.outbox], [['ravi@gmail.com']])
+        self.assertIn('Hello Ravi', mail.outbox[0].body)
+        self.assertIn('User name: 9876543210', got[0]['text'])
+        password = re.search(r'Password: (\S+)', got[0]['text'])[1]
+        self.assertEqual(self.first(password)[1]['sentTo'], 'st***@gmail.com')  # the OTP still goes to the vendor
+        for keys in [(), ('c3',), ('boss',), ({},)]:
+            self.assertEqual(share(*keys)[0], 400)
+        old = Vendor.objects.get().password
+        with patch('accounts.vendors.send', side_effect=WrongAddress('no such address')):
+            self.assertEqual(share('vendor', 'c2'), (400, 'no such address'))
+        self.assertEqual(Vendor.objects.get().password, old)
+        with patch('accounts.vendors.send', side_effect=[WrongAddress('no such address'), None]):
+            self.assertEqual([(p['mailed'], p['problem']) for p in share('vendor', 'owner')[1]], [(False, 'no such address'), (True, '')])
+        with patch('accounts.vendors.send', side_effect=[None, Refused('no internet')]) as tried:
+            self.assertEqual([p['mailed'] for p in share('vendor', 'c1', 'owner')[1]], [True, False, False])
+            self.assertEqual(tried.call_count, 2)
 
     def test_vendor_is_saved_when_the_mail_does_not_go(self):
         code, data = self.send('masters/vendor', {'rows': [VENDOR]}, self.boss)

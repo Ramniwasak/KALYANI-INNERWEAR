@@ -40,7 +40,8 @@ class Orders(TestCase):
         [cat], [unit, pcs], [colour], [art] = make('category', {'name': 'Net'}), make('unit', {'name': 'KG'}, {'name': 'PCS'}), make('colour', {'name': 'Red'}), make('fgCategory', {'name': 'Bra'})
         self.net, self.hook = make('item', {'name': 'Power net', 'kind': 'Fabric', 'category': cat, 'unit': unit, 'gsm': '180', 'gst': '5'},
                                    {'name': 'Hook', 'kind': 'Material', 'category': cat, 'unit': pcs, 'gst': '12'})
-        self.raw, self.tailor = make('vendor', {'name': 'Fabrics Ltd', 'type': 'Raw material', 'phone': '9876543210', 'email': 'f@gmail.com'}, {'name': 'Tailor', 'type': 'Stitching', 'phone': '9876543211', 'email': 't@gmail.com'})
+        person = {'c1Name': 'Asha', 'c1Phone': '9811111111', 'c1Role': 'Manager'}
+        self.raw, self.tailor = make('vendor', {'name': 'Fabrics Ltd', 'type': 'Raw material', 'phone': '9876543210', 'email': 'f@gmail.com'} | person, {'name': 'Tailor', 'type': 'Stitching', 'phone': '9876543211', 'email': 't@gmail.com'} | person)
         self.article, = make('article', {'name': 'KRISTEN', 'fgCategory': art, 'colour': colour, 'size': '32', 'type': 'Production'})
 
     def send(self, path, body=None):

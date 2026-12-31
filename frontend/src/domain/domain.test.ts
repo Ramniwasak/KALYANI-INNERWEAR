@@ -3,11 +3,12 @@ import * as act from './actions'
 import type { DataRow } from './formats'
 import { lotsInTwoPlaces } from './godown'
 import { piecesFromFabric, splitBySize, stockOf, toDispatch, toReceive, total, vendorMaterial } from './logic'
-import { articleLines, checkUpload, sizeNumber, MASTERS, masterDef, rowErrors, uploadRows } from './masters'
+import { articleLines, checkUpload, sizeNumber, MASTERS, masterDef, rowErrors, rowProblems, uploadRows } from './masters'
 import { REPORTS } from './reports'
 import { sampleState } from '../sample/sample'
 import { softwareSources } from './sources'
 import type { State } from './types'
+import { people } from './vendor'
 
 let s: State
 beforeEach(() => { s = sampleState() })
@@ -217,11 +218,24 @@ describe('masters', () => {
   })
 
   it('blocks repeats, and wants a phone and Gmail for a vendor', () => {
-    const def = masterDef('vendor'), all = s.masters.vendor, more = { type: 'Stitching', phone: '+91 98765 43210', email: 'a@gmail.com' }
+    const def = masterDef('vendor'), all = s.masters.vendor, more = { type: 'Stitching', phone: '+91 98765 43210', email: 'a@gmail.com', c1Name: 'Asha', c1Phone: '9811111111', c1Role: 'Manager' }
     expect(rowErrors(def, { name: 'New One', ...more }, all)).toEqual([])
-    expect(rowErrors(def, { name: 'New One', type: 'Stitching' }, all)).toEqual(['Phone is blank', 'Gmail is blank'])
+    expect(rowErrors(def, { name: 'New One', type: 'Stitching' }, all)).toEqual(['Phone is blank', 'Gmail is blank', 'Coordinator 1 Name is blank', 'Coordinator 1 Mobile is blank', 'Coordinator 1 Designation is blank'])
     expect(rowErrors(def, { name: 'New One', ...more, phone: '12345', email: 'a' }, all)).toHaveLength(2)
     expect(rowErrors(def, { name: all[0].name.toUpperCase(), ...more }, all)).toEqual(['Already in this master'])
     expect(rowErrors(def, { ...all[0], ...more }, all)).toEqual([])
+    const wrong = (extra: Record<string, string>) => rowProblems(def, { name: 'New One', ...more, ...extra }, all)
+    expect(wrong({ c2Role: 'Clerk' }).map(p => p.text)).toEqual(['Coordinator 2 Name is blank', 'Coordinator 2 Mobile is blank'])
+    expect(wrong({ gstNo: '27aapfu0939f1zv', panNo: 'AAPFU0939F', accountName: 'A', accountNo: '001234567890', ifsc: 'abcd0123456' })).toEqual([])
+    expect(wrong({ gstNo: '27AAPFU0939F1ZV', panNo: 'ABCDE1234F' })).toEqual([{ page: 'Bank', text: 'PAN No and GST No do not fit' }])
+    expect(wrong({ ownerEmail: 'x' }).map(p => p.page)).toEqual(['Owner', 'Owner'])
+    expect(people({ name: 'V', phone: '1', c2Name: 'Bina', c2Phone: '2', c3Phone: '3', ownerName: 'Ravi', ownerEmail: 'r' }).map(p => p.key)).toEqual(['vendor', 'c2', 'owner'])
+  })
+
+  it('reads dates and account numbers of a vendor sheet', () => {
+    const head = ['Name', 'Work', 'Phone', 'Gmail', 'Coordinator 1 Name', 'Coordinator 1 Mobile', 'Coordinator 1 Designation', 'Coordinator 1 Date of Birth', 'Account No', 'Account Holder Name', 'IFSC Code']
+    const line = (name: string, dob: unknown, account: unknown) => [name, 'Stitching', '9876543210', 'a@gmail.com', 'Asha', '9811111111', 'Manager', dob, account, 'A', 'ABCD0123456']
+    const rows = checkUpload(s, 'vendor', [head, line('A1', new Date('1990-05-12T00:00:00Z'), '001234567890'), line('A2', '12-5-1990', 1234567890), line('A3', 'May', '001234567890')])
+    expect(rows.map(r => [r.result, r.row.c1Dob])).toEqual([['New', '1990-05-12'], ['Wrong', '1990-05-12'], ['Wrong', 'May']])
   })
 })

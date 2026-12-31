@@ -18,11 +18,11 @@ from accounts.vendors import send_password
 from accounts.views import IsAdmin
 from purchase.models import PurchaseOrder, PurchaseOrderItem
 
-from . import articles
+from . import articles, vendor_details
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 15
+LEVEL = 16
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
     'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
@@ -30,7 +30,7 @@ LABELS = {
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
     'kind': 'Fabric or material', 'fgCategory': 'Article category', 'packingType': 'Packing Type',
     'mrp': 'MRP', 'wsp': 'WSP', 'boxMrp': 'Box MRP', 'packingQty': 'Packing Qty',
-    'email': 'Gmail'}
+    'email': 'Gmail', **vendor_details.LABELS}
 OWN = ('code', 'articleCode', 'itemCode', 'password', 'passwordSent', 'saved_by', 'saved_on')
 #: One save at a time. The server is one process, so this also gives every new row its own number.
 ONE = threading.Lock()
@@ -125,6 +125,8 @@ def read(master, field, value, links):
         if number != round(number, places):
             raise Refused(f'{label(field)} can have only {places} digits after the point' if places else f'{label(field)} must be a whole number')
         return round(number, places)
+    if isinstance(field, models.DateField):
+        return vendor_details.birthday(label(field), text)
     if field.name == 'size':
         text = re.sub(r'^X{2,5}L$', lambda m: f'{len(m[0]) - 1}XL', text.upper())  # XXL is 2XL
         if not any(text in sizes for sizes in SIZES.values()):
@@ -135,12 +137,14 @@ def read(master, field, value, links):
         text = mobile(text)
         if not text:
             raise Refused('Phone must be a mobile number with 10 digits, such as 9876543210')
-    if field.name == 'email':
+    if master == 'vendor':
+        text = vendor_details.check(field.name, label(field), text)
+    if field.name.lower().endswith('email'):
         text = text.lower()
         try:
             validate_email(text)
         except ValidationError:
-            raise Refused(f'Gmail "{text}" is not a full mail address')
+            raise Refused(f'{label(field)} "{text}" is not a full mail address')
     if len(text) > field.max_length:
         raise Refused(f'{label(field)} is too long: {field.max_length} letters at most')
     return text
@@ -213,6 +217,7 @@ def save_rows(master, rows, user, copied=False):
             if master == 'vendor':
                 if not copied and not (row.phone and row.email):
                     raise Refused(f'{"Gmail" if row.phone else "Phone"} is blank')
+                changed = bool(vendor_details.settle(row, copied)) or changed
                 if row.phone and phones.setdefault(row.phone, row) is not row:
                     raise Refused(f'{phones[row.phone].name} has the same mobile number. It is the user name, so each vendor needs an own one')
                 if fresh:  # no password opens this login until one is sent
@@ -310,7 +315,12 @@ def all_masters(rights):
         if master not in seen | needed:
             return []
         found = sorted(model.objects.all(), key=order)
-        return to_json(found, model, codes) if master in seen else [{'id': r.code, 'name': r.name} for r in found]
+        if master not in seen:
+            return [{'id': r.code, 'name': r.name} for r in found]
+        full = to_json(found, model, codes)
+        if master == 'vendor' and 'update' not in rights['/masters/vendor']:
+            full = [{k: v for k, v in r.items() if k not in vendor_details.PRIVATE} for r in full]
+        return full
     return {k: rows(k, m) for k, m in MASTERS.items()}
 
 
@@ -358,7 +368,7 @@ class MasterView(Base):
         if master == 'vendor' and len(rows) == 1 and not rows[0].get('id'):
             # A new vendor gets the first password at once. The row stays saved when the mail does not go.
             try:
-                mail = send_password(saved[0].code)
+                mail = send_password(saved[0].code, request.data.get('share'))
             except Refused as error:
                 mail = {'problem': error.message}
             return Response({'rows': vendor_rows(saved[0].code), 'mail': mail})
@@ -370,12 +380,12 @@ def vendor_rows(code):
 
 
 class VendorPasswordView(Base):
-    """Mails a new password to a vendor, for the first time or when it was forgotten. The old one ends."""
+    """A new password for a vendor, for the first time or when it was forgotten. The old one ends. `share` says who gets it."""
 
     def post(self, request):
         need(my_rights(request.user), 'vendor', 'update')
         code = str(request.data.get('id') or '')
-        mail = send_password(code)
+        mail = send_password(code, request.data.get('share'))
         return Response({'rows': vendor_rows(code), 'mail': mail})
 
 

@@ -19,9 +19,11 @@ from accounts.rights import COLUMNS, PAGES
 from .management.commands.one_database import bring_over, build
 from .management.commands.remove_samples import SAMPLES, find
 from .models import MASTERS, SIZES, Item, Vendor
+from .vendor_details import PRIVATE
 from .views import save_rows, to_json
 
 GOOD = 'green river 42'
+PERSON = {'c1Name': 'Asha', 'c1Phone': '9811111111', 'c1Role': 'Manager'}
 NAMES = {k: [{'id': f'{k}1', 'name': f'{k} one'}, {'id': f'{k}2', 'name': f'{k} two'}] for k in (
     'category', 'colour', 'unit', 'warehouse', 'table', 'cup', 'brand', 'fgCategory')}
 BROWSER = NAMES | {
@@ -201,7 +203,7 @@ class MasterTests(TestCase):
 
     def test_vendor_password_is_never_shown_or_kept_as_text(self):
         self.copy()
-        new = {'name': 'Stitch', 'type': 'Stitching', 'phone': '+91 98765 43210', 'email': 'Stitch@gmail.com', 'password': 'secret one'}
+        new = {'name': 'Stitch', 'type': 'Stitching', 'phone': '+91 98765 43210', 'email': 'Stitch@gmail.com', 'password': 'secret one'} | PERSON
         code, data = self.save('vendor', new)
         row = data['rows'][0]
         self.assertEqual((row['id'], row['phone'], row['email']), ('V007', '9876543210', 'stitch@gmail.com'))
@@ -212,6 +214,33 @@ class MasterTests(TestCase):
             code, data = self.save('vendor', new | {'name': 'Other', 'phone': '9876543211'} | more)
             self.assertEqual(code, 400)
             self.assertIn(word, data['message'])
+
+    def test_coordinators_bank_and_owner_of_a_vendor(self):
+        new = {'name': 'Stitch', 'type': 'Stitching', 'phone': '9876543210', 'email': 's@gmail.com'}
+        full = new | PERSON | {'c1Dob': '1990-05-12', 'gstNo': '27aapfu0939f1zv', 'accountName': 'Stitch', 'accountNo': '0012 3456 7890',
+                               'ifsc': 'abcd0123456', 'ownerName': 'Ravi', 'ownerPhone': '+91 98222 22222'}
+        for word, more in [('Coordinator 1 Name is blank', {'c1Name': ''}), ('Coordinator 1 Mobile is blank', {'c1Phone': ''}), ('Coordinator 1 Mobile must be', {'c1Phone': '12'}),
+                           ('Coordinator 2 Name is blank', {'c2Role': 'Clerk'}), ('Coordinator 3 Mobile is blank', {'c3Name': 'X'}), ('Date of Birth is not a date', {'c1Dob': '12-05-1990'}),
+                           ('Check the year', {'ownerDob': '2090-01-01'}), ('not a right GST', {'gstNo': '27AAPFU0939F1ZW'}), ('do not fit', {'panNo': 'ABCDE1234F'}),
+                           ('IFSC Code is blank', {'ifsc': ''}), ('IFSC Code must', {'ifsc': 'ABCD123'}), ('Owner Name is blank', {'ownerName': ''}), ('Owner Gmail "x"', {'ownerEmail': 'x'}),
+                           ('Type of Firm must be', {'firmType': 'Shop'})]:
+            code, data = self.save('vendor', full | more)
+            self.assertEqual(code, 400, word)
+            self.assertIn(word, data['message'])
+        code, data = self.save('vendor', full)
+        self.assertEqual(code, 200, data)
+        row = data['rows'][0]
+        self.assertEqual([row[k] for k in ('c1Dob', 'gstNo', 'panNo', 'accountNo', 'ifsc', 'ownerPhone', 'ownerDob')],
+                         ['1990-05-12', '27AAPFU0939F1ZV', 'AAPFU0939F', '001234567890', 'ABCD0123456', '9822222222', ''])
+        # Somebody who may only look never gets the private details
+        staff = get_user_model().objects.create_user('staff', password=GOOD)
+        right = UserRight.objects.create(user='staff', page='/masters/vendor', can_view=True, saved_by='meena', saved_on=timezone.now())
+        self.client.force_login(staff)
+        seen = self.send('')[1]['masters']['vendor'][0]
+        self.assertEqual((seen['c1Name'], set(PRIVATE) & set(seen)), ('Asha', set()))
+        right.can_update = True
+        right.save()
+        self.assertEqual(self.send('')[1]['masters']['vendor'][0], row)
 
     def test_tables_read_well_and_a_new_name_goes_everywhere(self):
         self.copy()
@@ -340,7 +369,7 @@ class SampleTests(TestCase):
         i5 = to_json([Item.objects.get(pk='i5')], Item)[0]
         save_rows('item', [i5 | {'gsm': '90'}], self.user)
         v1 = to_json([Vendor.objects.get(pk='V001')], Vendor)[0]
-        save_rows('vendor', [v1 | {'phone': '9876543210', 'email': 'v1@gmail.com'}], self.user)
+        save_rows('vendor', [v1 | {'phone': '9876543210', 'email': 'v1@gmail.com'} | PERSON], self.user)
         away, stay = find()
         self.assertEqual(stay, {'item': ['Hook 2 x 3'], 'vendor': ['Sample Fabrics'], 'unit': ['mtr', 'pcs'], 'category': ['Lace', 'Hook and eye']})
         for master, codes in away.items():
@@ -356,7 +385,7 @@ class SameListTests(TestCase):
         source = Path(__file__).resolve().parents[2] / 'frontend/src'
         sheets = re.search(r'SHEETS = \[(.*?)\]', (source / 'navigation/modules.ts').read_text())[1]
         self.assertEqual(sorted(re.findall(r"'(\w+)'", sheets)), sorted(MASTERS))
-        text = (source / 'domain/masters.ts').read_text()
+        text = (source / 'domain/masters.ts').read_text() + (source / 'domain/vendor.ts').read_text()
         self.assertEqual(sorted(PAGES), sorted(['/po', *(f'/masters/{m}' for m in MASTERS)]))
         tabs = dict(re.findall(r"masters\('([^']+)', '([^']+)'\)", (source / 'navigation/modules.ts').read_text()))
         for page, (tab, sub_tab, sheet) in PAGES.items():

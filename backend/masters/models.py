@@ -6,6 +6,8 @@ database changes the name in all rows when it is changed in its own master (see 
 from django.db import models
 from django.db.models import UniqueConstraint
 
+from . import vendor_details
+
 
 def link(to, **more):
     return models.ForeignKey(to, models.PROTECT, to_field='name', related_name='+', db_constraint=False, **more)
@@ -18,6 +20,10 @@ def number(column, places=4):
 def text(column, length=100):
     """A text that may stay blank."""
     return models.CharField(max_length=length, blank=True, default='', db_column=column)
+
+
+def day(column):
+    return models.DateField(null=True, db_column=column)
 
 
 def code(column='code'):
@@ -66,6 +72,43 @@ class Vendor(models.Model):
     email = text('gmail', 254)
     password = models.CharField(max_length=128, db_column='password_hash')  # never the password itself
     passwordSent = models.DateTimeField(null=True, db_column='password_sent_on')
+    # The people to talk to. See vendor_details.py for the rules
+    c1Name = text('coordinator_1_name', 200)
+    c1Phone = text('coordinator_1_mobile', 10)
+    c1Email = text('coordinator_1_gmail', 254)
+    c1Role = text('coordinator_1_designation')
+    c1Dob = day('coordinator_1_date_of_birth')
+    c2Name = text('coordinator_2_name', 200)
+    c2Phone = text('coordinator_2_mobile', 10)
+    c2Email = text('coordinator_2_gmail', 254)
+    c2Role = text('coordinator_2_designation')
+    c2Dob = day('coordinator_2_date_of_birth')
+    c3Name = text('coordinator_3_name', 200)
+    c3Phone = text('coordinator_3_mobile', 10)
+    c3Email = text('coordinator_3_gmail', 254)
+    c3Role = text('coordinator_3_designation')
+    c3Dob = day('coordinator_3_date_of_birth')
+    # Bank and business
+    firmType = text('type_of_firm', 20)
+    gstNo = text('gst_no', 15)
+    panNo = text('pan_no', 10)
+    msmeNo = text('msme_no', 19)
+    address = text('address', 500)
+    city = text('city')
+    state = text('state')
+    pin = text('pin_code', 6)
+    accountName = text('account_holder_name', 200)
+    bankName = text('bank_name')
+    accountNo = text('account_no', 18)
+    ifsc = text('ifsc_code', 11)
+    branch = text('branch')
+    accountType = text('account_type', 10)
+    ownerName = text('owner_name', 200)
+    organisation = text('owner_organisation', 200)
+    ownerPhone = text('owner_mobile', 10)
+    ownerEmail = text('owner_gmail', 254)
+    ownerDob = day('owner_date_of_birth')
+    ownerAddress = text('owner_address', 500)
     saved_by = saved_by()
     saved_on = models.DateTimeField()
 
@@ -151,4 +194,5 @@ CHOICES = {
     ('item', 'active'): ['Active', 'Deactive'],
     ('article', 'type'): ['Finished Good', 'Production'], ('article', 'active'): ['Active', 'Deactive'],
     ('vendor', 'type'): ['Raw material', 'Job work', 'Stitching', 'Finished goods'],
+    **vendor_details.CHOICES,
 }
