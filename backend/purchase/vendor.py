@@ -35,7 +35,7 @@ def to_json(orders):
         'id': o.code, 'date': o.date.isoformat(), 'delivery': o.delivery.isoformat() if o.delivery else '', 'remarks': o.remarks,
         'terms': o.terms, 'vendorStatus': o.vendorStatus, 'vendorNote': o.vendorNote,
         'vendorStatusBy': o.vendorStatusBy, 'vendorStatusOn': stamp(o.vendorStatusOn) if o.vendorStatusOn else '', 'savedOn': stamp(o.saved_on),
-        'lines': [{'line': x.line, 'itemName': x.item_id, 'technicalName': x.technicalName, 'gsm': x.gsm, 'width': x.width,
+        'lines': [{'line': x.line, 'itemName': x.itemName, 'colour': x.colour, 'technicalName': x.technicalName, 'gsm': x.gsm, 'width': x.width,
                    'unit': x.unit, 'remarks': x.remarks, 'qty': plain(x.qty), 'dispatched': plain(x.dispatched)} for x in o.lines.all()],
     } for o in sorted(orders, key=lambda o: (o.date, o.code), reverse=True)]
 
@@ -55,7 +55,7 @@ def dispatch(order, given):
         qty = read('po', FIELDS['qty'], x.get('qty') or '0', {})
         left = line.qty - line.dispatched
         if qty > left:
-            raise Refused(f'{line.item_id}: only {plain(left)} {line.unit} is left to send')
+            raise Refused(f'{line.itemName}{line.colour and ", " + line.colour}: only {plain(left)} {line.unit} is left to send')
         line.dispatched += qty
         now += qty
     if not now:

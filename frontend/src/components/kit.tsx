@@ -17,7 +17,7 @@ import { label } from '../domain/masters'
 import { report } from '../domain/reports'
 import { NO_SIZE, type Qty, type Row, type Sku, type State } from '../domain/types'
 import { mayLeave, setDirty, toggleFavourite, useWorkspace } from '../layout/workspace'
-import { choose, placeOf, PLACES, shown } from '../navigation/modules'
+import { choose, placeOf, PLACES, shown, tabsOf } from '../navigation/modules'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const showDate = (iso: string | undefined | null): string => {
@@ -69,6 +69,7 @@ export const Page = ({ title, about, action, children }: { title?: string; about
   const { pathname } = useLocation()
   const { favourites } = useWorkspace()
   const at = placeOf(pathname)
+  const tabs = tabsOf(at)
   const heading = title ?? at?.page.name ?? ''
   const [slot] = useState(() => document.createElement('div'))
   const host = useRef<HTMLDivElement>(null)
@@ -92,6 +93,7 @@ export const Page = ({ title, about, action, children }: { title?: string; about
           </div>
           {action && <div className="actions">{action}</div>}
         </header>
+        {tabs.length > 1 && <nav className="page-tabs" aria-label={at!.page.tabs}>{tabs.map(p => <Link key={p.path} to={p.path} aria-current={p === at!.page ? 'page' : undefined}>{p.name}</Link>)}</nav>}
         {about && <p className="about">{about}</p>}
         {at?.page.reports && <div className="report-links">{at.page.reports.map(id => <ReportLink key={id} id={id} query={id === 'step-pending' ? `?step=${encodeURIComponent(STEP_QUERY[pathname])}` : ''} />)}</div>}
         <Slot.Provider value={slot}>{children}</Slot.Provider>

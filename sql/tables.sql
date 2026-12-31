@@ -1,4 +1,4 @@
--- The 16 tables of the Kalyani software, as MySQL 8.0 shows them (version 23 of Start Kalyani).
+-- The 18 tables of the Kalyani software, as MySQL 8.0 shows them (version 31 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
@@ -38,14 +38,40 @@ CREATE TABLE IF NOT EXISTS `user_rights` (
   UNIQUE KEY `user_rights_once` (`user_name`,`page`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Category
-CREATE TABLE IF NOT EXISTS `categories` (
+-- Item type: level 1 of raw material
+CREATE TABLE IF NOT EXISTS `item_types` (
   `code` varchar(60) NOT NULL,
   `name` varchar(200) NOT NULL,
   `saved_by` varchar(150) NOT NULL,
   `saved_on` datetime(6) NOT NULL,
   PRIMARY KEY (`code`),
   UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Category: level 2, under an item type
+CREATE TABLE IF NOT EXISTS `categories` (
+  `code` varchar(60) NOT NULL,
+  `item_type` varchar(200) DEFAULT NULL,
+  `name` varchar(200) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `name` (`name`),
+  KEY `categories_item_type_919e5785` (`item_type`),
+  CONSTRAINT `categories_item_type` FOREIGN KEY (`item_type`) REFERENCES `item_types` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Sub category: level 3, under a category
+CREATE TABLE IF NOT EXISTS `sub_categories` (
+  `code` varchar(60) NOT NULL,
+  `category` varchar(200) NOT NULL,
+  `name` varchar(100) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`code`),
+  UNIQUE KEY `sub_categories_once` (`name`,`category`),
+  KEY `sub_categories_category_d64ed2bf` (`category`),
+  CONSTRAINT `sub_categories_category` FOREIGN KEY (`category`) REFERENCES `categories` (`name`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Colour
@@ -180,7 +206,7 @@ CREATE TABLE IF NOT EXISTS `items` (
   `colour` varchar(200) DEFAULT NULL,
   `unit` varchar(200) NOT NULL,
   `attribute_type` varchar(100) NOT NULL,
-  `item_type` varchar(100) NOT NULL,
+  `item_type` varchar(200) DEFAULT NULL,
   `gsm` varchar(40) NOT NULL,
   `width` varchar(40) NOT NULL,
   `m_issue_price` decimal(14,4) DEFAULT NULL,
@@ -195,13 +221,15 @@ CREATE TABLE IF NOT EXISTS `items` (
   `saved_by` varchar(150) NOT NULL,
   `saved_on` datetime(6) NOT NULL,
   PRIMARY KEY (`item_code`),
-  UNIQUE KEY `item_name` (`item_name`),
+  UNIQUE KEY `items_once_in_colour` (`item_name`,`colour`),
   KEY `items_category_afc9965c` (`category`),
   KEY `items_colour_2c6e37f2` (`colour`),
   KEY `items_unit_9ae0b5b0` (`unit`),
+  KEY `items_item_type_f2cbc259` (`item_type`),
   KEY `items_warehouse_0c3580f8` (`warehouse`),
   CONSTRAINT `items_category` FOREIGN KEY (`category`) REFERENCES `categories` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `items_colour` FOREIGN KEY (`colour`) REFERENCES `colours` (`name`) ON UPDATE CASCADE,
+  CONSTRAINT `items_item_type` FOREIGN KEY (`item_type`) REFERENCES `item_types` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `items_unit` FOREIGN KEY (`unit`) REFERENCES `units` (`name`) ON UPDATE CASCADE,
   CONSTRAINT `items_warehouse` FOREIGN KEY (`warehouse`) REFERENCES `warehouses` (`name`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -302,6 +330,7 @@ CREATE TABLE IF NOT EXISTS `purchase_order_items` (
   `line_no` int unsigned NOT NULL,
   `item_code` varchar(60) NOT NULL,
   `item_name` varchar(200) NOT NULL,
+  `colour` varchar(200) NOT NULL,
   `technical_name` varchar(200) NOT NULL,
   `category` varchar(200) NOT NULL,
   `gsm` varchar(40) NOT NULL,
@@ -317,8 +346,8 @@ CREATE TABLE IF NOT EXISTS `purchase_order_items` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `purchase_order_items_once` (`order_no`,`line_no`),
   KEY `purchase_order_items_order_no_1eb131c4` (`order_no`),
-  KEY `purchase_order_items_item_name_c7684190` (`item_name`),
-  CONSTRAINT `purchase_order_items_item_name` FOREIGN KEY (`item_name`) REFERENCES `items` (`item_name`) ON UPDATE CASCADE,
+  KEY `purchase_order_items_item_code_c1555631` (`item_code`),
+  CONSTRAINT `purchase_order_items_item_code` FOREIGN KEY (`item_code`) REFERENCES `items` (`item_code`) ON UPDATE CASCADE,
   CONSTRAINT `purchase_order_items_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
   CONSTRAINT `purchase_order_items_chk_1` CHECK ((`line_no` >= 0))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

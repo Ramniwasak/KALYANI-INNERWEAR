@@ -1,6 +1,6 @@
 import { cutPages } from '../modules/purchase/po-copy'
 import { describe, expect, it } from 'vitest'
-import { amountOf, balanceOf, inParts, lastRate, poFileName, poMessage, qtyByUnit, showPaisa, totalsOf, type Po } from './po'
+import { amountOf, balanceOf, inParts, lastRate, poFileName, poMessage, qtyByUnit, showPaisa, totalsOf, withColour, type Po } from './po'
 
 describe('purchase order', () => {
   it('counts money like the server', () => {
@@ -11,6 +11,9 @@ describe('purchase order', () => {
     expect([t.sub, t.gst, t.net]).toEqual([2972444n, 149403n, 3136847n])
     expect(showPaisa(t.net)).toBe('31,368.47')
     expect(totalsOf([{ qty: '', rate: 'x', gst: '' }], '').net).toBe(0n)
+  })
+  it('writes the colour of an item once', () => {
+    expect([withColour('T2 12D', 'Red'), withColour('Net red', 'Red'), withColour('Hook', '')]).toEqual(['T2 12D, Red', 'Net red', 'Hook'])
   })
   it('keeps units apart', () => {
     expect(qtyByUnit([{ qty: '100', unit: 'KG' }, { qty: '20.5', unit: 'KG' }, { qty: '500', unit: 'PCS' }, { qty: '', unit: 'BOX' }])).toBe('120.5 KG + 500 PCS')

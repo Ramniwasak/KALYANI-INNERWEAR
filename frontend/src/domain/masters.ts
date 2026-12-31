@@ -5,8 +5,8 @@ import { VENDOR_DETAILS, vendorProblems } from './vendor'
 export interface FieldDef {
   key: string
   label: string
-  kind?: 'text' | 'number' | 'ref' | 'refs' | 'choice' | 'date'
-  /** master the value points to (ref, refs) */
+  kind?: 'text' | 'number' | 'ref' | 'refs' | 'choice' | 'date' | 'name'
+  /** master the value points to (ref, refs), or whose name it has (name) */
   to?: string
   choices?: string[]
   optional?: boolean
@@ -18,6 +18,10 @@ export interface FieldDef {
   short?: string
   /** Offers what other rows already have, but anything can be typed. */
   suggest?: boolean
+  /** The field of the level above. Only what stands under its value can be chosen. */
+  under?: string
+  /** An earlier name of this column in Excel sheets. */
+  was?: string
   /** The value of a new row. */
   start?: string
 }
@@ -64,9 +68,11 @@ const ref = (key: string, label: string, to: string, optional = false): FieldDef
 const text = (key: string, label: string, suggest = false): FieldDef => ({ key, label, optional: true, suggest })
 const num = (key: string, label: string): FieldDef => ({ key, label, kind: 'number' })
 
-/** M1 to M26, with the same numbers as the workflow diagram. */
+/** M1 to M26 have the same numbers as the workflow diagram. M27 and M28 came later. */
 export const MASTERS: MasterDef[] = [
-  simple('category', 'M1', 'Category', 'Production'),
+  { ...simple('itemType', 'M27', 'Item Type', 'Production'), note: 'Level 1 of 3. The top level, such as Fabric.' },
+  { ...simple('category', 'M1', 'Category', 'Production'), fields: [ref('itemType', 'Item Type', 'itemType'), name], note: 'Level 2 of 3. Every category stands under one Item Type.' },
+  { ...simple('subCategory', 'M28', 'Sub Category', 'Production'), fields: [ref('category', 'Category', 'category'), name], unique: ['name', 'category'], note: 'Level 3 of 3. Every sub category stands under one Category.' },
   simple('colour', 'M2', 'Colour', 'Production'),
   simple('unit', 'M3', 'Unit', 'Production'),
   simple('terms', 'M4', 'Terms and conditions', 'Production'),
@@ -102,11 +108,12 @@ export const MASTERS: MasterDef[] = [
   simple('brand', 'M21', 'Brand', 'Article details'),
   simple('fgCategory', 'M22', 'Article category', 'Article details'),
   simple('size', 'M23', 'Size', 'Article details'),
-  { key: 'item', no: 'M24', name: 'Item (raw material)', group: 'Main masters', unique: ['name'],
-    note: 'The Item Code comes by itself. The fields are the ones of your Item Master.',
-    fields: [{ key: 'name', label: 'Item Name' }, text('technicalName', 'Technical Name'), text('refCode', 'Ref Code'), text('hsnCode', 'HSN Code'),
-      ref('category', 'Category', 'category'), text('subCategory1', 'Sub Category 1', true), text('subCategory2', 'Sub Category 2', true),
-      ref('colour', 'Colour Name', 'colour', true), ref('unit', 'Unit', 'unit'), text('itemType', 'Item Type', true),
+  { key: 'item', no: 'M24', name: 'Item (raw material)', group: 'Main masters', unique: ['name', 'colour'],
+    note: 'Every colour of an item has its own line and its own Item Code, which comes by itself. In Add new, tick all colours at once.',
+    fields: [{ key: 'name', label: 'Item Name' }, ref('colour', 'Colour Name', 'colour', true),
+      ref('itemType', 'Item Type', 'itemType', true), { ...ref('category', 'Category', 'category'), under: 'itemType' },
+      { key: 'subCategory1', label: 'Sub Category', kind: 'name', to: 'subCategory', under: 'category', optional: true, was: 'Sub Category 1' },
+      text('technicalName', 'Technical Name'), text('refCode', 'Ref Code'), text('hsnCode', 'HSN Code'), ref('unit', 'Unit', 'unit'),
       text('gsm', 'GSM'), text('width', 'Width'), { ...num('issuePrice', 'M_Issue_Price'), optional: true }, { ...num('gst', 'Gst(%)'), optional: true },
       ref('warehouse', 'Warehouse', 'warehouse', true),
       { key: 'lifoFifo', label: 'Lifo/Fifo', kind: 'choice', choices: ['LIFO', 'FIFO'], optional: true }, { key: 'qcReq', label: 'QC Req.', kind: 'choice', choices: ['Yes', 'No'], optional: true },
@@ -146,6 +153,34 @@ export const fieldText = (s: State, f: FieldDef, row: Row): string => {
   if (f.kind === 'refs') return v.split(',').filter(Boolean).map(id => label(s, f.to!, id)).join(', ')
   return v
 }
+
+/** What can be chosen in a field of a row: all of its master, or only what stands under the level above. */
+export const optionsOf = (s: State, f: FieldDef, row: Record<string, string>): Row[] => {
+  const all = s.masters[f.to!] ?? [], above = f.under && row[f.under]
+  if (!f.under) return all
+  if (!above) return f.kind === 'name' ? [] : all
+  // A category from before version 31 may have no item type yet
+  return all.filter(r => r[f.under!] === above || (f.kind === 'ref' && (!r[f.under!] || r.id === row[f.key])))
+}
+/** An item after a change of one level: the level above follows, and a level below that does not fit any more is cleared. */
+export const withLevel = (s: State, item: Record<string, string>, key: string, value: string): Record<string, string> => {
+  const next = { ...item, [key]: value }
+  const category = find(s, 'category', next.category)
+  if (key === 'itemType' && value && category?.itemType && category.itemType !== value) next.category = ''
+  if (key === 'category' && category?.itemType) next.itemType = category.itemType
+  if (next.category !== item.category && !s.masters.subCategory.some(r => r.category === next.category && r.name === next.subCategory1)) next.subCategory1 = ''
+  return next
+}
+/** Levels of an item that do not fit together. The server checks the same (backend/masters/levels.py). */
+const levelErrors = (s: State, item: Record<string, string>): string[] => {
+  const category = find(s, 'category', item.category), sub = (item.subCategory1 ?? '').toLowerCase()
+  return [
+    ...(item.itemType && category?.itemType && category.itemType !== item.itemType ? [`Category "${category.name}" is under the Item Type "${label(s, 'itemType', category.itemType)}"`] : []),
+    ...(sub && category && !s.masters.subCategory.some(r => r.category === category.id && r.name.toLowerCase() === sub) ? [`Sub Category "${item.subCategory1}" is not under the Category "${category.name}"`] : []),
+  ]
+}
+/** One item in every ticked colour. Without a tick it is one line without a colour. */
+export const itemLines = (same: Record<string, string>, colours: string[]): Record<string, string>[] => (colours.length ? colours : ['']).map(colour => ({ ...same, colour }))
 
 /** The details of an article that only one size has. All other details are the same on all sizes of an item code. */
 export const PRICES = ['mrp', 'wsp', 'boxMrp']
@@ -194,7 +229,14 @@ export interface UploadRow {
 /** The rows of a checked sheet that are to be saved. */
 export const uploadRows = (s: State, key: string, rows: UploadRow[]): Record<string, string>[] => rows.filter(r => r.result === 'New' || r.result === 'Changed').map(r =>
   // An optional cell left blank keeps the old value.
-  r.existing ? { ...find(s, key, r.existing), ...Object.fromEntries(Object.entries(r.row).filter(([, v]) => v)) } : r.row)
+  r.existing ? merged(s, key, r.existing, r.row) : r.row)
+
+const merged = (s: State, key: string, id: string, row: Record<string, string>): Record<string, string> => {
+  const old = find(s, key, id)!
+  // The levels of an item go together: with another category, its old item type and sub category do not stay.
+  const start = key === 'item' && row.category && row.category !== old.category ? { ...old, itemType: '', subCategory1: '' } : old
+  return { ...start, ...Object.fromEntries(Object.entries(row).filter(([, v]) => v)) }
+}
 
 /** Compares the rows of an Excel sheet with a master. Nothing is saved here. */
 export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRow[] => {
@@ -211,7 +253,8 @@ export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRo
     const row: Record<string, string> = {}
     const errors: string[] = []
     for (const f of def.fields) {
-      const at = head.indexOf(f.label.toLowerCase())
+      let at = head.indexOf(f.label.toLowerCase())
+      if (at < 0 && f.was) at = head.indexOf(f.was.toLowerCase())
       const raw = at < 0 ? '' : f.kind === 'date' ? dateOf(line[at]) : norm(line[at])
       // Excel drops the zeros in front of a number, and the last digits of a long one.
       if (f.check === 'account' && typeof line[at] === 'number') errors.push(`${f.label} must be kept as text in Excel, or its zeros are lost`)
@@ -231,7 +274,14 @@ export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRo
       }
     }
     const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').toLowerCase()).join('|')
-    const existing = s.masters[key].find(r => keyOf(r) === keyOf(row))
+    let existing = s.masters[key].find(r => keyOf(r) === keyOf(row))
+    if (key === 'item' && !row.colour && !existing && !errors.length) {
+      // No colour in the sheet: fine as long as the item is there in one colour only
+      const alike = s.masters.item.filter(r => r.name.toLowerCase() === row.name.toLowerCase())
+      if (alike.length > 1) errors.push(`Colour Name is blank, and this item is there in ${alike.length} colours`)
+      if (alike.length === 1) { existing = alike[0]; row.colour = existing.colour }
+    }
+    if (key === 'item') errors.push(...levelErrors(s, existing ? merged(s, key, existing.id, row) : row))
     if (!errors.length) errors.push(...rowErrors(def, { ...row, id: existing?.id ?? '' }, []))
     if (!errors.length && seen.has(keyOf(row))) errors.push('Same row is two times in the sheet')
     seen.add(keyOf(row))

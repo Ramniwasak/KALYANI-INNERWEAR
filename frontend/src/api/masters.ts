@@ -10,7 +10,7 @@ import { browserState, saved, setMasters } from './store'
 type Masters = State['masters']
 
 /** The server these screens need: LEVEL in backend/masters/views.py. An older one would drop the new fields without a word. */
-const LEVEL = 18
+const LEVEL = 19
 
 let current: Masters | undefined
 let saves = 0
@@ -30,7 +30,12 @@ export interface Mail { problem?: string; people?: { key: string; who: string; n
 
 /** Saves all rows or none, and gives them back as they are in the database. */
 export const saveRows = async (master: string, rows: Record<string, string>[]): Promise<Row[]> => (await saveAndMail(master, rows)).rows
-export const saveAndMail = async (master: string, rows: Record<string, string>[], more: { share?: string[]; gstFile?: string } = {}) => keep(master, await api<{ rows: Row[]; mail?: Mail }>(`masters/${master}`, 'POST', { rows, ...more }))
+export const saveAndMail = async (master: string, rows: Record<string, string>[], more: { share?: string[]; gstFile?: string } = {}) => {
+  const answer = keep(master, await api<{ rows: Row[]; mail?: Mail }>(`masters/${master}`, 'POST', { rows, ...more }))
+  // Items follow a category or sub category that moved or got another name. It is saved already, so a problem here is none.
+  if (rows.some(r => r.id) && ['category', 'subCategory'].includes(master)) await loadMasters().catch(() => {})
+  return answer
+}
 /** The server makes a new password for each of these people of a vendor and mails it. */
 export const sendPassword = async (id: string, share: string[]) => keep('vendor', await api<{ rows: Row[]; mail?: Mail }>('masters/vendor/password', 'POST', { id, share }))
 

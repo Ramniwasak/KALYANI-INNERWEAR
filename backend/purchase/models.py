@@ -1,8 +1,8 @@
 """Purchase orders (PO) for raw material. One line in purchase_orders for each PO, and one in purchase_order_items for
 each item on it. The column names are the ones of the PO screen in the present ERP.
 
-Vendor and item are linked by name, as in the masters: a new name there is a new name here. The other details of the
-item are written into the PO, so an old PO stays as it was when the item master changes.
+The vendor is linked by name, as in the masters, and an item by its code, because one item name can be there in many
+colours. A new name in the master is a new name here. The colour and the other details of the item are written into the PO, so an old PO stays as it was when the item master changes.
 """
 from django.db import models
 
@@ -50,8 +50,9 @@ class PurchaseOrder(models.Model):
 class PurchaseOrderItem(models.Model):
     order = models.ForeignKey(PurchaseOrder, models.CASCADE, related_name='lines', db_constraint=False, db_column='order_no')
     line = models.PositiveIntegerField(db_column='line_no')
-    itemCode = models.CharField(max_length=60, db_column='item_code')
-    item = link(Item, db_column='item_name')
+    item = models.ForeignKey(Item, models.PROTECT, related_name='+', db_constraint=False, db_column='item_code')
+    itemName = models.CharField(max_length=200, db_column='item_name')
+    colour = text('colour', 200)
     technicalName = text('technical_name', 200)
     category = text('category', 200)
     gsm = text('gsm', 40)

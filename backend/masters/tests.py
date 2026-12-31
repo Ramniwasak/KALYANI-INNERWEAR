@@ -26,8 +26,9 @@ from .views import save_rows, to_json
 GOOD = 'green river 42'
 PERSON = {'c1Name': 'Asha', 'c1Phone': '9811111111', 'c1Role': 'Manager'}
 NAMES = {k: [{'id': f'{k}1', 'name': f'{k} one'}, {'id': f'{k}2', 'name': f'{k} two'}] for k in (
-    'category', 'colour', 'unit', 'warehouse', 'table', 'cup', 'brand', 'fgCategory')}
+    'itemType', 'category', 'colour', 'unit', 'warehouse', 'table', 'cup', 'brand', 'fgCategory')}
 BROWSER = NAMES | {
+    'subCategory': [{'id': 'subCategory1', 'name': 'S1', 'category': 'category1'}],
     'bin': [{'id': 'bi1', 'name': 'F-01', 'warehouse': 'warehouse1'}],
     'item': [{'id': 'i1', 'name': 'Cotton', 'category': 'category1', 'unit': 'unit1', 'colour': 'colour2'},
              {'id': 'i10', 'name': 'Hook', 'category': 'category2', 'unit': 'unit2', 'colour': ''}],
@@ -93,7 +94,7 @@ class MasterTests(TestCase):
         old = next(r for r in self.send('')[1]['masters']['item'] if r['id'] == 'i1')
         self.assertEqual((old['gst'], old['hsnCode']), ('', ''))
         full = {'name': 'Lace', 'technicalName': 'T', 'refCode': 'R', 'hsnCode': '5804', 'category': 'category1',
-                'subCategory1': 'S1', 'subCategory2': 'S2', 'colour': 'colour1', 'unit': 'unit1', 'itemType': 'I',
+                'subCategory1': 'S1', 'colour': 'colour1', 'unit': 'unit1', 'itemType': 'itemType1',
                 'gsm': '180', 'width': '58-60', 'issuePrice': '12.5', 'gst': '5', 'warehouse': 'warehouse1',
                 'lifoFifo': 'FIFO', 'qcReq': 'Yes', 'remarks': 'Note'}
         self.assertEqual(set(full) | {'id', 'savedBy', 'savedOn'}, set(old))
@@ -109,7 +110,7 @@ class MasterTests(TestCase):
 
     def test_removed_item_fields_keep_what_was_saved(self):
         self.copy()
-        was = {'kind': 'Fabric', 'attributeType': 'A', 'minStock': 10, 'reorderQty': 100, 'active': 'Deactive'}
+        was = {'kind': 'Fabric', 'subCategory2': 'S2', 'attributeType': 'A', 'minStock': 10, 'reorderQty': 100, 'active': 'Deactive'}
         Item.objects.filter(pk='i1').update(**was)
         row = next(r for r in self.send('')[1]['masters']['item'] if r['id'] == 'i1')
         self.assertFalse(set(was) & set(row))
@@ -119,7 +120,7 @@ class MasterTests(TestCase):
     def test_wrong_rows(self):
         self.copy()
         item = {'name': 'New', 'category': 'category1', 'unit': 'unit1'}
-        for change in ({'name': ''}, {'name': 'COTTON'}, {'category': 'zz'}, {'unit': None}, {'name': 'x' * 201}, {'id': 'gone'}):
+        for change in ({'name': ''}, {'name': 'COTTON', 'colour': 'colour2'}, {'category': 'zz'}, {'unit': None}, {'name': 'x' * 201}, {'id': 'gone'}):
             self.assertEqual(self.save('item', item | change)[0], 400, change)
         for price in ('-1', 'abc', 'NaN', '1e30', '0.00001'):
             self.assertEqual(self.save('item', item | {'issuePrice': price})[0], 400, price)
@@ -128,6 +129,44 @@ class MasterTests(TestCase):
         for gone in ('nothing', 'season', 'terms'):
             self.assertEqual(self.save(gone, {'name': 'A'})[0], 404)
         self.assertEqual(self.save('item', 'text')[0], 400)
+
+    def test_one_item_in_many_colours(self):
+        self.copy()
+        same = {'name': 'T2 12D', 'category': 'category1', 'unit': 'unit1'}
+        code, data = self.save('item', *({**same, 'colour': c} for c in ('colour1', 'colour2', '')))
+        self.assertEqual((code, [(r['id'], r['colour']) for r in data['rows']]), (200, [('item-0001', 'colour1'), ('item-0002', 'colour2'), ('item-0003', '')]))
+        for again in ('colour1', ''):
+            self.assertIn('Already in this master', self.save('item', {**same, 'name': 't2 12d', 'colour': again})[1]['message'])
+        self.assertEqual(self.save('item', {**same, 'name': 'New', 'colour': 'colour1'}, {**same, 'colour': 'colour2'})[1]['message'], 'T2 12D, colour two: Already in this master. Nothing was saved.')
+        self.assertEqual(Item.objects.filter(name='New').count(), 0)
+
+    def test_the_three_levels_fit_together(self):
+        self.copy()
+        self.assertIn('Item Type is blank', self.save('category', {'name': 'Net'})[1]['message'])
+        net, = self.save('category', {'name': 'Net', 'itemType': 'itemType1'})[1]['rows']
+        plain, = self.save('subCategory', {'name': 'Plain', 'category': net['id']})[1]['rows']
+        self.assertEqual(self.save('subCategory', {'name': 'plain', 'category': net['id']})[0], 400)
+        self.assertEqual(self.save('subCategory', {'name': 'Plain', 'category': 'category1'})[0], 200)  # the same name under another category
+        item, = self.save('item', {'name': 'T2', 'category': net['id'], 'subCategory1': 'PLAIN', 'unit': 'unit1'})[1]['rows']
+        self.assertEqual((item['itemType'], item['subCategory1']), ('itemType1', 'Plain'))
+        self.assertIn('is under the Item Type "itemType one"', self.save('item', item | {'itemType': 'itemType2'})[1]['message'])
+        self.assertIn('Sub Category "S1" is not under the Category "Net"', self.save('item', item | {'subCategory1': 'S1'})[1]['message'])
+        for master, row, page in (('subCategory', plain, 'T2'), ('category', net, 'Sub Category'), ('itemType', self.rows('itemType')['itemType1'], 'Category')):
+            code, data = self.send(f'/{master}/delete', {'rows': [row]})
+            self.assertEqual(code, 400)
+            self.assertIn(page, data['message'])
+        # The item follows its levels: another item type, another name, another category
+        self.assertEqual(self.save('category', net | {'itemType': 'itemType2', 'name': 'Net 2'})[0], 200)
+        self.assertEqual(self.save('subCategory', plain | {'name': 'Simple'})[0], 200)
+        now = self.rows('item')[item['id']]
+        self.assertEqual((now['itemType'], now['category'], now['subCategory1']), ('itemType2', net['id'], 'Simple'))
+        self.save('category', self.rows('category')['category2'] | {'itemType': 'itemType1'})
+        self.assertEqual(self.save('subCategory', self.rows('subCategory')[plain['id']] | {'category': 'category2'})[0], 200)
+        now = self.rows('item')[item['id']]
+        self.assertEqual((now['itemType'], now['category'], now['subCategory1']), ('itemType1', 'category2', 'Simple'))
+        self.as_user(item='view')
+        got = self.send('')[1]['masters']
+        self.assertEqual((got['subCategory'][-1], got['category'][1]), ({'id': 'subCategory1', 'name': 'S1', 'category': 'category1'}, {'id': 'category2', 'name': 'category two', 'itemType': 'itemType1'}))
 
     def article(self, **more):
         return {'name': 'NOVA', 'brand': 'brand1', 'fgCategory': 'fgCategory2', 'type': 'Production', 'colour': 'colour1', 'cup': 'cup1', 'size': '30'} | more
@@ -286,7 +325,7 @@ class MasterTests(TestCase):
 
     def test_tables_read_well_and_a_new_name_goes_everywhere(self):
         self.copy()
-        self.assertEqual(self.save('category', {'id': 'category1', 'name': 'Lace'})[0], 200)
+        self.assertEqual(self.save('category', {'id': 'category1', 'name': 'Lace', 'itemType': 'itemType1'})[0], 200)
         with connection.cursor() as c:
             c.execute("select item_name, category, colour, unit, saved_by from items where item_code = 'i1'")
             self.assertEqual(c.fetchone(), ('Cotton', 'Lace', 'colour two', 'unit one', 'meena'))

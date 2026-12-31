@@ -12,6 +12,7 @@ import type { Row } from '../../domain/types'
 import { missingPages, PAGES, withoutLogin } from '../../domain/vendor'
 import { why } from '../../login/server'
 import { NewArticle } from './article'
+import { ItemForm } from './item'
 import { FieldInput } from './field-input'
 import { chosen, GstCertificate, SendPassword, Shared, ShareWith, VendorPages, type Certificate, type Sent } from './vendor-form'
 
@@ -51,10 +52,10 @@ const Master = ({ def }: { def: MasterDef }) => {
           {vendor && may('update') && <Btn icon={<KeyRound size={16} />} onClick={() => setSending(r)}>Send password</Btn>}
           {may('delete') && <Btn kind="danger" icon={<Trash2 size={16} />} onClick={() => setDeleting(r)}>Delete</Btn>}
         </> : undefined}
-        cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.itemCode ?? r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), ...(vendor ? [{ label: 'Coordinator', val: (r: Row) => r.c1Name }, { label: 'Coordinator Mobile', val: (r: Row) => r.c1Phone },
+        cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.itemCode ?? r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice' || f.kind === 'name', val: (r: Row) => plain(f, r) })), ...(vendor ? [{ label: 'Coordinator', val: (r: Row) => r.c1Name }, { label: 'Coordinator Mobile', val: (r: Row) => r.c1Phone },
           // Only those who may update get the bank and the owner from the server
           ...(may('update') ? [{ label: 'Still to fill', val: (r: Row) => missingPages(r).join(', ') }] : []), { label: 'No password yet', val: (r: Row) => withoutLogin(r).map(p => p.name).join(', ') }, { label: 'Password sent', val: (r: Row) => when(r.passwordSent) || 'Not sent' }] : []), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
-      {editing === 'new' && !may('add') || editing && editing !== 'new' && !may('update') ? null : def.key === 'article' && editing === 'new' ? <NewArticle def={def} onClose={() => setOpen('')} /> : editing && <Edit key={open} def={def} row={editing} onSent={setSent} onClose={() => setOpen('')} />}
+      {editing === 'new' && !may('add') || editing && editing !== 'new' && !may('update') ? null : def.key === 'article' && editing === 'new' ? <NewArticle def={def} onClose={() => setOpen('')} /> : editing && def.key === 'item' ? <ItemForm key={open} def={def} row={editing} onClose={() => setOpen('')} /> : editing && <Edit key={open} def={def} row={editing} onSent={setSent} onClose={() => setOpen('')} />}
       {deleting && <Delete def={def} row={deleting} onClose={() => setDeleting(undefined)} />}
       {sending && <SendPassword row={sending} onSent={setSent} onClose={() => setSending(undefined)} />}
       {sent && <Shared {...sent} onClose={() => setSent(undefined)} />}

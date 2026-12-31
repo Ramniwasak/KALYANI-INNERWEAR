@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { say } from '../../api/store'
 import { DataTable } from '../../components/DataTable'
 import { Btn, FormView, Page, PopUp, showNum, Status, useParam } from '../../components/kit'
-import { balanceOf, inParts, qtyByUnit, showMoney, type Po, type PoLists, type PoStatus, type VendorStatus } from '../../domain/po'
+import { balanceOf, inParts, qtyByUnit, showMoney, withColour, type Po, type PoLists, type PoStatus, type VendorStatus } from '../../domain/po'
 import { usePerson } from '../../login/Gate'
 import { api, why } from '../../login/server'
 import { can } from '../../navigation/modules'
@@ -63,7 +63,7 @@ export const PurchaseOrders = () => {
         </> : undefined}
         cols={[
           { label: 'Order No', val: o => o.id }, { label: 'Order Date', val: o => o.date, date: true }, { label: 'Party Name', val: o => o.vendorName, filter: true },
-          { label: 'Items', val: o => o.lines.map(l => l.itemName).join(', '), cell: o => <>{o.lines.slice(0, 3).map((l, i) => <div key={i}>{l.itemName}</div>)}{o.lines.length > 3 && <small>and {o.lines.length - 3} more</small>}</> },
+          { label: 'Items', val: o => o.lines.map(l => withColour(l.itemName, l.colour)).join(', '), cell: o => <>{o.lines.slice(0, 3).map((l, i) => <div key={i}>{withColour(l.itemName, l.colour)}</div>)}{o.lines.length > 3 && <small>and {o.lines.length - 3} more</small>}</> },
           { label: 'Total Qty', num: true, val: o => qtyByUnit(o.lines) }, { label: 'Net Total', num: true, val: o => Number(o.netTotal), cell: o => showMoney(o.netTotal) },
           { label: 'Delivery Date', val: o => o.delivery }, { label: 'Status', filter: true, val: o => o.status, cell: o => <Status tone={TONE[o.status]}>{o.status}</Status> },
           { label: 'Vendor status', filter: true, val: vendorText, cell: o => (vendorText(o) ? <Status tone={VENDOR_TONE[o.vendorStatus]}>{vendorText(o)}</Status> : null) },
@@ -98,7 +98,7 @@ const VendorPart = ({ o }: { o: Po }) => (
     <p>Vendor status: <Status tone={VENDOR_TONE[o.vendorStatus]}>{vendorText(o)}</Status>{o.vendorStatusOn && <span className="hint">{new Date(o.vendorStatusOn).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}{o.vendorStatusBy && `, by ${o.vendorStatusBy}`}</span>}</p>
     {o.vendorNote && <p>Reason: {o.vendorNote}</p>}
     {o.vendorStatus === 'Reject' && <p className="hint">An admin can press Take back, and then the PO can be changed or given to another vendor.</p>}
-    {o.lines.some(l => Number(l.dispatched) > 0) && <ul>{o.lines.map((l, i) => <li key={i}>{l.itemName}: sent {showNum(Number(l.dispatched))} of {showNum(Number(l.qty))} {l.unit}, balance {showNum(Number(balanceOf(l)))} {l.unit}</li>)}</ul>}
+    {o.lines.some(l => Number(l.dispatched) > 0) && <ul>{o.lines.map((l, i) => <li key={i}>{withColour(l.itemName, l.colour)}: sent {showNum(Number(l.dispatched))} of {showNum(Number(l.qty))} {l.unit}, balance {showNum(Number(balanceOf(l)))} {l.unit}</li>)}</ul>}
   </section>
 )
 

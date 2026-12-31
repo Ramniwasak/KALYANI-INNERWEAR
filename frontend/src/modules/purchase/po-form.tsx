@@ -7,7 +7,7 @@ import { useMemo, useState, type KeyboardEvent } from 'react'
 import { say, saved } from '../../api/store'
 import { Field, Form, FormView, Num, Select, Text } from '../../components/kit'
 import { today } from '../../domain/actions'
-import { amountOf, lastRate, qtyByUnit, showPaisa, totalsOf, type Po, type PoItem, type PoLists, type TypedLine } from '../../domain/po'
+import { amountOf, lastRate, qtyByUnit, showPaisa, totalsOf, withColour, type Po, type PoItem, type PoLists, type TypedLine } from '../../domain/po'
 import { api, why } from '../../login/server'
 
 const blank = (): TypedLine => ({ key: Math.random(), item: '', article: '', qty: '', rate: '', gst: '', remarks: '' })
@@ -16,7 +16,7 @@ const isBlank = (l: TypedLine) => !l.item && !l.article && !l.qty && !l.rate && 
 const withEnd = (lines: TypedLine[]) => (lines.length && isBlank(lines[lines.length - 1]) ? lines : [...lines, blank()])
 
 // A long item master would make the list slow, so it shows the first ones and asks for more letters.
-const matchItem = createFilterOptions<PoItem>({ limit: 60, stringify: i => `${i.id} ${i.name} ${i.technicalName} ${i.category}` })
+const matchItem = createFilterOptions<PoItem>({ limit: 60, stringify: i => `${i.id} ${i.name} ${i.colour} ${i.technicalName} ${i.category}` })
 const matchText = createFilterOptions<string>({ limit: 60 })
 const detail = (i: PoItem) => [i.id, i.technicalName, i.category, i.gsm && `GSM ${i.gsm}`, i.width && `Width ${i.width}`].filter(Boolean).join(' · ')
 
@@ -70,9 +70,9 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
             return <tr key={l.key}>
               <td>{n}</td>
               <td className="po-item" data-label="Item">
-                <Autocomplete options={lists.items} value={item ?? null} size="small" filterOptions={matchItem} getOptionLabel={o => o.name} getOptionKey={o => o.id} isOptionEqualToValue={(a, b) => a.id === b.id} onChange={(_, next) => pickItem(l, next)}
-                  noOptionsText={lists.items.length ? 'Not in the item master' : 'The item master is empty'} renderOption={({ key, ...x }, o) => <li key={key} {...x}><span>{o.name}<small>{detail(o)}</small></span></li>}
-                  renderInput={x => <TextField {...x} placeholder="Type code or name" slotProps={{ ...x.slotProps, htmlInput: { ...x.slotProps.htmlInput, 'aria-label': `Item, line ${n}` } }} />} />
+                <Autocomplete options={lists.items} value={item ?? null} size="small" filterOptions={matchItem} getOptionLabel={o => withColour(o.name, o.colour)} getOptionKey={o => o.id} isOptionEqualToValue={(a, b) => a.id === b.id} onChange={(_, next) => pickItem(l, next)}
+                  noOptionsText={lists.items.length ? 'Not in the item master' : 'The item master is empty'} renderOption={({ key, ...x }, o) => <li key={key} {...x}><span>{withColour(o.name, o.colour)}<small>{detail(o)}</small></span></li>}
+                  renderInput={x => <TextField {...x} placeholder="Type code, name or colour" slotProps={{ ...x.slotProps, htmlInput: { ...x.slotProps.htmlInput, 'aria-label': `Item, line ${n}` } }} />} />
                 {item && <small>{detail(item)}</small>}
               </td>
               <td className="po-article" data-label="For Article">

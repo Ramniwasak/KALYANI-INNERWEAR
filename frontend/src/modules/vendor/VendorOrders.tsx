@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { say } from '../../api/store'
 import { Btn, Form, Num, PopUp, showDate, showNum, Status, Text } from '../../components/kit'
-import { balanceOf, inParts, type VendorStatus } from '../../domain/po'
+import { balanceOf, inParts, withColour, type VendorStatus } from '../../domain/po'
 import { api, why, type Vendor } from '../../login/server'
 
 /** The orders of the vendor who is logged in, without rates (backend/purchase/vendor.py). */
-interface Line { line: number; itemName: string; technicalName: string; gsm: string; width: string; unit: string; remarks: string; qty: string; dispatched: string }
+interface Line { line: number; itemName: string; colour: string; technicalName: string; gsm: string; width: string; unit: string; remarks: string; qty: string; dispatched: string }
 interface MyOrder { id: string; date: string; delivery: string; remarks: string; terms: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusBy: string; vendorStatusOn: string; savedOn: string; lines: Line[] }
 
 const STEPS: VendorStatus[] = ['Accept', 'Process', 'Done', 'Dispatch']
@@ -73,7 +73,7 @@ const Card = ({ o, step }: { o: MyOrder; step: (o: MyOrder, what: string, text: 
       {o.vendorStatusBy && <p className="hint">Last change by {o.vendorStatusBy}, {new Date(o.vendorStatusOn).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
       {o.lines.map(l => (
         <div key={l.line} className="vendor-line">
-          <p><b>{l.itemName}</b></p>
+          <p><b>{withColour(l.itemName, l.colour)}</b></p>
           {(l.technicalName || l.gsm || l.width) && <p className="hint">{[l.technicalName, l.gsm && `GSM ${l.gsm}`, l.width && `Width ${l.width}`].filter(Boolean).join(', ')}</p>}
           {l.remarks && <p className="hint">{l.remarks}</p>}
           <dl className="facts">
@@ -96,7 +96,7 @@ const Card = ({ o, step }: { o: MyOrder; step: (o: MyOrder, what: string, text: 
       {form === 'dispatch' && <PopUp title={`Dispatch ${o.id}`} onClose={() => setForm(undefined)}>
         <Form submit="Save dispatch" disabled={busy} onSubmit={() => go('dispatch', 'Dispatch is saved', { lines: left.map(l => ({ line: l.line, dispatched: l.dispatched, qty: qty[l.line] ?? '' })) })}>
           <p>Type what you send now. You can send the rest later.</p>
-          {left.map(l => <Num key={l.line} label={l.itemName} unit={l.unit} value={qty[l.line] ?? ''} onChange={v => setQty({ ...qty, [l.line]: v })} hint={`Balance ${num(balanceOf(l))} ${l.unit}`} />)}
+          {left.map(l => <Num key={l.line} label={withColour(l.itemName, l.colour)} unit={l.unit} value={qty[l.line] ?? ''} onChange={v => setQty({ ...qty, [l.line]: v })} hint={`Balance ${num(balanceOf(l))} ${l.unit}`} />)}
           <Btn onClick={() => setQty(Object.fromEntries(left.map(l => [l.line, balanceOf(l)])))}>Fill full balance</Btn>
         </Form>
       </PopUp>}

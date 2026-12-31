@@ -48,7 +48,8 @@ def build(model, old, names):
     for f in model._meta.local_fields:
         if isinstance(f, models.ForeignKey):
             value = old[f.column] if f.column in old else old.get(f.column + '_code')
-            value = names[f.related_model].get(value, value)
+            # An item type was free text in those versions and is a master now. It stays in the backup
+            value = None if f.column == 'item_type' else names[f.related_model].get(value, value)
         else:
             column = next((c for c in [f.column, *OTHER_NAMES.get(f.column, [])] if c in old), None)
             if column is None:

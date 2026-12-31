@@ -18,20 +18,22 @@ from accounts.vendors import has_login, send_password
 from accounts.views import IsAdmin
 from purchase.models import PurchaseOrder, PurchaseOrderItem
 
-from . import articles, vendor_details, vendor_files
+from . import articles, levels, vendor_details, vendor_files
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 18
+LEVEL = 19
 LABELS = {
-    'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
-    'subCategory2': 'Sub Category 2', 'itemType': 'Item Type', 'gsm': 'GSM',
+    'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category',
+    'itemType': 'Item Type', 'gsm': 'GSM',
     'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)',
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
     'fgCategory': 'Article category', 'packingType': 'Packing Type',
     'mrp': 'MRP', 'wsp': 'WSP', 'boxMrp': 'Box MRP', 'packingQty': 'Packing Qty',
     'email': 'Gmail', **vendor_details.LABELS}
 OWN = ('code', 'articleCode', 'itemCode', 'password', 'passwordSent', 'c1Password', 'c2Password', 'c3Password', 'ownerPassword', 'gstFile', 'saved_by', 'saved_on')
+#: What a list needs apart from the names: under which row of the level above each one stands
+ABOVE = {'category': ('itemType',), 'subCategory': ('category',)}
 #: One save at a time. The server is one process, so this also gives every new row its own number.
 ONE = threading.Lock()
 
@@ -153,7 +155,8 @@ def read(master, field, value, links):
 
 def new_codes(master, model, count):
     """The next free numbers: V007 for a vendor, 02 for a cup, 004 for a colour, item-0010 for an item."""
-    prefix, digits = {'vendor': ('V', 3), 'cup': ('', articles.DIGITS[MASTERS['cup']]), 'colour': ('', articles.DIGITS[MASTERS['colour']]), 'fgCategory': ('article-category-', 4)}.get(master, (master + '-', 4))
+    prefix, digits = {'vendor': ('V', 3), 'cup': ('', articles.DIGITS[MASTERS['cup']]), 'colour': ('', articles.DIGITS[MASTERS['colour']]), 'fgCategory': ('article-category-', 4),
+                      'itemType': ('item-type-', 4), 'subCategory': ('sub-category-', 4)}.get(master, (master + '-', 4))
     used = [int(m[1]) for c in model.objects.filter(code__startswith=prefix).values_list('code', flat=True)
             if (m := re.fullmatch(re.escape(prefix) + r'(\d{1,9})', c))]
     start = max(used, default=0)
@@ -169,7 +172,7 @@ def rename_links(model, names):
     if connection.vendor != 'sqlite':
         return
     for _, other, f in links_to(model):
-        for was, now in names:
+        for was, now in names if f.target_field.name == 'name' else ():
             other.objects.filter(**{f.attname: was}).update(**{f.attname: now})
 
 
@@ -190,6 +193,7 @@ def save_rows(master, rows, user, copied=False):
     taken = {same(r): r.code for r in old.values()}
     phones = {mobile(r.phone) or r.phone: r for r in old.values() if r.phone} if master == 'vendor' else {}
     add, change, renamed, before_all, ended = [], [], [], {}, []
+    tree = levels.Levels() if master == 'item' else None
     for data in rows:
         code = str(data.get('id') or '')
         try:
@@ -225,6 +229,10 @@ def save_rows(master, rows, user, copied=False):
                     raise Refused(f'{phones[row.phone].name} has the same mobile number. It is the user name, so each vendor needs an own one')
                 if fresh:  # no password opens this login until one is sent
                     row.password = make_password((copied and data.get('password')) or None)
+            if tree:
+                changed = tree.settle(row, Refused) or changed
+            if master == 'category' and not row.itemType_id and not copied:
+                raise Refused('Item Type is blank')
             mine = same(row)
             if mine != before and mine in taken:
                 raise Refused('Already in this master')
@@ -234,6 +242,8 @@ def save_rows(master, rows, user, copied=False):
             what = data.get('name') or code or f'Line {rows.index(data) + 1}'
             if master == 'article':  # the same name stands on many lines, so say which colour, cup and size
                 what = ', '.join([what, *(links[k][data[k]] for k in ('colour', 'cup') if data.get(k) in links[k]), *([str(data['size'])] if data.get('size') else [])])
+            if master == 'item' and data.get('colour') in links['colour']:
+                what += f', {links["colour"][data["colour"]]}'
             raise Refused(f'{what}: {error.message}. Nothing was saved.')
         if before and before != mine:
             del taken[before]
@@ -261,6 +271,11 @@ def save_rows(master, rows, user, copied=False):
         setattr(row, name, '')
         model.objects.filter(code=row.code).update(**{name: ''})
     rename_links(model, renamed)
+    if master == 'item':
+        for row in change:  # a PO follows the new name of an item
+            if row.name != before_all[row.code]['name']:
+                PurchaseOrderItem.objects.filter(item=row.code).update(itemName=row.name)
+    levels.follow(master, change, before_all)
     return add + change
 
 
@@ -297,7 +312,11 @@ def delete_rows(master, rows, rights):
             raise Refused(f'{row.saved_by} changed {row.name} meanwhile. Look at it again before you delete it.')
     names = [r.name for r in found]
     for page, other, field in links_to(model):
-        refuse_used(names, other.objects.filter(**{f'{field.attname}__in': names}), page, getattr(other, 'SHOWN_BY', 'name'), rights)
+        used = [getattr(r, field.target_field.attname) for r in found]
+        refuse_used(names, other.objects.filter(**{f'{field.attname}__in': used}), page, getattr(other, 'SHOWN_BY', 'name'), rights)
+    if master == 'subCategory':
+        for row in found:
+            refuse_used([row.name], levels.in_sub_category(row.category_id, row.name), '/masters/item', 'name', rights)
     if master == 'article':
         gone = sorted(set(names) - set(model.objects.exclude(code__in=asked).values_list('name', flat=True)))
         if gone:  # the last lines of an article
@@ -317,13 +336,16 @@ def all_masters(rights):
     order = lambda r: [int(x) if x.isdigit() else x for x in re.split(r'(\d+)', r.code)]  # noqa: E731
     seen = {k for k in MASTERS if f'/masters/{k}' in rights}
     needed = {k for k, m in MASTERS.items() if any(page.startswith('/masters/') and page in rights for page, _, _ in links_to(m))}
+    if '/masters/item' in rights:
+        needed.add('subCategory')  # an item has its name, not a link
 
     def rows(master, model):
         if master not in seen | needed:
             return []
         found = sorted(model.objects.all(), key=order)
         if master not in seen:
-            return [{'id': r.code, 'name': r.name} for r in found]
+            full = to_json(found, model, codes)
+            return [{k: r[k] for k in ('id', 'name', *ABOVE.get(master, ())) if k in r} for r in full]
         full = to_json(found, model, codes)
         if master == 'vendor' and 'update' not in rights['/masters/vendor']:
             full = [{k: v for k, v in r.items() if k not in vendor_details.PRIVATE} for r in full]

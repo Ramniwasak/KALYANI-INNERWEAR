@@ -6,8 +6,8 @@ import logo from '../../login/logo.png'
 
 /** The PO as it is printed. */
 export const PoSheet = ({ o }: { o: Po }) => {
-  const some = (key: 'technicalName' | 'category' | 'gsm' | 'width' | 'article' | 'remarks') => o.lines.some(l => l[key])
-  const details = ([['technicalName', 'Technical Name'], ['category', 'Category'], ['gsm', 'Gsm'], ['width', 'Width'], ['article', 'For Article']] as const).filter(([k]) => some(k))
+  const some = (key: 'colour' | 'technicalName' | 'category' | 'gsm' | 'width' | 'article' | 'remarks') => o.lines.some(l => l[key])
+  const details = ([['colour', 'Colour'], ['technicalName', 'Technical Name'], ['category', 'Category'], ['gsm', 'Gsm'], ['width', 'Width'], ['article', 'For Article']] as const).filter(([k]) => some(k))
   return (
     <article className="po-sheet">
       <header>

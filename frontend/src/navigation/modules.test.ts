@@ -3,7 +3,7 @@ import { MASTERS } from '../domain/masters'
 import { REPORTS } from '../domain/reports'
 import { search } from '../layout/search'
 import { sampleState } from '../sample/sample'
-import { ALL_MODULES, FLOW_ORDER, HOME, MODULES, placesOf, PLACES, SHEETS, can, setRights, shown, TASKS } from './modules'
+import { linesOf, tabsOf, placeOf, ALL_MODULES, FLOW_ORDER, HOME, MODULES, placesOf, PLACES, SHEETS, can, setRights, shown, TASKS } from './modules'
 
 const ALL = placesOf(ALL_MODULES)
 
@@ -31,6 +31,12 @@ describe('module list', () => {
     const s = sampleState(), hits = ['V001', 'NK-', 'stock', 'item', 'a'].flatMap(t => search(s, {}, t + ' ').concat(search(s, {}, t)))
     expect(hits.length).toBeGreaterThan(0)
     expect(hits.filter(h => !shown(h.to))).toEqual([])
+  })
+  it('has the three levels of raw material as tabs of one line', () => {
+    const general = MODULES[0].subs[0], names = linesOf(general).map(p => p.tabs ?? p.name)
+    expect(names.slice(0, 4)).toEqual(['Item (raw material)', 'Vendor', 'Category', 'Colour'])
+    expect(tabsOf(placeOf('/masters/category')).map(p => p.name)).toEqual(['Item Type', 'Category', 'Sub Category'])
+    expect(tabsOf(placeOf('/masters/colour'))).toEqual([])
   })
   it('follows the rights of the person', () => {
     setRights({ admin: false, rights: { '/masters/cup': ['view', 'add'], '/masters/article': ['view'] } })

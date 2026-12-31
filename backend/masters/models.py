@@ -42,7 +42,7 @@ def simple(name, table):
         'saved_by': saved_by(), 'saved_on': models.DateTimeField(), 'Meta': type('Meta', (), {'db_table': table})})
 
 
-Category = simple('Category', 'categories')
+ItemType = simple('ItemType', 'item_types')
 Colour = simple('Colour', 'colours')
 Unit = simple('Unit', 'units')
 Warehouse = simple('Warehouse', 'warehouses')
@@ -50,6 +50,30 @@ CuttingTable = simple('CuttingTable', 'tables')
 Cup = simple('Cup', 'cups')
 Brand = simple('Brand', 'brands')
 ArticleCategory = simple('ArticleCategory', 'article_categories')
+
+
+class Category(models.Model):
+    """Raw material has three levels: item type, category, sub category. See levels.py for the rules."""
+    code = code()
+    itemType = link(ItemType, db_column='item_type', null=True)  # blank only in a row from before version 31
+    name = models.CharField(max_length=200, unique=True)
+    saved_by = saved_by()
+    saved_on = models.DateTimeField()
+
+    class Meta:
+        db_table = 'categories'
+
+
+class SubCategory(models.Model):
+    code = code()
+    category = link(Category, db_column='category')
+    name = models.CharField(max_length=100)
+    saved_by = saved_by()
+    saved_on = models.DateTimeField()
+
+    class Meta:
+        db_table = 'sub_categories'
+        constraints = [UniqueConstraint(fields=['name', 'category'], name='sub_categories_once')]
 
 
 class Bin(models.Model):
@@ -122,22 +146,22 @@ class Vendor(models.Model):
 
 
 class Item(models.Model):
-    """Raw material, with the fields of the Item Master in the present ERP."""
+    """Raw material, with the fields of the Item Master in the present ERP. One line is one item in one colour."""
     #: Not used any more. The columns stay, so what was saved in them is not lost, but no screen reads or writes them.
-    UNUSED = ('kind', 'attributeType', 'minStock', 'reorderQty', 'active')
+    UNUSED = ('kind', 'subCategory2', 'attributeType', 'minStock', 'reorderQty', 'active')
     code = code('item_code')
-    name = models.CharField(max_length=200, unique=True, db_column='item_name')
+    name = models.CharField(max_length=200, db_column='item_name')
     technicalName = text('technical_name', 200)
     refCode = text('ref_code')
     hsnCode = text('hsn_code', 20)
     kind = text('fabric_or_material', 20)
     category = link(Category, db_column='category')
-    subCategory1 = text('sub_category_1')
+    subCategory1 = text('sub_category_1')  # a name in sub_categories, under the category of this row
     subCategory2 = text('sub_category_2')
     colour = link(Colour, db_column='colour', null=True)
     unit = link(Unit, db_column='unit')
     attributeType = text('attribute_type')
-    itemType = text('item_type')
+    itemType = link(ItemType, db_column='item_type', null=True)
     gsm = text('gsm', 40)
     width = text('width', 40)
     issuePrice = number('m_issue_price')
@@ -154,6 +178,7 @@ class Item(models.Model):
 
     class Meta:
         db_table = 'items'
+        constraints = [UniqueConstraint(fields=['name', 'colour'], name='items_once_in_colour')]
 
 
 class Article(models.Model):
@@ -187,8 +212,8 @@ class Article(models.Model):
 
 #: Name used by the screens -> table. A master stands after the ones it points to.
 MASTERS = {
-    'category': Category, 'colour': Colour, 'unit': Unit, 'warehouse': Warehouse, 'bin': Bin, 'table': CuttingTable,
-    'cup': Cup, 'vendor': Vendor, 'item': Item, 'brand': Brand, 'fgCategory': ArticleCategory, 'article': Article,
+    'itemType': ItemType, 'category': Category, 'subCategory': SubCategory, 'colour': Colour, 'unit': Unit, 'warehouse': Warehouse, 'bin': Bin,
+    'table': CuttingTable, 'cup': Cup, 'vendor': Vendor, 'item': Item, 'brand': Brand, 'fgCategory': ArticleCategory, 'article': Article,
 }
 #: The sizes an article can have. A panty size has a number too (S = 32 ... 5XL = 46). The same lists are in
 #: frontend/src/domain/masters.ts.
