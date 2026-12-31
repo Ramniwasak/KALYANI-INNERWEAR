@@ -6,14 +6,14 @@ import { say, useData } from '../../api/store'
 import { DataTable, Table } from '../../components/DataTable'
 import { downloadExcel, readExcel } from '../../components/excel'
 import { can, HOME, shown } from '../../navigation/modules'
-import { Btn, Check, Form, FormView, Page, plural, PopUp, ReportLink, Status, useParam } from '../../components/kit'
+import { base64, Btn, Check, Form, FormView, Page, plural, PopUp, ReportLink, Status, useParam } from '../../components/kit'
 import { checkUpload, fieldText, masterDef, PRICES, rowProblems, uploadRows, type FieldDef, type MasterDef, type UploadRow } from '../../domain/masters'
 import type { Row } from '../../domain/types'
-import { missingPages, PAGES } from '../../domain/vendor'
+import { missingPages, PAGES, withoutLogin } from '../../domain/vendor'
 import { why } from '../../login/server'
 import { NewArticle } from './article'
 import { FieldInput } from './field-input'
-import { chosen, SendPassword, Shared, ShareWith, VendorPages, type Sent } from './vendor-form'
+import { chosen, GstCertificate, SendPassword, Shared, ShareWith, VendorPages, type Certificate, type Sent } from './vendor-form'
 
 /** Masters whose number is shown, with the name of that number. */
 const CODE: Record<string, string> = { vendor: 'Vendor ID', item: 'Item Code', article: 'Item Code', cup: 'Cup Code', colour: 'Colour Code' }
@@ -53,7 +53,7 @@ const Master = ({ def }: { def: MasterDef }) => {
         </> : undefined}
         cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.itemCode ?? r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice', val: (r: Row) => plain(f, r) })), ...(vendor ? [{ label: 'Coordinator', val: (r: Row) => r.c1Name }, { label: 'Coordinator Mobile', val: (r: Row) => r.c1Phone },
           // Only those who may update get the bank and the owner from the server
-          ...(may('update') ? [{ label: 'Still to fill', val: (r: Row) => missingPages(r).join(', ') }] : []), { label: 'Password sent', val: (r: Row) => when(r.passwordSent) || 'Not sent' }] : []), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
+          ...(may('update') ? [{ label: 'Still to fill', val: (r: Row) => missingPages(r).join(', ') }] : []), { label: 'No password yet', val: (r: Row) => withoutLogin(r).map(p => p.name).join(', ') }, { label: 'Password sent', val: (r: Row) => when(r.passwordSent) || 'Not sent' }] : []), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
       {editing === 'new' && !may('add') || editing && editing !== 'new' && !may('update') ? null : def.key === 'article' && editing === 'new' ? <NewArticle def={def} onClose={() => setOpen('')} /> : editing && <Edit key={open} def={def} row={editing} onSent={setSent} onClose={() => setOpen('')} />}
       {deleting && <Delete def={def} row={deleting} onClose={() => setDeleting(undefined)} />}
       {sending && <SendPassword row={sending} onSent={setSent} onClose={() => setSending(undefined)} />}
@@ -69,7 +69,8 @@ const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new';
   const [busy, setBusy] = useState(false)
   const [everywhere, setEverywhere] = useState(false)
   const [page, setPage] = useState<string>(PAGES[0])
-  const [share, setShare] = useState(['vendor'])
+  const [off, setOff] = useState<string[]>([])
+  const [file, setFile] = useState<Certificate>()
   const vendor = def.key === 'vendor'
   const article = def.key === 'article' && row !== 'new' ? row : undefined
   const alike = article ? s.masters.article.filter(r => r.id !== article.id && r.name === article.name && r.type === article.type && r.size === article.size) : []
@@ -80,12 +81,12 @@ const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new';
       setPage(at) // the first page with a problem, and only its problems
       return say([first, ...more.filter(p => (p.page ?? PAGES[0]) === at)].map(p => p.text).join('. '), true)
     }
-    const to = vendor && row === 'new' ? chosen(v, share) : undefined
-    if (to && !to.length) return say('Tick who gets the password', true)
+    const to = vendor && row === 'new' ? chosen(v, off) : undefined
+    if (to && !to.length) return say('Tick who gets a password', true)
     const rows = [v, ...(everywhere ? alike.map(r => ({ ...r, ...Object.fromEntries(PRICES.map(k => [k, v[k] ?? ''])) })) : [])]
     setBusy(true)
     try {
-      const { rows: done, mail } = await saveAndMail(def.key, rows, to), [made] = done
+      const { rows: done, mail } = await saveAndMail(def.key, rows, { share: to, gstFile: file ? await base64(file) : file === null ? '' : undefined }), [made] = done
       if (mail?.people) { onSent({ row: made, mail }); return onClose() }
       if (mail) { say(`${made.name} is saved as ${made.id}, but the password was not sent. ${mail.problem}`, true); return onClose() }
       say(done.length > 1 ? `${plural(done.length, 'line')} saved in the database` : row === 'new' ? `Saved in the database. The ${CODE[def.key] ?? 'code'} is ${made.id}.` : made ? 'Saved in the database' : 'Nothing was changed')
@@ -95,9 +96,9 @@ const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new';
   return (
     <FormView title={row === 'new' ? `Add to ${def.name}` : `Edit ${def.name}`} onClose={onClose}>
       <Form submit={busy ? 'Saving…' : 'Save'} disabled={busy} onSubmit={save}>
-        {vendor ? <VendorPages fields={def.fields} v={v} onChange={setV} page={page} onPage={setPage} />
+        {vendor ? <VendorPages fields={def.fields} v={v} onChange={setV} page={page} onPage={setPage} bank={<GstCertificate row={v} file={file} onFile={setFile} />} />
           : <div className={def.fields.length > 7 ? 'grid' : undefined}>{def.fields.map(f => <FieldInput key={f.key} f={f} master={def.key} value={v[f.key]} onChange={x => setV({ ...v, [f.key]: x })} />)}</div>}
-        {vendor && (row === 'new' ? <ShareWith row={v} share={share} onShare={setShare} /> : <p className="hint">The password stays as it is. For a new one, press Send password in the list.</p>)}
+        {vendor && (row === 'new' ? <ShareWith row={v} off={off} onOff={setOff} /> : <p className="hint">Passwords stay as they are. For a new person, save first and then press Send password in the list. A new mobile number of a coordinator or the owner ends that person&apos;s old login.</p>)}
         {article && <p className="hint">Barcode, Size, MRP, WSP and Box MRP are only for this size. Article Name, Type, Brand, Article Category and HSN Code change on the whole article. All other details change on every size of {article.itemCode}.</p>}
         {!!alike.length && <Check checked={everywhere} onChange={setEverywhere}>Use these prices for size {article!.size} in all colours and cups of {article!.name}</Check>}
       </Form>

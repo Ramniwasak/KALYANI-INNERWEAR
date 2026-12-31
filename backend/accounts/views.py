@@ -65,8 +65,8 @@ class MeView(Base):
         get_token(request)
         if request.user.is_authenticated:
             return Response(me_json(request.user))
-        vendor = vendor_of(request)
-        return Response(vendor_json(vendor) if vendor else {'user': None, 'admin': False, 'rights': {}})
+        found = vendor_of(request)
+        return Response(vendor_json(*found) if found else {'user': None, 'admin': False, 'rights': {}})
 
 
 @method_decorator(csrf_protect, name='dispatch')
@@ -86,7 +86,7 @@ class LoginView(Base):
             raise Refused('User name or password is wrong.')
         cache.delete(key)
         if phone:
-            return Response(send_otp(who))
+            return Response(send_otp(*who))
         request.session.pop('vendor', None)
         login(request, who)
         return Response(me_json(who))

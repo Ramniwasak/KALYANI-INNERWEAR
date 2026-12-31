@@ -34,6 +34,13 @@ export const useParam = (key: string): [string, (value: string) => void] => {
   return [params.get(key) ?? '', value => setParams(p => { if (value) p.set(key, value); else p.delete(key); return p }, { replace: true })]
 }
 
+/** A file as text, to send it to the server. */
+export const base64 = (file: File) => new Promise<string>((ok, no) => {
+  const r = new FileReader()
+  r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(r.error)
+  r.readAsDataURL(file)
+})
+
 type Kind = 'primary' | 'danger' | 'quiet'
 export const Btn = ({ kind, children, onClick, disabled, type = 'button', icon, pressed }: { kind?: Kind; children: ReactNode; onClick?: MouseEventHandler; disabled?: boolean; type?: 'button' | 'submit'; icon?: ReactNode; pressed?: boolean }) => (
   <Button type={type} onClick={onClick} disabled={disabled} startIcon={icon} aria-pressed={pressed}

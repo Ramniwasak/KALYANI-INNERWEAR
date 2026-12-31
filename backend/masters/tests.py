@@ -1,3 +1,4 @@
+import base64
 import json
 import re
 import tempfile
@@ -10,7 +11,7 @@ from django.contrib.auth.hashers import check_password
 from django.core.cache import cache
 from django.core.management import call_command
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from accounts.models import UserRight
@@ -241,6 +242,38 @@ class MasterTests(TestCase):
         right.can_update = True
         right.save()
         self.assertEqual(self.send('')[1]['masters']['vendor'][0], row)
+
+    def test_gst_certificate(self):
+        def b64(data):
+            return base64.b64encode(data).decode()
+
+        def post(row, file):
+            return self.send('/vendor', {'rows': [row], 'gstFile': file})
+        new = {'name': 'Stitch', 'type': 'Stitching', 'phone': '9876543210', 'email': 's@gmail.com'} | PERSON
+        with tempfile.TemporaryDirectory() as folder, override_settings(VENDOR_FILES=Path(folder)):
+            files = lambda: sorted(f.suffix for f in Path(folder).iterdir())  # noqa: E731
+            for bad, word in [('x', 'PDF, JPG or PNG'), (b64(b'<html>'), 'PDF, JPG or PNG'), (b64(b'%PDF-' + b'0' * 5 * 1024 * 1024), '5 MB')]:
+                code, data = post(new, bad)
+                self.assertEqual((code, word in data['message']), (400, True))
+            self.assertEqual((post(new | {'phone': '1'}, b64(b'%PDF-1'))[0], files(), Vendor.objects.count()), (400, [], 0))
+            code, data = post(new, b64(b'%PDF-1'))
+            row = data['rows'][0]
+            self.assertEqual((code, files(), row['gstFile'].startswith('V001 GST certificate')), (200, ['.pdf'], True))
+            self.assertEqual(self.send('/vendor/gst?id=V001')[1], {'type': 'application/pdf', 'data': b64(b'%PDF-1')})
+            code, data = post(row, b64(b'\x89PNG\r\n\x1a\n1'))  # another file, nothing else changed
+            self.assertEqual((code, files()), (200, ['.png']))
+            row = self.save('vendor', data['rows'][0] | {'city': 'Surat', 'gstFile': '../../x'})[1]['rows'][0]
+            self.assertTrue(row['gstFile'].endswith('.png'))  # the name never comes from a screen
+            staff = get_user_model().objects.create_user('staff', password=GOOD)
+            UserRight.objects.create(user='staff', page='/masters/vendor', can_view=True, saved_by='meena', saved_on=timezone.now())
+            boss, self.client = self.client, Client()
+            self.client.force_login(staff)
+            self.assertEqual(self.send('/vendor/gst?id=V001')[0], 400)
+            self.client = boss
+            row = post(row, '')[1]['rows'][0]
+            self.assertEqual((row['gstFile'], files(), self.send('/vendor/gst?id=V001')[0]), ('', [], 400))
+            row = post(row, b64(b'%PDF-1'))[1]['rows'][0]
+            self.assertEqual((self.send('/vendor/delete', {'rows': [row]})[0], files()), (200, []))
 
     def test_tables_read_well_and_a_new_name_goes_everywhere(self):
         self.copy()

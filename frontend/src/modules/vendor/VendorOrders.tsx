@@ -6,7 +6,7 @@ import { api, why, type Vendor } from '../../login/server'
 
 /** The orders of the vendor who is logged in, without rates (backend/purchase/vendor.py). */
 interface Line { line: number; itemName: string; technicalName: string; gsm: string; width: string; unit: string; remarks: string; qty: string; dispatched: string }
-interface MyOrder { id: string; date: string; delivery: string; remarks: string; terms: string; vendorStatus: VendorStatus; vendorNote: string; savedOn: string; lines: Line[] }
+interface MyOrder { id: string; date: string; delivery: string; remarks: string; terms: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusBy: string; vendorStatusOn: string; savedOn: string; lines: Line[] }
 
 const STEPS: VendorStatus[] = ['Accept', 'Process', 'Done', 'Dispatch']
 const GROUPS: { name: string; about: string; has: (o: MyOrder) => boolean }[] = [
@@ -29,8 +29,10 @@ export const VendorOrders = ({ vendor }: { vendor: Vendor }) => {
   useEffect(() => {
     load()
     const again = () => { if (!document.hidden) load() }
+    // Others of the same vendor work on the same orders, so what they do shows within a minute
+    const timer = setInterval(again, 60_000)
     document.addEventListener('visibilitychange', again)
-    return () => document.removeEventListener('visibilitychange', again)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', again) }
   }, [load])
   const step = async (o: MyOrder, what: string, text: string, more = {}) => {
     try {
@@ -68,6 +70,7 @@ const Card = ({ o, step }: { o: MyOrder; step: (o: MyOrder, what: string, text: 
       <header><div><h3>{o.id}</h3><p>Order of {showDate(o.date)}</p></div>{o.delivery && <p className="due">Delivery <b>{showDate(o.delivery)}</b>{late > 0 && <span className="bad-text"> {late} {late === 1 ? 'day' : 'days'} late</span>}</p>}</header>
       {o.vendorStatus === 'Reject' ? <p><Status tone="bad">Rejected</Status> {o.vendorNote}</p>
         : <ol className="track">{STEPS.map((name, i) => <li key={name} className={i <= at ? 'done' : ''} aria-current={i === at ? 'step' : undefined}>{name}{name === 'Dispatch' && part && ' (part)'}</li>)}</ol>}
+      {o.vendorStatusBy && <p className="hint">Last change by {o.vendorStatusBy}, {new Date(o.vendorStatusOn).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
       {o.lines.map(l => (
         <div key={l.line} className="vendor-line">
           <p><b>{l.itemName}</b></p>

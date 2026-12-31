@@ -37,6 +37,7 @@ class PurchaseOrder(models.Model):
     vendorStatus = text('vendor_status', 20)
     vendorNote = text('vendor_note', 500)  # why the vendor rejects it
     vendorStatusOn = models.DateTimeField(null=True, db_column='vendor_status_on')  # also the last dispatch
+    vendorStatusBy = text('vendor_status_by', 200)  # which person of the vendor
     saved_by = saved_by()
     saved_on = models.DateTimeField()
 

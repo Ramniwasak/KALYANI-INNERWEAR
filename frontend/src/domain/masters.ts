@@ -120,7 +120,7 @@ export const MASTERS: MasterDef[] = [
       { key: 'type', label: 'Type', kind: 'choice', choices: ['Finished Good', 'Production'] }, text('hsnCode', 'HSN Code', true), text('packingType', 'Packing Type', true),
       { key: 'active', label: 'Active/Deactive', kind: 'choice', choices: ['Active', 'Deactive'], optional: true, start: 'Active' }, text('remarks', 'Remarks')] },
   { key: 'vendor', no: 'M26', name: 'Vendor', group: 'Main masters', unique: ['name'],
-    note: 'A new vendor gets a vendor ID by itself. The software makes a strong first password and sends it to the vendor\'s Gmail. The vendor logs in with the phone number, that password and an OTP that comes by Gmail. Coordinators, bank and owner have their own pages inside the vendor.',
+    note: 'A new vendor gets a vendor ID by itself. Coordinators, bank and owner have their own pages inside the vendor. The vendor, each coordinator and the owner can log in: with their own mobile number, a password that the software makes, and an OTP that comes by Gmail.',
     fields: [name, { key: 'type', label: 'Work', kind: 'choice', choices: ['Raw material', 'Job work', 'Stitching', 'Finished goods'] },
       { key: 'phone', label: 'Phone', check: 'mobile' }, { key: 'email', label: 'Gmail', check: 'mail' }, ...VENDOR_DETAILS] },
 ]

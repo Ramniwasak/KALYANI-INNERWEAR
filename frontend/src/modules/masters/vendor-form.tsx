@@ -1,20 +1,20 @@
 import Tab from '@mui/material/Tab'
 import Tabs from '@mui/material/Tabs'
-import { MessageCircle } from 'lucide-react'
-import { useState } from 'react'
-import { sendPassword, type Mail } from '../../api/masters'
+import { FileText, MessageCircle } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { gstFile, sendPassword, type Mail } from '../../api/masters'
 import { say } from '../../api/store'
 import { Btn, Check, PopUp } from '../../components/kit'
 import type { FieldDef } from '../../domain/masters'
 import type { Row } from '../../domain/types'
-import { PAGES, people } from '../../domain/vendor'
+import { PAGES, people, withoutLogin } from '../../domain/vendor'
 import { why } from '../../login/server'
 import { FieldInput } from './field-input'
 
 type Values = Record<string, string>
 
 /** The four pages of a vendor. They are one form with one Save, so nothing typed is lost between them. */
-export const VendorPages = ({ fields, v, onChange, page, onPage }: { fields: FieldDef[]; v: Values; onChange: (v: Values) => void; page: string; onPage: (page: string) => void }) => {
+export const VendorPages = ({ fields, v, onChange, page, onPage, bank }: { fields: FieldDef[]; v: Values; onChange: (v: Values) => void; page: string; onPage: (page: string) => void; bank: ReactNode }) => {
   const here = fields.filter(f => (f.page ?? PAGES[0]) === page)
   const next = PAGES[PAGES.indexOf(page as typeof PAGES[number]) + 1]
   return <>
@@ -26,6 +26,7 @@ export const VendorPages = ({ fields, v, onChange, page, onPage }: { fields: Fie
         <fieldset key={part ?? ''} className="form-part">
           {part && part !== page && <legend>{part}</legend>}
           <div className="grid">{here.filter(f => f.part === part).map(f => <FieldInput key={f.key} f={f} master="vendor" value={v[f.key]} onChange={x => onChange({ ...v, [f.key]: x })} />)}</div>
+          {part === 'Business' && bank}
         </fieldset>
       ))}
       {here.every(f => f.optional) && <p className="hint">You can fill this page now or later.</p>}
@@ -34,40 +35,84 @@ export const VendorPages = ({ fields, v, onChange, page, onPage }: { fields: Fie
   </>
 }
 
-/** Who gets the password. Only people who are filled in, each with a tick. */
-export const ShareWith = ({ row, share, onShare }: { row: Values; share: string[]; onShare: (share: string[]) => void }) => {
-  const list = people(row)
+/** undefined: nothing changed. A file: attach it. null: take the old one away. */
+export type Certificate = File | null | undefined
+
+export const GstCertificate = ({ row, file, onFile }: { row: Values; file: Certificate; onFile: (file: Certificate) => void }) => {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pick = (f: File | undefined) => {
+    setError('')
+    if (!f) return
+    if (!/\.(pdf|jpe?g|png)$/i.test(f.name)) return setError('Choose a PDF, JPG or PNG file.')
+    if (f.size > 5 * 1024 * 1024) return setError('This file is too big. It can have 5 MB at most.')
+    onFile(f)
+  }
+  const open = async () => {
+    // Opened at once, because a browser blocks a window that comes later
+    const tab = window.open('', '_blank')
+    setBusy(true); setError('')
+    try {
+      const url = await gstFile(row.id)
+      if (tab) tab.location.href = url
+      else { const a = document.createElement('a'); a.href = url; a.download = row.gstFile; a.click() }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (e) { tab?.close(); setError(why(e)) }
+    setBusy(false)
+  }
+  const saved = !!row.gstFile && file === undefined
   return (
-    <fieldset className="share-with"><legend>Who gets the password?</legend>
+    <div className="certificate">
+      <span className="cert-name">GST Certificate</span>
+      {file ? <span><FileText size={16} /> {file.name} <small>Saved when you press Save</small></span> : saved ? <span><FileText size={16} /> Attached</span> : <span className="hint">{file === null ? 'Removed when you press Save' : 'Not attached'}</span>}
+      <div className="actions">
+        {saved && <Btn disabled={busy} onClick={open}>{busy ? 'Opening…' : 'Open'}</Btn>}
+        <Btn onClick={e => (e.currentTarget.parentElement!.querySelector('input') as HTMLInputElement).click()}>{file || saved ? 'Change' : 'Attach'}</Btn>
+        <input type="file" hidden aria-label="GST Certificate" accept=".pdf,.jpg,.jpeg,.png" onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
+        {(file || saved) && <Btn kind="quiet" onClick={() => onFile(file ? undefined : null)}>Remove</Btn>}
+        {file === null && <Btn kind="quiet" onClick={() => onFile(undefined)}>Keep it</Btn>}
+      </div>
+      {error && <p className="note bad" role="alert">{error}</p>}
+      <small>PDF, JPG or PNG, 5 MB at most.</small>
+    </div>
+  )
+}
+
+/** Who gets a password: everybody who is filled in, until a tick is taken away. `off` are the keys without a tick. */
+export const ShareWith = ({ row, off, onOff }: { row: Values; off: string[]; onOff: (off: string[]) => void }) => {
+  const list = people(row), has = (row.logins ?? '').split(',')
+  return (
+    <fieldset className="share-with"><legend>Who gets a password?</legend>
       {list.map(p => (
-        <Check key={p.key} checked={share.includes(p.key)} onChange={on => onShare(on ? [...share, p.key] : share.filter(k => k !== p.key))}>
-          <span><b>{p.name}</b> <small>{p.who}. {[p.phone && 'WhatsApp', p.email && 'Gmail'].filter(Boolean).join(' and ')}</small></span>
+        <Check key={p.key} checked={!off.includes(p.key)} onChange={on => onOff(on ? off.filter(k => k !== p.key) : [...off, p.key])}>
+          <span><b>{p.name}</b> <small>{p.who}. {p.email ? 'WhatsApp and Gmail' : `Only WhatsApp. No Gmail, so the OTP goes to the vendor${row.email && `, ${row.email}`}`}{has.includes(p.key) && '. Has a login already'}</small></span>
         </Check>
       ))}
-      {!list.length && <p className="hint">Fill the name, phone and Gmail first.</p>}
-      <p className="hint">All use the same login. The OTP comes only to the vendor&apos;s Gmail{row.email && ` ${row.email}`}.</p>
+      {!list.length && <p className="hint">Fill the name and phone first.</p>}
+      <p className="hint">Each person logs in with their own mobile number and password, and gets the OTP on their own Gmail. All see the same vendor page.</p>
     </fieldset>
   )
 }
 
 /** The ticked people who are still in the form. */
-export const chosen = (row: Values, share: string[]) => people(row).map(p => p.key).filter(k => share.includes(k))
+export const chosen = (row: Values, off: string[]) => people(row).map(p => p.key).filter(k => !off.includes(k))
 
-/** Asks first, because the password that the vendor has now stops working. */
+/** Asks first, because the password that somebody has now stops working. Ticked are the people who have none yet. */
 export const SendPassword = ({ row, onSent, onClose }: { row: Row; onSent: (sent: Sent) => void; onClose: () => void }) => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [share, setShare] = useState(['vendor'])
-  const to = chosen(row, share)
+  const [off, setOff] = useState(() => { const none = withoutLogin(row).map(p => p.key); return people(row).map(p => p.key).filter(k => !none.includes(k)) })
+  const to = chosen(row, off)
+  const again = to.some(k => (row.logins ?? '').split(',').includes(k))
   const go = async () => {
     setBusy(true); setError('')
     try { const { mail } = await sendPassword(row.id, to); onSent({ row, mail: mail! }); onClose() } catch (e) { setError(why(e)); setBusy(false) }
   }
   return (
-    <PopUp title="Send a new password?" onClose={onClose}>
+    <PopUp title="Send passwords" onClose={onClose}>
       <p><b>{row.name}</b> ({row.id})</p>
-      <p>The software makes a new strong password. {row.passwordSent && 'The old password stops working for everybody.'}</p>
-      <ShareWith row={row} share={share} onShare={setShare} />
+      <ShareWith row={row} off={off} onOff={setOff} />
+      {again ? <p className="note">Somebody you ticked has a login already. That old password stops working.</p> : !to.length && <p className="note">Everybody has a login. Tick who needs a new password.</p>}
       {error && <p className="note bad" role="alert">{error}</p>}
       <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy || !to.length} onClick={go}>{busy ? 'Sending…' : 'Send password'}</Btn></div>
     </PopUp>
@@ -100,7 +145,7 @@ export const Shared = ({ row, mail, onClose }: Sent & { onClose: () => void }) =
           </div>
         </li>
       ))}</ul>
-      <p className="hint">Do it before you close this box. Later you need Send password again, and that makes a new password.</p>
+      <p className="hint">Do it before you close this box. Later you need Send password again, and that makes new passwords.</p>
       <div className="form-end"><Btn onClick={onClose}>Close</Btn></div>
     </PopUp>
   )

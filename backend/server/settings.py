@@ -11,6 +11,7 @@ DEBUG = os.environ.get('DEBUG') == '1'
 MAIL_FILE = Path(os.environ['KALYANI_DATA']) / 'mail.json' if 'KALYANI_DATA' in os.environ else BASE_DIR.parent / 'mail.local'
 # Where the program for the link for other devices is kept, see accounts/outside.py
 OUTSIDE_FOLDER = MAIL_FILE.parent / 'link'
+VENDOR_FILES = MAIL_FILE.parent / 'vendor-files' if 'KALYANI_DATA' in os.environ else BASE_DIR.parent / 'vendor-files.local'
 EMAIL_BACKEND = 'accounts.mail.Gmail'
 SECRET_KEY = os.environ.get('SECRET_KEY') or ('only-for-my-own-computer' if DEBUG else '')
 # The https page that may use this server from another address (the screens on GitHub Pages). Empty: none.

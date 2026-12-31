@@ -14,15 +14,15 @@ from rest_framework.response import Response
 
 from accounts.base import Base, Refused, mobile
 from accounts.rights import PAGES, my_rights
-from accounts.vendors import send_password
+from accounts.vendors import has_login, send_password
 from accounts.views import IsAdmin
 from purchase.models import PurchaseOrder, PurchaseOrderItem
 
-from . import articles, vendor_details
+from . import articles, vendor_details, vendor_files
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 16
+LEVEL = 17
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
     'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
@@ -31,7 +31,7 @@ LABELS = {
     'kind': 'Fabric or material', 'fgCategory': 'Article category', 'packingType': 'Packing Type',
     'mrp': 'MRP', 'wsp': 'WSP', 'boxMrp': 'Box MRP', 'packingQty': 'Packing Qty',
     'email': 'Gmail', **vendor_details.LABELS}
-OWN = ('code', 'articleCode', 'itemCode', 'password', 'passwordSent', 'saved_by', 'saved_on')
+OWN = ('code', 'articleCode', 'itemCode', 'password', 'passwordSent', 'c1Password', 'c2Password', 'c3Password', 'ownerPassword', 'gstFile', 'saved_by', 'saved_on')
 #: One save at a time. The server is one process, so this also gives every new row its own number.
 ONE = threading.Lock()
 
@@ -87,7 +87,8 @@ def to_json(rows, model, codes=None):
 
     return [{'id': r.code, **{f.name: show(f, back, r) for f, back in fields}, 'savedBy': r.saved_by,
              'savedOn': stamp(r.saved_on), **({'itemCode': r.itemCode} if hasattr(r, 'itemCode') else {}),
-             **({'passwordSent': stamp(r.passwordSent) if r.passwordSent else ''} if hasattr(r, 'passwordSent') else {})} for r in rows]
+             **({'passwordSent': stamp(r.passwordSent) if r.passwordSent else '', 'logins': ','.join(has_login(r)), 'gstFile': r.gstFile}
+                if hasattr(r, 'passwordSent') else {})} for r in rows]
 
 
 def once(model):
@@ -188,7 +189,7 @@ def save_rows(master, rows, user, copied=False):
 
     taken = {same(r): r.code for r in old.values()}
     phones = {mobile(r.phone) or r.phone: r for r in old.values() if r.phone} if master == 'vendor' else {}
-    add, change, renamed, before_all = [], [], [], {}
+    add, change, renamed, before_all, ended = [], [], [], {}, []
     for data in rows:
         code = str(data.get('id') or '')
         try:
@@ -218,6 +219,8 @@ def save_rows(master, rows, user, copied=False):
                 if not copied and not (row.phone and row.email):
                     raise Refused(f'{"Gmail" if row.phone else "Phone"} is blank')
                 changed = bool(vendor_details.settle(row, copied)) or changed
+                if not fresh:
+                    ended += [(row, name) for name in vendor_details.new_people(row, before_all[code])]
                 if row.phone and phones.setdefault(row.phone, row) is not row:
                     raise Refused(f'{phones[row.phone].name} has the same mobile number. It is the user name, so each vendor needs an own one')
                 if fresh:  # no password opens this login until one is sent
@@ -254,6 +257,9 @@ def save_rows(master, rows, user, copied=False):
                 model.objects.bulk_update(change, [f.name for f in fields] + (['articleCode', 'itemCode'] if master == 'article' else []) + ['saved_by', 'saved_on'], batch_size=200)
     except IntegrityError:
         raise Refused('A line%s is already in this master. Nothing was saved.' % (' or a barcode' if master == 'article' else ''))
+    for row, name in ended:
+        setattr(row, name, '')
+        model.objects.filter(code=row.code).update(**{name: ''})
     rename_links(model, renamed)
     return add + change
 
@@ -301,6 +307,7 @@ def delete_rows(master, rows, rights):
             model.objects.filter(code__in=asked).delete()
     except IntegrityError:  # MySQL has the same rule, in case a row was added in Workbench just now
         raise Refused('It cannot be deleted, because another master uses it.')
+    return found
 
 
 def all_masters(rights):
@@ -363,12 +370,28 @@ class MasterView(Base):
             rows = [{}]  # save_rows says what is wrong, after the check of the right
         for right in sorted({'update' if r.get('id') else 'add' for r in rows}) or ['view']:
             need(rights, master, right)
-        with ONE, transaction.atomic():
-            saved = save_rows(master, request.data.get('rows'), request.user)
-        if master == 'vendor' and len(rows) == 1 and not rows[0].get('id'):
-            # A new vendor gets the first password at once. The row stays saved when the mail does not go.
+        # The GST certificate comes with one vendor: a file, or '' to take it away
+        given, old = request.data.get('gstFile') if master == 'vendor' and len(rows) == 1 else None, ''
+        file = vendor_files.check(given) if given else None
+        with ONE:
+            name = ''
             try:
-                mail = send_password(saved[0].code, request.data.get('share'))
+                with transaction.atomic():
+                    saved = save_rows(master, request.data.get('rows'), request.user)
+                    if given is not None:
+                        row = saved[0] if saved else MASTERS[master].objects.get(code=rows[0]['id'])
+                        old, name = row.gstFile, vendor_files.keep(row.code, *file) if file else ''
+                        row.gstFile, row.saved_by, row.saved_on = name, request.user.get_username(), timezone.now()
+                        row.save(update_fields=['gstFile', 'saved_by', 'saved_on'])
+                        saved = [row]
+            except BaseException:
+                vendor_files.remove(name)
+                raise
+            vendor_files.remove(old)
+        if master == 'vendor' and len(rows) == 1 and not rows[0].get('id') and 'share' in request.data:
+            # The people of a new vendor get their first passwords at once. Rows from Excel come without `share`. The row stays saved when the mail does not go.
+            try:
+                mail = send_password(saved[0].code, request.data['share'])
             except Refused as error:
                 mail = {'problem': error.message}
             return Response({'rows': vendor_rows(saved[0].code), 'mail': mail})
@@ -389,10 +412,22 @@ class VendorPasswordView(Base):
         return Response({'rows': vendor_rows(code), 'mail': mail})
 
 
+class VendorFileView(Base):
+    """Gives the GST certificate, only to somebody who may update the vendors."""
+
+    def get(self, request):
+        need(my_rights(request.user), 'vendor', 'update')
+        vendor = MASTERS['vendor'].objects.filter(code=request.GET.get('id', '')).first()
+        return Response(vendor_files.read(vendor.gstFile if vendor else ''), headers={'Cache-Control': 'no-store'})
+
+
 class DeleteView(Base):
     def post(self, request, master):
         rights = my_rights(request.user)
         need(rights, master, 'delete')
-        with ONE, transaction.atomic():
-            delete_rows(master, request.data.get('rows'), rights)
+        with ONE:
+            with transaction.atomic():
+                gone = delete_rows(master, request.data.get('rows'), rights)
+            for row in gone:
+                vendor_files.remove(getattr(row, 'gstFile', ''))
         return Response({})

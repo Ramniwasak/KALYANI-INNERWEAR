@@ -20,7 +20,7 @@ CHOICES = {
 }
 OWNER = ('ownerName', 'organisation', 'ownerPhone', 'ownerEmail', 'ownerDob', 'ownerAddress')
 #: Only somebody who may update the vendors gets these. For others they do not leave the server.
-PRIVATE = ('gstNo', 'panNo', 'msmeNo', 'accountName', 'bankName', 'accountNo', 'ifsc', 'branch', 'accountType',
+PRIVATE = ('gstNo', 'gstFile', 'panNo', 'msmeNo', 'accountName', 'bankName', 'accountNo', 'ifsc', 'branch', 'accountType',
            *OWNER, *(f'{c}Dob' for c in COORDINATORS))
 
 SIGNS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -67,6 +67,11 @@ def birthday(label, text):
     if not 1900 <= day.year or day >= date.today():
         raise Refused(f'{label} cannot be right. Check the year')
     return day
+
+
+def new_people(row, before):
+    """Columns with the password of somebody whose mobile number changed: a new person must not have the old login."""
+    return [name + 'Password' for name in (*COORDINATORS, 'owner') if getattr(row, name + 'Password') and getattr(row, name + 'Phone') != before[name + 'Phone']]
 
 
 def settle(row, copied=False):
