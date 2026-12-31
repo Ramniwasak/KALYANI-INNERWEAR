@@ -11,7 +11,7 @@ export interface Po {
   totalQty: string; subTotal: string; gstAmt: string; freight: string; netTotal: string
   status: PoStatus; madeBy: string; approvedBy: string; approvedOn: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusBy: string; vendorStatusOn: string; savedBy: string; savedOn: string; lines: PoLine[]
 }
-export interface PoItem { id: string; name: string; technicalName: string; category: string; gsm: string; width: string; unit: string; gst: string; active: boolean }
+export interface PoItem { id: string; name: string; technicalName: string; category: string; gsm: string; width: string; unit: string; gst: string }
 /** What the form can choose from. */
 export interface PoLists { vendors: { id: string; name: string; phone: string; email: string }[]; items: PoItem[]; articles: string[] }
 /** A line while it is typed. */

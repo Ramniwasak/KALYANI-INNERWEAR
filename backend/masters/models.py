@@ -122,13 +122,15 @@ class Vendor(models.Model):
 
 
 class Item(models.Model):
-    """Raw material, with every field of the Item Master in the present ERP."""
+    """Raw material, with the fields of the Item Master in the present ERP."""
+    #: Not used any more. The columns stay, so what was saved in them is not lost, but no screen reads or writes them.
+    UNUSED = ('kind', 'attributeType', 'minStock', 'reorderQty', 'active')
     code = code('item_code')
     name = models.CharField(max_length=200, unique=True, db_column='item_name')
     technicalName = text('technical_name', 200)
     refCode = text('ref_code')
     hsnCode = text('hsn_code', 20)
-    kind = models.CharField(max_length=20, db_column='fabric_or_material')
+    kind = text('fabric_or_material', 20)
     category = link(Category, db_column='category')
     subCategory1 = text('sub_category_1')
     subCategory2 = text('sub_category_2')
@@ -195,8 +197,7 @@ SIZES = {
     'Panty': ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'],
 }
 CHOICES = {
-    ('item', 'kind'): ['Fabric', 'Material'], ('item', 'lifoFifo'): ['LIFO', 'FIFO'], ('item', 'qcReq'): ['Yes', 'No'],
-    ('item', 'active'): ['Active', 'Deactive'],
+    ('item', 'lifoFifo'): ['LIFO', 'FIFO'], ('item', 'qcReq'): ['Yes', 'No'],
     ('article', 'type'): ['Finished Good', 'Production'], ('article', 'active'): ['Active', 'Deactive'],
     ('vendor', 'type'): ['Raw material', 'Job work', 'Stitching', 'Finished goods'],
     **vendor_details.CHOICES,
