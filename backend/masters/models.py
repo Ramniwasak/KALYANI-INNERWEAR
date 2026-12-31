@@ -78,19 +78,23 @@ class Vendor(models.Model):
     c1Email = text('coordinator_1_gmail', 254)
     c1Role = text('coordinator_1_designation')
     c1Dob = day('coordinator_1_date_of_birth')
+    c1Password = text('coordinator_1_password_hash', 128)  # each one has an own login
     c2Name = text('coordinator_2_name', 200)
     c2Phone = text('coordinator_2_mobile', 10)
     c2Email = text('coordinator_2_gmail', 254)
     c2Role = text('coordinator_2_designation')
     c2Dob = day('coordinator_2_date_of_birth')
+    c2Password = text('coordinator_2_password_hash', 128)  # each one has an own login
     c3Name = text('coordinator_3_name', 200)
     c3Phone = text('coordinator_3_mobile', 10)
     c3Email = text('coordinator_3_gmail', 254)
     c3Role = text('coordinator_3_designation')
     c3Dob = day('coordinator_3_date_of_birth')
+    c3Password = text('coordinator_3_password_hash', 128)  # each one has an own login
     # Bank and business
     firmType = text('type_of_firm', 20)
     gstNo = text('gst_no', 15)
+    gstFile = text('gst_certificate', 200)  # name of the file, see vendor_files.py
     panNo = text('pan_no', 10)
     msmeNo = text('msme_no', 19)
     address = text('address', 500)
@@ -109,6 +113,7 @@ class Vendor(models.Model):
     ownerEmail = text('owner_gmail', 254)
     ownerDob = day('owner_date_of_birth')
     ownerAddress = text('owner_address', 500)
+    ownerPassword = text('owner_password_hash', 128)
     saved_by = saved_by()
     saved_on = models.DateTimeField()
 

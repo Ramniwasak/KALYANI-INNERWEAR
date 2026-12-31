@@ -95,6 +95,9 @@ fieldset { border: 0; padding: 0; margin: 0 }
 .share-with { border-top: 1px solid var(--line); padding-top: 14px; margin-bottom: 12px } .share-with > legend { float: left; width: 100%; font-weight: 600 } .share-with > .check { display: flex; clear: both } .share-with small { color: var(--mute) }
 .share-list { list-style: none; padding: 0; margin: 0 0 12px } .share-list li { border-top: 1px solid var(--line); padding: 12px 0 } .share-list li > p { margin-top: 6px } .share-list .form-end { margin-top: 8px } .share-list small { color: var(--mute) }
 
+.certificate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; border: 1px dashed #94a3b8; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px } .certificate .cert-name { font-weight: 500; font-size: 14.5px } .certificate svg { vertical-align: -3px } .certificate small { color: var(--mute) } .certificate .note { width: 100% }
+.vendor-bar small { display: block; color: #c9d5e8 }
+
 /* A form or a record takes the place of its page */
 .form-slot:has(> div:not(:empty)) + .page-content { display: none }
 .form-panel { max-width: 1080px; padding: 20px 22px 22px; margin: 0 } .form-panel > p, .form-panel form > p { margin-bottom: 12px } .form-view h1:focus { outline: none }

@@ -229,7 +229,7 @@ describe('masters', () => {
     expect(wrong({ gstNo: '27aapfu0939f1zv', panNo: 'AAPFU0939F', accountName: 'A', accountNo: '001234567890', ifsc: 'abcd0123456' })).toEqual([])
     expect(wrong({ gstNo: '27AAPFU0939F1ZV', panNo: 'ABCDE1234F' })).toEqual([{ page: 'Bank', text: 'PAN No and GST No do not fit' }])
     expect(wrong({ ownerEmail: 'x' }).map(p => p.page)).toEqual(['Owner', 'Owner'])
-    expect(people({ name: 'V', phone: '1', c2Name: 'Bina', c2Phone: '2', c3Phone: '3', ownerName: 'Ravi', ownerEmail: 'r' }).map(p => p.key)).toEqual(['vendor', 'c2', 'owner'])
+    expect(people({ name: 'V', phone: '+91 98111 11111', c2Name: 'Bina', c2Phone: '2', c3Phone: '3', ownerName: 'Ravi', ownerPhone: '9811111111', ownerEmail: 'r' }).map(p => [p.key, p.who, p.email])).toEqual([['vendor', 'Vendor, Owner', 'r'], ['c2', 'Coordinator 2', '']])
   })
 
   it('reads dates and account numbers of a vendor sheet', () => {

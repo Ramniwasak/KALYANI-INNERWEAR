@@ -95,7 +95,7 @@ export const PurchaseOrders = () => {
 /** What the vendor said in the vendor login. It is only information: stock changes only at your own gate entry and QC. */
 const VendorPart = ({ o }: { o: Po }) => (
   <section className="vendor-part" aria-label="Vendor status">
-    <p>Vendor status: <Status tone={VENDOR_TONE[o.vendorStatus]}>{vendorText(o)}</Status>{o.vendorStatusOn && <span className="hint">{new Date(o.vendorStatusOn).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span>}</p>
+    <p>Vendor status: <Status tone={VENDOR_TONE[o.vendorStatus]}>{vendorText(o)}</Status>{o.vendorStatusOn && <span className="hint">{new Date(o.vendorStatusOn).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}{o.vendorStatusBy && `, by ${o.vendorStatusBy}`}</span>}</p>
     {o.vendorNote && <p>Reason: {o.vendorNote}</p>}
     {o.vendorStatus === 'Reject' && <p className="hint">An admin can press Take back, and then the PO can be changed or given to another vendor.</p>}
     {o.lines.some(l => Number(l.dispatched) > 0) && <ul>{o.lines.map((l, i) => <li key={i}>{l.itemName}: sent {showNum(Number(l.dispatched))} of {showNum(Number(l.qty))} {l.unit}, balance {showNum(Number(balanceOf(l)))} {l.unit}</li>)}</ul>}

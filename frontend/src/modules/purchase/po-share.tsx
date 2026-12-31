@@ -1,7 +1,7 @@
 import { Download, Mail, MessageCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { say } from '../../api/store'
-import { Btn, PopUp } from '../../components/kit'
+import { base64, Btn, PopUp } from '../../components/kit'
 import { poFileName, poMessage, type Po } from '../../domain/po'
 import { api, why } from '../../login/server'
 import { makeCopy, PAGE_WIDTH, type PoCopy } from './po-copy'
@@ -14,12 +14,6 @@ const savePdf = (pdf: File) => {
   a.href = url; a.download = pdf.name; a.click()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
-
-const base64 = (file: File) => new Promise<string>((ok, no) => {
-  const r = new FileReader()
-  r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(r.error)
-  r.readAsDataURL(file)
-})
 
 /** Draws the copy as soon as the pop-up is there, before a button is pressed: the browser lets a page share or copy only right after a press. */
 const CopyMaker = ({ o, onCopy, onError }: { o: Po; onCopy: (c: PoCopy) => void; onError: (text: string) => void }) => {

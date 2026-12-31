@@ -12,7 +12,7 @@ const SERVER = ON_WEB ? 'http://127.0.0.1:8770' : ''
 
 /** An older server does not send the rights yet. */
 export interface Me { user: string | null; admin: boolean; rights?: Rights; vendor?: Vendor }
-export interface Vendor { id: string; name: string; work: string; phone: string; email: string }
+export interface Vendor { id: string; name: string; work: string; phone: string; email: string; person: string; who: string }
 /** The password of a vendor was right. Now the OTP is needed. */
 export interface OtpAsked { otp: string; sentTo: string }
 

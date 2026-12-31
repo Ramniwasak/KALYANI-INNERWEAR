@@ -3,7 +3,7 @@ import { Num, Select, Text } from '../../components/kit'
 import { today } from '../../domain/actions'
 import type { FieldDef } from '../../domain/masters'
 
-const HINTS: Record<string, string> = { phone: '10 digits. It is the user name for the vendor login.', email: 'The OTP always comes to this address.', gstNo: 'The PAN is filled from it.' }
+const HINTS: Record<string, string> = { phone: '10 digits. It is the user name for the login.', email: 'The password and the OTP go to this address.', gstNo: 'The PAN is filled from it.', c1Email: 'For the password and the OTP.', ownerEmail: 'For the password and the OTP.' }
 
 /** One field of a master, with the input that fits it. */
 export const FieldInput = ({ f, master, value, onChange }: { f: FieldDef; master: string; value: string | undefined; onChange: (value: string) => void }) => {

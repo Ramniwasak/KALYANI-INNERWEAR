@@ -33,7 +33,8 @@ def to_json(orders):
     orders = orders.prefetch_related(Prefetch('lines', PurchaseOrderItem.objects.order_by('line')))
     return [{
         'id': o.code, 'date': o.date.isoformat(), 'delivery': o.delivery.isoformat() if o.delivery else '', 'remarks': o.remarks,
-        'terms': o.terms, 'vendorStatus': o.vendorStatus, 'vendorNote': o.vendorNote, 'savedOn': stamp(o.saved_on),
+        'terms': o.terms, 'vendorStatus': o.vendorStatus, 'vendorNote': o.vendorNote,
+        'vendorStatusBy': o.vendorStatusBy, 'vendorStatusOn': stamp(o.vendorStatusOn) if o.vendorStatusOn else '', 'savedOn': stamp(o.saved_on),
         'lines': [{'line': x.line, 'itemName': x.item_id, 'technicalName': x.technicalName, 'gsm': x.gsm, 'width': x.width,
                    'unit': x.unit, 'remarks': x.remarks, 'qty': plain(x.qty), 'dispatched': plain(x.dispatched)} for x in o.lines.all()],
     } for o in sorted(orders, key=lambda o: (o.date, o.code), reverse=True)]
@@ -91,5 +92,6 @@ class MyOrderStepView(Base):
             if step == 'dispatch':
                 end = DISPATCH if dispatch(order, request.data.get('lines')) else order.vendorStatus
             order.vendorStatus, order.vendorStatusOn = end, timezone.now()
-            order.save(update_fields=['vendorStatus', 'vendorNote', 'vendorStatusOn'])
+            order.vendorStatusBy = request.person.name
+            order.save(update_fields=['vendorStatus', 'vendorNote', 'vendorStatusOn', 'vendorStatusBy'])
         return Response(to_json(mine(request.vendor).filter(code=order.code))[0])

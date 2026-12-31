@@ -55,12 +55,22 @@ export const missingPages = (r: Record<string, string>): string[] =>
   [!r.c1Name && 'Coordinator', !(r.accountNo && (r.gstNo || r.panNo)) && 'Bank', !r.ownerName && 'Owner'].filter(x => x !== false)
 
 export interface Person { key: string; who: string; name: string; phone: string; email: string }
-/** Everybody of a vendor who can get the login. The keys are the ones of `people` in backend/accounts/vendors.py. */
+/** Everybody of a vendor who can have a login. The same mobile number two times is one person. The server has the same list (`people` in backend/accounts/vendors.py). */
 export const people = (r: Record<string, string> | Row): Person[] => {
-  const one = (key: string, who: string, name = '', phone = '', email = ''): Person => ({ key, who, name: name.trim(), phone: phone.trim(), email: email.trim() })
-  return [
-    one('vendor', 'Vendor', r.name, r.phone, r.email),
-    ...COORDINATORS.map(([name, phone, , , email], i) => one(`c${i + 1}`, `Coordinator ${i + 1}`, r[name], r[phone], r[email])),
-    one('owner', 'Owner', r.ownerName, r.ownerPhone, r.ownerEmail),
-  ].filter(p => p.name && (p.phone || p.email))
+  const digits = (phone = '') => phone.replace(/\D/g, '').slice(-10)
+  const five = [
+    { key: 'vendor', who: 'Vendor', name: r.name, phone: r.phone, email: r.email },
+    ...COORDINATORS.map(([name, phone, , , email], i) => ({ key: `c${i + 1}`, who: `Coordinator ${i + 1}`, name: r[name], phone: r[phone], email: r[email] })),
+    { key: 'owner', who: 'Owner', name: r.ownerName, phone: r.ownerPhone, email: r.ownerEmail },
+  ]
+  const found: Person[] = []
+  for (const p of five) {
+    const name = p.name?.trim() ?? '', phone = digits(p.phone), email = p.email?.trim() ?? ''
+    if (!name || !phone) continue
+    const same = found.find(x => x.phone === phone)
+    if (same) { same.who += `, ${p.who}`; same.email ||= email } else found.push({ key: p.key, who: p.who, name, phone, email })
+  }
+  return found
 }
+/** Who has no password yet. */
+export const withoutLogin = (r: Row): Person[] => people(r).filter(p => !(r.logins ?? '').split(',').includes(p.key))

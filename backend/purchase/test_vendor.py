@@ -2,7 +2,7 @@ import json
 
 from django.test import Client
 
-from accounts.vendors import mark
+from accounts.vendors import kept_login, people
 from masters.models import Vendor
 
 from .models import PurchaseOrder
@@ -16,11 +16,12 @@ class VendorOrderTests(Orders):
         super().setUp()
         self.vendor = self.enter(self.raw)
 
-    def enter(self, code):
+    def enter(self, code, key='vendor'):
         """A browser where this vendor is logged in. The login itself is tested in accounts/test_vendor.py."""
         client = Client()
         session = client.session
-        session['vendor'] = {'code': code, 'mark': mark(Vendor.objects.get(code=code))}
+        vendor = Vendor.objects.get(code=code)
+        session['vendor'] = kept_login(vendor, people(vendor)[key])
         session.save()
         client.cookies['sessionid'] = session.session_key
         return client
@@ -74,7 +75,9 @@ class VendorOrderTests(Orders):
         self.assertEqual((code, o['vendorStatus'], o['lines'][0]['dispatched']), (200, 'Process', '100.25'))
         self.refused('changed meanwhile', self.do('dispatch', o, lines=part))  # the same press again
         o = self.go(o, 'done')
-        o = self.do('dispatch', o, lines=lines('20.25', '333'))[1]
+        asha = self.enter(self.raw, 'c1')  # a coordinator works on the same orders
+        o = self.ask('dispatch', {'id': o['id'], 'savedOn': o['savedOn'], 'lines': lines('20.25', '333')}, asha)[1]
+        self.assertEqual((o['vendorStatusBy'], self.send('orders')[1]['orders'][0]['vendorStatusBy']), ('Asha', 'Asha'))
         self.assertEqual(o['vendorStatus'], 'Dispatch')
         [seen] = self.send('orders')[1]['orders']
         self.assertEqual((seen['vendorStatus'], [x['dispatched'] for x in seen['lines']], seen['savedBy']), ('Dispatch', ['120.5', '333'], 'boss'))

@@ -10,7 +10,7 @@ import { browserState, saved, setMasters } from './store'
 type Masters = State['masters']
 
 /** The server these screens need: LEVEL in backend/masters/views.py. An older one would drop the new fields without a word. */
-const LEVEL = 16
+const LEVEL = 17
 
 let current: Masters | undefined
 let saves = 0
@@ -30,9 +30,15 @@ export interface Mail { problem?: string; people?: { key: string; who: string; n
 
 /** Saves all rows or none, and gives them back as they are in the database. */
 export const saveRows = async (master: string, rows: Record<string, string>[]): Promise<Row[]> => (await saveAndMail(master, rows)).rows
-export const saveAndMail = async (master: string, rows: Record<string, string>[], share?: string[]) => keep(master, await api<{ rows: Row[]; mail?: Mail }>(`masters/${master}`, 'POST', { rows, share }))
-/** The server makes a new password for a vendor and mails it to these people. */
+export const saveAndMail = async (master: string, rows: Record<string, string>[], more: { share?: string[]; gstFile?: string } = {}) => keep(master, await api<{ rows: Row[]; mail?: Mail }>(`masters/${master}`, 'POST', { rows, ...more }))
+/** The server makes a new password for each of these people of a vendor and mails it. */
 export const sendPassword = async (id: string, share: string[]) => keep('vendor', await api<{ rows: Row[]; mail?: Mail }>('masters/vendor/password', 'POST', { id, share }))
+
+/** The GST certificate of a vendor, as an address that the browser can open. */
+export const gstFile = async (id: string): Promise<string> => {
+  const { type, data } = await api<{ type: string; data: string }>(`masters/vendor/gst?id=${encodeURIComponent(id)}`)
+  return URL.createObjectURL(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type }))
+}
 
 const keep = <T extends { rows: Row[] }>(master: string, answer: T): T => {
   const got = answer.rows

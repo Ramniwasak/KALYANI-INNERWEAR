@@ -157,6 +157,11 @@ CREATE TABLE IF NOT EXISTS `vendors` (
   `owner_gmail` varchar(254) NOT NULL,
   `owner_date_of_birth` date DEFAULT NULL,
   `owner_address` varchar(500) NOT NULL,
+  `coordinator_1_password_hash` varchar(128) NOT NULL,
+  `coordinator_2_password_hash` varchar(128) NOT NULL,
+  `coordinator_3_password_hash` varchar(128) NOT NULL,
+  `gst_certificate` varchar(200) NOT NULL,
+  `owner_password_hash` varchar(128) NOT NULL,
   PRIMARY KEY (`vendor_id`),
   UNIQUE KEY `name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -281,6 +286,7 @@ CREATE TABLE IF NOT EXISTS `purchase_orders` (
   `vendor_status_on` datetime(6) DEFAULT NULL,
   `saved_by` varchar(150) NOT NULL,
   `saved_on` datetime(6) NOT NULL,
+  `vendor_status_by` varchar(200) NOT NULL,
   PRIMARY KEY (`order_no`),
   KEY `purchase_orders_party_name_3b2a39bb` (`party_name`),
   CONSTRAINT `purchase_orders_party_name` FOREIGN KEY (`party_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE

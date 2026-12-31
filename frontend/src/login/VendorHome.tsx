@@ -16,10 +16,10 @@ export const VendorHome = ({ vendor, logout }: { vendor: Vendor; logout: () => v
   </main>
   return (
     <div className="vendor">
-      <header className="vendor-bar"><img src={logo} width="442" height="198" alt="Kalyani" /><span>{vendor.name}</span><Btn onClick={() => setOpen('details')}>My details</Btn><Btn onClick={logout}>Logout</Btn></header>
+      <header className="vendor-bar"><img src={logo} width="442" height="198" alt="Kalyani" /><span>{vendor.name}{vendor.person !== vendor.name && <small>{vendor.person}</small>}</span><Btn onClick={() => setOpen('details')}>My details</Btn><Btn onClick={logout}>Logout</Btn></header>
       <main><VendorOrders vendor={vendor} /></main>
       {open === 'details' && <PopUp title="My details" onClose={() => setOpen(undefined)}>
-        <Facts facts={[['Name', vendor.name], ['Vendor ID', vendor.id], ['Work', vendor.work], ['Phone', vendor.phone], ['Gmail', vendor.email]]} />
+        <Facts facts={[['Vendor', vendor.name], ['Vendor ID', vendor.id], ['You are', `${vendor.person} (${vendor.who})`], ['Work', vendor.work], ['Phone', vendor.phone], ['OTP goes to', vendor.email]]} />
         <p className="hint">Is something wrong here? Tell Kalyani.</p>
         <div className="form-end"><Btn kind="primary" onClick={() => setOpen('password')}>Change password</Btn></div>
       </PopUp>}

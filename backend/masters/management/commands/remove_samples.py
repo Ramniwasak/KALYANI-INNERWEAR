@@ -32,7 +32,7 @@ def find():
             was = made_up.get(row.code)
             # A field that is not in the sample was blank then
             start = {'active': 'Active'} | (was or {}) | {'password': ''}
-            same = was and all(now[k] == start.get(k, '') for k in now if k not in ('savedBy', 'savedOn'))
+            same = was and all(now[k] == start.get(k, '') for k in now if k not in ('savedBy', 'savedOn', 'logins'))
             if same and master == 'vendor':
                 same = check_password(was['password'], row.password)
             if same and row.name.lower() not in used.get(model, ()):
