@@ -20,7 +20,7 @@ export const SendingGmail = ({ onClose }: { onClose: () => void }) => {
   const old = now && now.ready === undefined
   return (
     <PopUp title="Sending Gmail" onClose={onClose}>
-      {now && <p>{now.address ? <>Passwords, OTPs and orders go to your vendors from <b>{now.address}</b>.</> : 'Choose the Gmail that sends the passwords, OTPs and orders to your vendors.'}</p>}
+      {now && <p>{now.address ? <>Passwords, OTPs and orders go to your vendors from <b>{now.address}</b>. To change it, press the button and choose another Gmail.</> : 'Choose the Gmail that sends the passwords, OTPs and orders to your vendors.'}</p>}
       {error && <p className="note bad" role="alert">{error}</p>}
       {old && <p className="note bad" role="alert">This needs version 24. Close the black window, start Kalyani again and type y.</p>}
       {now && !old && (part === 'password' ? <AppPassword address={now.address} onClose={onClose} onBack={() => go('google')} setError={setError} />
@@ -34,6 +34,7 @@ export const SendingGmail = ({ onClose }: { onClose: () => void }) => {
 const SignIn = ({ now, setNow, setError, onClose, onSetup, onPassword }: { now: Mail; setNow: (m: Mail) => void; setError: (e: string) => void; onClose: () => void; onSetup: () => void; onPassword: () => void }) => {
   const [waiting, setWaiting] = useState(false)
   const [link, setLink] = useState('')
+  const [more, setMore] = useState(!now.ready)
   const start = async () => {
     if (!now.ready) return onSetup()
     setError(''); setLink('')
@@ -61,8 +62,8 @@ const SignIn = ({ now, setNow, setError, onClose, onSetup, onPassword }: { now: 
       <p>Does Google say that the app is not verified? Press <b>Advanced</b>, then <b>Go to Kalyani</b>. Tick <b>Send email on your behalf</b> if you see it.</p>
       <p>Is no tab open? <Out to={link}>Open Google</Out></p>
     </div>}
-    <div className="one-button"><Btn kind="primary" onClick={start}>{waiting ? 'Start again' : now.address ? 'Change Gmail' : 'Set up Gmail'}</Btn></div>
-    <div className="actions small-links"><Btn kind="quiet" onClick={onSetup}>First-time setup</Btn><Btn kind="quiet" onClick={onPassword}>App password</Btn></div>
+    <div className="one-button"><Btn kind="primary" onClick={start}>{waiting ? 'Start again' : 'Continue with Gmail'}</Btn></div>
+    <div className="actions small-links">{more ? <><Btn kind="quiet" onClick={onSetup}>First-time setup</Btn><Btn kind="quiet" onClick={onPassword}>App password</Btn></> : <Btn kind="quiet" onClick={() => setMore(true)}>More</Btn>}</div>
   </>
 }
 
