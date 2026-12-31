@@ -14,13 +14,14 @@ from django.db.models import Prefetch
 from django.utils import timezone
 from rest_framework.response import Response
 
+from accounts.base import unless_same
 from accounts.mail import send as send_mail
 from accounts.rights import my_rights
 from accounts.views import Base, Refused
 from masters.models import Article, Item, Vendor
 from masters.views import ONE, plain, read, stamp
 
-from .models import APPROVED, DESTROYED, SENT, WAITING, PurchaseOrder, PurchaseOrderItem
+from .models import APPROVED, DESTROYED, SENT, TABLES, WAITING, PurchaseOrder, PurchaseOrderItem
 
 PAGE = '/po'
 MONTHS = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split()
@@ -39,9 +40,12 @@ STEPS = {
 
 
 def need(user, right):
-    if right not in my_rights(user).get(PAGE, []):
+    """Stops the call when the person may not do this. Gives all rights on this page."""
+    mine = my_rights(user).get(PAGE, [])
+    if right not in mine:
         what = 'approve, destroy or take back a Purchase order' if right == 'admin' else f'{right} in Purchase order'
         raise Refused(f'You do not have the right to {what}. Ask the admin.')
+    return mine
 
 
 def money(value):
@@ -177,22 +181,28 @@ def orders_json(orders):
 def lists():
     """What the PO form can choose from. Only the details that a PO shows: somebody with the right on the PO may have none
     on the masters."""
+    # Only the columns that are shown, because this is read each time somebody looks at the page
+    vendors = Vendor.objects.only('code', 'name', 'phone', 'email').filter(type=RAW).order_by('name')
+    items = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit', 'gst').order_by('name', 'colour_id')
     return {
-        'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else '', 'email': v.email} for v in Vendor.objects.filter(type=RAW).order_by('name')],
+        'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else '', 'email': v.email} for v in vendors],
         'items': [{'id': i.code, 'name': i.name, 'colour': i.colour_id or '', 'technicalName': i.technicalName, 'category': i.category_id, 'gsm': i.gsm,
                    'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else ''}
-                  for i in Item.objects.order_by('name', 'colour_id')],
+                  for i in items],
         'articles': list(Article.objects.exclude(active='Deactive').order_by('name').values_list('name', flat=True).distinct()),
     }
 
 
 class OrdersView(Base):
     def get(self, request):
-        need(request.user, 'view')
-        mine = my_rights(request.user)[PAGE]
-        orders = orders_json(PurchaseOrder.objects.all())
-        orders.sort(key=lambda o: (o['date'], o['id']), reverse=True)
-        return Response({'orders': orders, 'lists': lists() if {'add', 'update'} & set(mine) else None})
+        mine = need(request.user, 'view')
+        writes = bool({'add', 'update'} & set(mine))
+
+        def make():
+            orders = orders_json(PurchaseOrder.objects.all())
+            orders.sort(key=lambda o: (o['date'], o['id']), reverse=True)
+            return {'orders': orders, 'lists': lists() if writes else None}
+        return unless_same(request, [*TABLES, Vendor, Item, Article], ('orders', writes), make)
 
     def post(self, request):
         with ONE, transaction.atomic():

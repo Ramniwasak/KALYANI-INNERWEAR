@@ -17,6 +17,8 @@ python3 -m pip install -q --platform win_amd64 --python-version 3.13 --only-bina
 cp -r backend "$T/app/backend"
 rm -f "$T/app/backend/"*.sqlite3
 cp -r frontend/dist "$T/app/frontend/dist"
+# Packed copies beside the files, which WhiteNoise gives to the browsers: a third of the size
+PYTHONPATH="$T/app/python/Lib/site-packages" python3 -m whitenoise.compress --no-brotli -q "$T/app/frontend/dist"
 cp laptop/start.py laptop/version.txt "$T/app/"
 (echo "$PYTHON"; cat laptop/requirements.txt) > "$T/app/needs.txt"
 find "$T/app" -name __pycache__ -type d -prune -exec rm -rf {} +

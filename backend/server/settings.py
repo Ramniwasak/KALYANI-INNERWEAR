@@ -37,9 +37,12 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'accounts.views.Health',
     'accounts.outside.OnlySafe',
+    'accounts.web.SafeAnswers',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
+    'django.middleware.gzip.GZipMiddleware',  # after WhiteNoise: the files in assets/ are packed already
     'accounts.web.WebPage',
+    'accounts.web.SmallRequests',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -49,14 +52,19 @@ MIDDLEWARE = [
 ROOT_URLCONF = 'server.urls'
 TEMPLATES = [{'BACKEND': 'django.template.backends.django.DjangoTemplates'}]
 
-DATABASES = {'default': dj_database_url.config(default=f'sqlite:///{BASE_DIR / "data.sqlite3"}')}
+# A connection stays open for the next calls, because logging in to the database takes longer than most questions to it.
+# It is looked at before each call, so a restart of MySQL or a laptop that slept does no harm.
+DATABASES = {'default': dj_database_url.config(default=f'sqlite:///{BASE_DIR / "data.sqlite3"}', conn_max_age=600, conn_health_checks=True)}
 # Dates are stored in Indian time where the database keeps no time zone, so they read right in MySQL Workbench
 if DATABASES['default']['ENGINE'].endswith('mysql'):
     DATABASES['default']['TIME_ZONE'] = 'Asia/Kolkata'
-DATA_UPLOAD_MAX_MEMORY_SIZE = 30 * 1024 * 1024  # a big Excel sheet of a master comes in one piece
+DATA_UPLOAD_MAX_MEMORY_SIZE = 30 * 1024 * 1024  # a big Excel sheet of a master comes in one piece. See also SmallRequests in accounts/web.py
 # Open logins and counted wrong tries are kept in memory, so the database holds only our own tables. That needs one
 # server process, and a restart of the server asks everybody to log in again.
-CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'OPTIONS': {'MAX_ENTRIES': 10000}}}
+# The logins have a place of their own, so a flood of wrong tries cannot push them out.
+CACHES = {name: {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': name, 'OPTIONS': {'MAX_ENTRIES': 10000}}
+          for name in ('default', 'sessions')}
+SESSION_CACHE_ALIAS = 'sessions'
 SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
 AUTH_USER_MODEL = 'accounts.User'
 AUTHENTICATION_BACKENDS = ['accounts.models.Backend']

@@ -191,8 +191,10 @@ def main():
     if link:
         print(f'For others, in a moment: https://{link}')
     threading.Timer(1.5, webbrowser.open, [URL]).start()
-    # The link for other devices (accounts/outside.py) comes from this computer too, and says that it was https outside
-    serve(application, host='127.0.0.1', port=8770, threads=8, trusted_proxy='127.0.0.1', trusted_proxy_headers={'x-forwarded-proto'})
+    # The link for other devices (accounts/outside.py) comes from this computer too. It says that it was https outside, and
+    # from which address, so that wrong passwords can be counted for each place
+    serve(application, host='127.0.0.1', port=8770, threads=8, trusted_proxy='127.0.0.1', trusted_proxy_headers={'x-forwarded-proto', 'x-forwarded-for'},
+          max_request_body_size=32 * 1024 * 1024, ident=None)
 
 
 try:

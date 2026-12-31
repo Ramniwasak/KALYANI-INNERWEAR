@@ -16,6 +16,9 @@ export interface Vendor { id: string; name: string; work: string; phone: string;
 /** The password of a vendor was right. Now the OTP is needed. */
 export interface OtpAsked { otp: string; sentTo: string }
 
+/** The answer to `?have=<tag>` when nothing changed since that tag. So a long list is not sent again and again. */
+export interface Same { same: true }
+
 export class ApiError extends Error {
   /** 0: the server did not answer. */
   constructor(message: string, readonly status: number) { super(message) }

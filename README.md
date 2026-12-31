@@ -54,6 +54,14 @@ One line of `items` is one item in one colour, with its own item code. Name and 
 
 Open logins are kept in the memory of the server, so a restart asks everybody to log in again, and the server must be one process.
 
+## Speed and protection
+
+- **Lists:** `api/masters` and `api/orders` send a `tag` with the list. The screens send it back as `?have=`, and get only `same` when nothing changed (`unless_same` in `backend/accounts/base.py`). MySQL adds up its tables for that, so a change in Workbench shows too. A list that uses one more table needs that table in its call.
+- **Packed:** answers of the server go out as gzip. The files of the screens are packed once, in `laptop/build.sh` and the `Dockerfile`.
+- **Screens in parts:** a page is loaded when it is opened the first time (`part` in `frontend/src/components/lazy.tsx`). A new page goes into `frontend/src/app/pages.tsx` the same way.
+- **What the page may load:** only its own files, and it may send data only to its own server (`POLICY` in `frontend/vite.config.ts`). A library or picture from another address needs a line there.
+- **Big requests:** only `api/masters` and `api/orders` take more than 64 KB (`SmallRequests` in `backend/accounts/web.py`).
+
 ## Rights
 
 Every sheet has five rights: view, add, update, delete and admin. The table `user_rights` has one line for each user and sheet; no line means no right, so a new user and a new sheet start with nothing. The main admin (`users.is_admin`) may do everything. The admin of a sheet may do everything there and give view, add, update and delete on it to others; only the main admin makes such an admin. The server checks each call (`backend/accounts/rights.py`), the screens only hide what is not allowed. A missing right answers 400, because the screens read 403 as "log in again". Somebody who may see Article but not Colour gets only the names of the colours, for the lists.
@@ -73,7 +81,7 @@ The other pages of the tab Purchase still use sample data and are hidden: see `L
 ## Login rules
 
 - Passwords are stored only as a hash. They need 8 letters or more and cannot be only numbers or a common password.
-- 8 wrong tries on one user name stop that name for 15 minutes.
+- 8 wrong tries on one user name stop that name for 15 minutes. 40 wrong tries from one internet address, with whatever names, stop that address for 15 minutes (`Guess` in `backend/accounts/vendors.py`).
 - A login ends 12 hours after the last use. A new password or turning a user off ends that person's open logins at once.
 - Every new API view needs a login by default. Only `me` and `login` are open.
 - A user name that is a mobile number is always a vendor, see below.

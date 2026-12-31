@@ -20,7 +20,7 @@ from rest_framework.response import Response
 from .base import Base, Refused, good_password, mobile
 from .models import UserRight
 from .rights import ALL, COLUMNS, PAGES, complete, my_rights, rights_of
-from .vendors import check_vendor, count_wrong, send_otp, stop_guessing, tries_key, vendor_json, vendor_of
+from .vendors import Guess, check_vendor, send_otp, tries_key, vendor_json, vendor_of
 
 User = get_user_model()
 
@@ -36,7 +36,8 @@ class Health:
             return self.get_response(request)
         with connection.cursor() as cursor:
             cursor.execute('select 1')
-        return JsonResponse({'ok': True, 'version': settings.APP_VERSION})
+        inside = request.META.get('HTTP_HOST', '').partition(':')[0] in ('localhost', '127.0.0.1')  # Start Kalyani asks for the version
+        return JsonResponse({'ok': True, **({'version': settings.APP_VERSION} if inside else {})})
 
 
 def page(request):
@@ -77,14 +78,12 @@ class LoginView(Base):
     def post(self, request):
         name, password = clean_name(request.data.get('user'))[:150], str(request.data.get('password') or '')
         phone = '' if User.objects.filter(username=name).exists() else mobile(name)
-        key = tries_key(phone or name)
-        stop_guessing(key)
+        guess = Guess(request, tries_key(phone or name))
         # Both checks also refuse somebody who is turned off or not there, with the same answer
         who = check_vendor(phone, password) if phone else authenticate(request, username=name, password=password)
         if not who:
-            count_wrong(key)
             raise Refused('User name or password is wrong.')
-        cache.delete(key)
+        guess.right()
         if phone:
             return Response(send_otp(*who))
         request.session.pop('vendor', None)

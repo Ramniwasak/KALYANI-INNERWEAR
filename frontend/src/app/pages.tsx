@@ -1,32 +1,36 @@
 import type { ComponentType } from 'react'
 import { FromFg, ToConfirm } from '../components/notes'
-import { Notifications, Overview, Pending } from '../modules/dashboard/dashboard'
-import { ScanOut, SentOut, Unpack, Branding, Wip } from '../modules/dispatch/packing'
-import { FabricChallan, ScanCutting } from '../modules/fabric/issue'
-import { JobWork } from '../modules/fabric/job-work'
-import { DispatchStock, FabricReceived, FabricStock, FabricStockItem, MainStock, WipStock } from '../modules/inventory/stock'
-import { CutPlans, Cutted1, Cutted2, MakeLots } from '../modules/production/cutting'
-import { Stitching } from '../modules/production/stitching'
-import { ManualIssue, MaterialOrder } from '../modules/production/vendor-issue'
-import { FgPurchase } from '../modules/purchase/orders'
-import { PurchaseOrders } from '../modules/purchase/po'
-import { GateEntry, MR, StockIn } from '../modules/purchase/receiving'
-import { Approval, QC, Rejected } from '../modules/quality/qc'
-import { FilesPage } from '../modules/reports/files'
 import { Page } from '../components/kit'
-import { Users } from '../login/Users'
+import { part } from '../components/lazy'
 import { ALL_MODULES, placesOf } from '../navigation/modules'
 
+/** The browser gets each group of pages only when one of them is opened. */
+const dashboard = () => import('../modules/dashboard/dashboard')
+const packing = () => import('../modules/dispatch/packing')
+const issue = () => import('../modules/fabric/issue')
+const jobWork = () => import('../modules/fabric/job-work')
+const stock = () => import('../modules/inventory/stock')
+const cutting = () => import('../modules/production/cutting')
+const stitching = () => import('../modules/production/stitching')
+const vendorIssue = () => import('../modules/production/vendor-issue')
+const orders = () => import('../modules/purchase/orders')
+const po = () => import('../modules/purchase/po')
+const receiving = () => import('../modules/purchase/receiving')
+const qc = () => import('../modules/quality/qc')
+const files = () => import('../modules/reports/files')
+const users = () => import('../login/Users')
+
+const SentOut = part(packing, m => m.SentOut)
 const StockTransfer = () => <Page about="Goods scanned out from WIP, and what the main godown received."><SentOut /></Page>
 
 const SCREENS: Record<string, ComponentType> = {
-  '/': Overview, '/pending': Pending, '/notifications': Notifications,
-  '/po': PurchaseOrders, '/fg-purchase': FgPurchase, '/gate': GateEntry, '/mr': MR, '/stock-in': StockIn,
-  '/challan': FabricChallan, '/scan-cutting': ScanCutting, '/fabric-received': FabricReceived, '/fabric-stock': FabricStock, '/fabric-stock-item': FabricStockItem, '/job-work': JobWork,
-  '/cut-plan': CutPlans, '/lots': MakeLots, '/cutted-1': Cutted1, '/cutted-2': Cutted2, '/material-order': MaterialOrder, '/manual-issue': ManualIssue, '/stitching': Stitching, '/unpack': Unpack, '/branding': Branding,
-  '/qc': QC, '/approval': Approval, '/rejected': Rejected,
-  '/wip-stock': WipStock, '/main-stock': MainStock, '/dispatch-stock': DispatchStock, '/stock-transfer': StockTransfer,
-  '/wip': Wip, '/scan-out': ScanOut, '/dispatched': FromFg, '/files': FilesPage, '/users': Users,
+  '/': part(dashboard, m => m.Overview), '/pending': part(dashboard, m => m.Pending), '/notifications': part(dashboard, m => m.Notifications),
+  '/po': part(po, m => m.PurchaseOrders), '/fg-purchase': part(orders, m => m.FgPurchase), '/gate': part(receiving, m => m.GateEntry), '/mr': part(receiving, m => m.MR), '/stock-in': part(receiving, m => m.StockIn),
+  '/challan': part(issue, m => m.FabricChallan), '/scan-cutting': part(issue, m => m.ScanCutting), '/fabric-received': part(stock, m => m.FabricReceived), '/fabric-stock': part(stock, m => m.FabricStock), '/fabric-stock-item': part(stock, m => m.FabricStockItem), '/job-work': part(jobWork, m => m.JobWork),
+  '/cut-plan': part(cutting, m => m.CutPlans), '/lots': part(cutting, m => m.MakeLots), '/cutted-1': part(cutting, m => m.Cutted1), '/cutted-2': part(cutting, m => m.Cutted2), '/material-order': part(vendorIssue, m => m.MaterialOrder), '/manual-issue': part(vendorIssue, m => m.ManualIssue), '/stitching': part(stitching, m => m.Stitching), '/unpack': part(packing, m => m.Unpack), '/branding': part(packing, m => m.Branding),
+  '/qc': part(qc, m => m.QC), '/approval': part(qc, m => m.Approval), '/rejected': part(qc, m => m.Rejected),
+  '/wip-stock': part(stock, m => m.WipStock), '/main-stock': part(stock, m => m.MainStock), '/dispatch-stock': part(stock, m => m.DispatchStock), '/stock-transfer': StockTransfer,
+  '/wip': part(packing, m => m.Wip), '/scan-out': part(packing, m => m.ScanOut), '/dispatched': FromFg, '/files': part(files, m => m.FilesPage), '/users': part(users, m => m.Users),
 }
 /** Screen of a page in the module list. Masters and reports have their own routes. */
 export const screenOf = (path: string): ComponentType | undefined => SCREENS[path] ?? (placesOf(ALL_MODULES).find(p => p.page.path === path)?.page.confirm ? ToConfirm : undefined)

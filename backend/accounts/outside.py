@@ -204,6 +204,7 @@ class OnlySafe:
         response = self.get_response(request)
         for cookie in response.cookies.values():
             cookie['secure'] = True
+        response['Strict-Transport-Security'] = 'max-age=2592000'  # the browser itself asks for https from now on
         return response
 
 
