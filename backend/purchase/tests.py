@@ -38,8 +38,8 @@ class Orders(TestCase):
         def make(master, *rows):
             return [r.code for r in save_rows(master, list(rows), self.boss)]
         [cat], [unit, pcs], [colour], [art] = make('category', {'name': 'Net'}), make('unit', {'name': 'KG'}, {'name': 'PCS'}), make('colour', {'name': 'Red'}), make('fgCategory', {'name': 'Bra'})
-        self.net, self.hook = make('item', {'name': 'Power net', 'kind': 'Fabric', 'category': cat, 'unit': unit, 'gsm': '180', 'gst': '5'},
-                                   {'name': 'Hook', 'kind': 'Material', 'category': cat, 'unit': pcs, 'gst': '12'})
+        self.net, self.hook = make('item', {'name': 'Power net', 'category': cat, 'unit': unit, 'gsm': '180', 'gst': '5'},
+                                   {'name': 'Hook', 'category': cat, 'unit': pcs, 'gst': '12'})
         person = {'c1Name': 'Asha', 'c1Phone': '9811111111', 'c1Role': 'Manager'}
         self.raw, self.tailor = make('vendor', {'name': 'Fabrics Ltd', 'type': 'Raw material', 'phone': '9876543210', 'email': 'f@gmail.com'} | person, {'name': 'Tailor', 'type': 'Stitching', 'phone': '9876543211', 'email': 't@gmail.com'} | person)
         self.article, = make('article', {'name': 'KRISTEN', 'fgCategory': art, 'colour': colour, 'size': '32', 'type': 'Production'})
@@ -95,8 +95,6 @@ class OrderTests(Orders):
         for words, more in [('Line 1: Choose the item', {'item': ''}), ('Line 1: Qty is blank', {'qty': ''}), ('Qty must be more', {'qty': '0'}), ('Rate is blank', {'rate': ''}), ('Qty must be a number', {'qty': 'NaN'}),
                             ('3 digits', {'qty': '1.2345'}), ('more than 100', {'gst': '101'}), ('not in the article', {'article': 'NOBODY'}), ('too big', {'qty': '999999999', 'rate': '999999999'})]:
             self.refused(words, self.send('orders', self.order(lines=[{**line, **more}])))
-        Item.objects.filter(code=self.net).update(active='Deactive')
-        self.refused('Deactive', self.send('orders', self.order(lines=[line])))
         self.assertEqual(PurchaseOrder.objects.count() + PurchaseOrderItem.objects.count(), 0)
 
     def test_steps(self):

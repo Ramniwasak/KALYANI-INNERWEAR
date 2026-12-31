@@ -27,8 +27,6 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
   const [busy, setBusy] = useState(false)
   const p = (key: keyof typeof v) => ({ value: v[key], onChange: (x: string) => setV(old => ({ ...old, [key]: x })) })
   const byId = useMemo(() => new Map(lists.items.map(i => [i.id, i])), [lists.items])
-  const kept = useMemo(() => new Set(order?.lines.map(l => l.item)), [order])
-  const items = useMemo(() => lists.items.filter(i => i.active || kept.has(i.id)), [lists.items, kept])
   const vendors = order && !lists.vendors.some(x => x.id === order.vendor) ? [...lists.vendors, { id: order.vendor, name: order.vendorName }] : lists.vendors
   const earlier = useMemo(() => [...new Set(orders.map(o => o.terms).filter(Boolean))].slice(0, 20), [orders])
   const change = (key: number, patch: Partial<TypedLine>) => setLines(ls => withEnd(ls.map(l => (l.key === key ? { ...l, ...patch } : l))))
@@ -72,7 +70,7 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
             return <tr key={l.key}>
               <td>{n}</td>
               <td className="po-item" data-label="Item">
-                <Autocomplete options={items} value={item ?? null} size="small" filterOptions={matchItem} getOptionLabel={o => o.name} getOptionKey={o => o.id} isOptionEqualToValue={(a, b) => a.id === b.id} onChange={(_, next) => pickItem(l, next)}
+                <Autocomplete options={lists.items} value={item ?? null} size="small" filterOptions={matchItem} getOptionLabel={o => o.name} getOptionKey={o => o.id} isOptionEqualToValue={(a, b) => a.id === b.id} onChange={(_, next) => pickItem(l, next)}
                   noOptionsText={lists.items.length ? 'Not in the item master' : 'The item master is empty'} renderOption={({ key, ...x }, o) => <li key={key} {...x}><span>{o.name}<small>{detail(o)}</small></span></li>}
                   renderInput={x => <TextField {...x} placeholder="Type code or name" slotProps={{ ...x.slotProps, htmlInput: { ...x.slotProps.htmlInput, 'aria-label': `Item, line ${n}` } }} />} />
                 {item && <small>{detail(item)}</small>}

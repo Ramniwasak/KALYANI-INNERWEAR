@@ -22,13 +22,13 @@ from . import articles, vendor_details, vendor_files
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 17
+LEVEL = 18
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category 1',
-    'subCategory2': 'Sub Category 2', 'attributeType': 'Attribute Type', 'itemType': 'Item Type', 'gsm': 'GSM',
-    'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)', 'minStock': 'Min Stock', 'reorderQty': 'Reorder Qty',
+    'subCategory2': 'Sub Category 2', 'itemType': 'Item Type', 'gsm': 'GSM',
+    'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)',
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
-    'kind': 'Fabric or material', 'fgCategory': 'Article category', 'packingType': 'Packing Type',
+    'fgCategory': 'Article category', 'packingType': 'Packing Type',
     'mrp': 'MRP', 'wsp': 'WSP', 'boxMrp': 'Box MRP', 'packingQty': 'Packing Qty',
     'email': 'Gmail', **vendor_details.LABELS}
 OWN = ('code', 'articleCode', 'itemCode', 'password', 'passwordSent', 'c1Password', 'c2Password', 'c3Password', 'ownerPassword', 'gstFile', 'saved_by', 'saved_on')
@@ -41,7 +41,7 @@ def label(field):
 
 
 def fields_of(model):
-    return [f for f in model._meta.fields if f.name not in OWN]
+    return [f for f in model._meta.fields if f.name not in (*OWN, *getattr(model, 'UNUSED', ()))]
 
 
 def plain(number):

@@ -90,7 +90,7 @@ def read_lines(given, order):
         raise Refused('Add at least one item')
     items = {i.code: i for i in Item.objects.filter(code__in={str(x.get('item') or '') for x in given})}
     old = list(order.lines.all()) if order.code else []
-    had, had_articles = {x.itemCode for x in old}, {x.article for x in old}
+    had_articles = {x.article for x in old}
     articles = {n.lower(): n for n in Article.objects.values_list('name', flat=True).distinct()}
     lines = []
     for n, x in enumerate(given, 1):
@@ -98,8 +98,6 @@ def read_lines(given, order):
             item = items.get(str(x.get('item') or ''))
             if item is None:
                 raise Refused('This item is not in the item master any more' if x.get('item') else 'Choose the item')
-            if item.active == 'Deactive' and item.code not in had:
-                raise Refused(f'{item.name} is Deactive in the item master')
             article = str(x.get('article') or '').strip()
             if article and article not in had_articles:
                 if article.lower() not in articles:
@@ -182,7 +180,7 @@ def lists():
     return {
         'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else '', 'email': v.email} for v in Vendor.objects.filter(type=RAW).order_by('name')],
         'items': [{'id': i.code, 'name': i.name, 'technicalName': i.technicalName, 'category': i.category_id, 'gsm': i.gsm,
-                   'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else '', 'active': i.active != 'Deactive'}
+                   'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else ''}
                   for i in Item.objects.order_by('name')],
         'articles': list(Article.objects.exclude(active='Deactive').order_by('name').values_list('name', flat=True).distinct()),
     }

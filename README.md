@@ -46,7 +46,7 @@ Change data only in the software, not in Workbench, or its checks are skipped. T
 
 ## Masters
 
-`backend/masters/models.py` has the tables, `frontend/src/domain/masters.ts` the screens: a new field goes in both, and a new master also in `SHEETS` in `frontend/src/navigation/modules.ts`. A test checks that. `python manage.py make_tables` adds missing tables and columns; it is used in place of Django's `migrate`, which would add tables of its own. When the screens need something new from the server, raise `LEVEL` on both sides: the page then asks for the new laptop version instead of losing data.
+`backend/masters/models.py` has the tables, `frontend/src/domain/masters.ts` the screens: a new field goes in both, and a new master also in `SHEETS` in `frontend/src/navigation/modules.ts`. A test checks that. `UNUSED` in a model names columns that are off the screens but stay in the table, with what was saved in them: in `items` these are fabric_or_material, attribute_type, min_stock, reorder_qty and status. `python manage.py make_tables` adds missing tables and columns; it is used in place of Django's `migrate`, which would add tables of its own. When the screens need something new from the server, raise `LEVEL` on both sides: the page then asks for the new laptop version instead of losing data.
 
 Open logins are kept in the memory of the server, so a restart asks everybody to log in again, and the server must be one process.
 

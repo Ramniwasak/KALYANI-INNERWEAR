@@ -29,8 +29,8 @@ NAMES = {k: [{'id': f'{k}1', 'name': f'{k} one'}, {'id': f'{k}2', 'name': f'{k} 
     'category', 'colour', 'unit', 'warehouse', 'table', 'cup', 'brand', 'fgCategory')}
 BROWSER = NAMES | {
     'bin': [{'id': 'bi1', 'name': 'F-01', 'warehouse': 'warehouse1'}],
-    'item': [{'id': 'i1', 'name': 'Cotton', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1', 'colour': 'colour2'},
-             {'id': 'i10', 'name': 'Hook', 'kind': 'Material', 'category': 'category2', 'unit': 'unit2', 'colour': ''}],
+    'item': [{'id': 'i1', 'name': 'Cotton', 'category': 'category1', 'unit': 'unit1', 'colour': 'colour2'},
+             {'id': 'i10', 'name': 'Hook', 'category': 'category2', 'unit': 'unit2', 'colour': ''}],
     'vendor': [{'id': 'V006', 'name': 'Fabrics', 'type': 'Raw material', 'phone': '', 'password': 'demo'}],
     'article': [{'id': 'a1', 'name': 'KRISTEN', 'fgCategory': 'fgCategory1', 'colour': 'colour1', 'cup': 'cup1', 'hsnCode': '6212', 'packingType': 'Box'}],
     'msl': [{'id': 'ms1', 'msl': '40'}],  # a master without a table is left out
@@ -72,13 +72,13 @@ class MasterTests(TestCase):
         self.assertEqual(self.send('/copy', {'masters': BROWSER})[0], 409)
 
     def test_a_bad_copy_saves_nothing(self):
-        for change in ({'item': [{'id': 'i1', 'name': 'X', 'kind': 'Fabric', 'category': 'nope', 'unit': 'unit1'}]}, {'bin': 'x'}, {'unit': NAMES['unit'][:1] * 2}):
+        for change in ({'item': [{'id': 'i1', 'name': 'X', 'category': 'nope', 'unit': 'unit1'}]}, {'bin': 'x'}, {'unit': NAMES['unit'][:1] * 2}):
             self.assertEqual(self.send('/copy', {'masters': BROWSER | change})[0], 400)
             self.assertFalse(any(m.objects.exists() for m in MASTERS.values()))
 
     def test_add_and_change(self):
         self.copy()
-        new = {'name': ' Lace ', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1', 'colour': ''}
+        new = {'name': ' Lace ', 'category': 'category1', 'unit': 'unit1', 'colour': ''}
         code, data = self.save('item', new)
         row = data['rows'][0]
         self.assertEqual((code, row['id'], row['name'], row['colour'], row['savedBy']), (200, 'item-0001', 'Lace', '', 'meena'))
@@ -91,26 +91,35 @@ class MasterTests(TestCase):
     def test_every_field_of_the_item_master(self):
         self.copy()
         old = next(r for r in self.send('')[1]['masters']['item'] if r['id'] == 'i1')
-        self.assertEqual((old['active'], old['gst'], old['hsnCode']), ('Active', '', ''))
-        full = {'name': 'Lace', 'technicalName': 'T', 'refCode': 'R', 'hsnCode': '5804', 'kind': 'Fabric', 'category': 'category1',
-                'subCategory1': 'S1', 'subCategory2': 'S2', 'colour': 'colour1', 'unit': 'unit1', 'attributeType': 'A', 'itemType': 'I',
-                'gsm': '180', 'width': '58-60', 'issuePrice': '12.5', 'gst': '5', 'warehouse': 'warehouse1', 'minStock': '10',
-                'reorderQty': '100', 'lifoFifo': 'FIFO', 'qcReq': 'Yes', 'active': 'Deactive', 'remarks': 'Note'}
+        self.assertEqual((old['gst'], old['hsnCode']), ('', ''))
+        full = {'name': 'Lace', 'technicalName': 'T', 'refCode': 'R', 'hsnCode': '5804', 'category': 'category1',
+                'subCategory1': 'S1', 'subCategory2': 'S2', 'colour': 'colour1', 'unit': 'unit1', 'itemType': 'I',
+                'gsm': '180', 'width': '58-60', 'issuePrice': '12.5', 'gst': '5', 'warehouse': 'warehouse1',
+                'lifoFifo': 'FIFO', 'qcReq': 'Yes', 'remarks': 'Note'}
         self.assertEqual(set(full) | {'id', 'savedBy', 'savedOn'}, set(old))
         row = self.save('item', full)[1]['rows'][0]
         self.assertEqual({k: row[k] for k in full}, full)
         blank = self.save('item', row | {'gst': '', 'warehouse': '', 'width': ''})[1]['rows'][0]
         self.assertEqual((blank['gst'], blank['warehouse'], blank['width'], blank['issuePrice']), ('', '', '', '12.5'))
-        for change in ({'gst': '101'}, {'qcReq': 'Maybe'}, {'warehouse': 'zz'}, {'minStock': '-1'}):
+        for change in ({'gst': '101'}, {'qcReq': 'Maybe'}, {'warehouse': 'zz'}, {'issuePrice': '-1'}):
             self.assertEqual(self.save('item', blank | change)[0], 400, change)
         with connection.cursor() as c:
-            c.execute("select item_name, hsn_code, m_issue_price, lifo_fifo, status from items where item_code = 'item-0001'")
-            self.assertEqual([str(x).rstrip('0') for x in c.fetchone()], ['Lace', '58' + '04', '12.5', 'FIFO', 'Deactive'])
+            c.execute("select item_name, hsn_code, m_issue_price, lifo_fifo, remarks from items where item_code = 'item-0001'")
+            self.assertEqual([str(x).rstrip('0') for x in c.fetchone()], ['Lace', '58' + '04', '12.5', 'FIFO', 'Note'])
+
+    def test_removed_item_fields_keep_what_was_saved(self):
+        self.copy()
+        was = {'kind': 'Fabric', 'attributeType': 'A', 'minStock': 10, 'reorderQty': 100, 'active': 'Deactive'}
+        Item.objects.filter(pk='i1').update(**was)
+        row = next(r for r in self.send('')[1]['masters']['item'] if r['id'] == 'i1')
+        self.assertFalse(set(was) & set(row))
+        self.assertEqual(self.save('item', row | {'gsm': '90', 'kind': 'Material'})[0], 200)
+        self.assertEqual(Item.objects.filter(pk='i1').values('gsm', *was).get(), {'gsm': '90'} | was)
 
     def test_wrong_rows(self):
         self.copy()
-        item = {'name': 'New', 'kind': 'Fabric', 'category': 'category1', 'unit': 'unit1'}
-        for change in ({'name': ''}, {'name': 'COTTON'}, {'kind': 'Other'}, {'category': 'zz'}, {'unit': None}, {'name': 'x' * 201}, {'id': 'gone'}):
+        item = {'name': 'New', 'category': 'category1', 'unit': 'unit1'}
+        for change in ({'name': ''}, {'name': 'COTTON'}, {'category': 'zz'}, {'unit': None}, {'name': 'x' * 201}, {'id': 'gone'}):
             self.assertEqual(self.save('item', item | change)[0], 400, change)
         for price in ('-1', 'abc', 'NaN', '1e30', '0.00001'):
             self.assertEqual(self.save('item', item | {'issuePrice': price})[0], 400, price)
@@ -398,7 +407,7 @@ class SampleTests(TestCase):
 
     def test_own_and_changed_rows_stay_with_what_they_use(self):
         save_rows('colour', [{'name': 'Teal'}], self.user)
-        save_rows('item', [{'name': 'My net', 'kind': 'Fabric', 'category': 'ca2', 'unit': 'un1', 'colour': '001', 'active': 'Active'}], self.user)
+        save_rows('item', [{'name': 'My net', 'category': 'ca2', 'unit': 'un1', 'colour': '001'}], self.user)
         i5 = to_json([Item.objects.get(pk='i5')], Item)[0]
         save_rows('item', [i5 | {'gsm': '90'}], self.user)
         v1 = to_json([Vendor.objects.get(pk='V001')], Vendor)[0]
