@@ -2,7 +2,7 @@ import { SHEETS } from '../navigation/modules'
 import { changedIds } from '../domain/history'
 import { masterDef } from '../domain/masters'
 import type { Row, State } from '../domain/types'
-import { api, ApiError } from '../login/server'
+import { api, ApiError, type Same } from '../login/server'
 import { sampleState } from '../sample/sample'
 import { browserState, saved, setMasters } from './store'
 
@@ -13,15 +13,19 @@ type Masters = State['masters']
 const LEVEL = 19
 
 let current: Masters | undefined
+/** Stands for `current` as the server sent it. Blank after a save here, because then the two are not the same any more. */
+let tag = ''
 let saves = 0
 
 /** Reads all masters. False: the database has none yet. */
 export const loadMasters = async (): Promise<boolean> => {
   const before = saves
-  const { masters, level = 0 } = await api<{ masters: Masters; level?: number }>('masters')
+  const answer = await api<{ masters: Masters; level?: number; tag?: string } | Same>(`masters${tag && `?have=${tag}`}`)
+  if ('same' in answer) return Object.values(current!).some(rows => rows.length)
+  const { masters, level = 0 } = answer
   if (level < LEVEL) throw new ApiError('An older version runs on the laptop.', 404)
   // A save that ended meanwhile knows more than this answer.
-  if (before === saves) { current = masters; setMasters(masters) }
+  if (before === saves) { current = masters; tag = answer.tag ?? ''; setMasters(masters) }
   return Object.values(masters).some(rows => rows.length)
 }
 
@@ -47,7 +51,7 @@ export const gstFile = async (id: string): Promise<string> => {
 
 const keep = <T extends { rows: Row[] }>(master: string, answer: T): T => {
   const got = answer.rows
-  saves++
+  saves++; tag = ''
   const fresh = new Map(got.map(r => [r.id, r]))
   const old = current![master]
   const known = new Set(old.map(r => r.id))
@@ -60,7 +64,7 @@ const keep = <T extends { rows: Row[] }>(master: string, answer: T): T => {
 /** Deletes all of these rows or none. The server refuses a row that another master uses, and says where. */
 export const deleteRows = async (master: string, rows: Row[]): Promise<void> => {
   await api(`masters/${master}/delete`, 'POST', { rows: rows.map(({ id, savedOn }) => ({ id, savedOn })) })
-  saves++
+  saves++; tag = ''
   const gone = new Set(rows.map(r => r.id))
   current = { ...current!, [master]: current![master].filter(r => !gone.has(r.id)) }
   setMasters(current)
@@ -83,7 +87,7 @@ export const typedRows = (now = browserState()): { masters: Masters; typed: numb
 /** Once, for an empty database. The browser keeps its own copy as it was. */
 export const copyFromBrowser = async () => {
   const { masters } = await api<{ masters: Masters }>('masters/copy', 'POST', { masters: typedRows().masters })
-  saves++
+  saves++; tag = ''
   current = masters
   setMasters(masters)
 }

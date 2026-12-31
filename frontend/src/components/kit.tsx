@@ -5,7 +5,6 @@ import IconButton from '@mui/material/IconButton'
 import OutlinedInput from '@mui/material/OutlinedInput'
 import NativeSelect from '@mui/material/NativeSelect'
 import Tooltip from '@mui/material/Tooltip'
-import JsBarcode from 'jsbarcode'
 import { ArrowLeft, ScanBarcode, Star, X } from 'lucide-react'
 import { createContext, lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEventHandler, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -251,7 +250,11 @@ export const ScanBox = ({ label, hint, onScan }: { label: string; hint?: string;
 export interface LabelData { code: string; lines: string[] }
 const Barcode = ({ code }: { code: string }) => {
   const ref = useRef<SVGSVGElement>(null)
-  useEffect(() => { JsBarcode(ref.current, code, { format: 'CODE128', height: 40, width: 2, margin: 0, fontSize: 16, font: 'IBM Plex Sans Variable' }) }, [code])
+  useEffect(() => {
+    let here = true
+    import('jsbarcode').then(({ default: JsBarcode }) => { if (here) JsBarcode(ref.current, code, { format: 'CODE128', height: 40, width: 2, margin: 0, fontSize: 16, font: 'IBM Plex Sans Variable' }) }, () => { /* the code stands in the label as text too */ })
+    return () => { here = false }
+  }, [code])
   return <svg ref={ref} role="img" aria-label={`Barcode ${code}`} />
 }
 /** Shows barcode labels and prints them at the size set in the Barcode printing master (M18). */

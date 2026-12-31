@@ -1,11 +1,11 @@
 import { MessageCircle, Pencil, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { say } from '../../api/store'
 import { DataTable } from '../../components/DataTable'
 import { Btn, FormView, Page, PopUp, showNum, Status, useParam } from '../../components/kit'
 import { balanceOf, inParts, qtyByUnit, showMoney, withColour, type Po, type PoLists, type PoStatus, type VendorStatus } from '../../domain/po'
 import { usePerson } from '../../login/Gate'
-import { api, why } from '../../login/server'
+import { api, why, type Same } from '../../login/server'
 import { can } from '../../navigation/modules'
 import { PoForm } from './po-form'
 import { SharePo } from './po-share'
@@ -36,7 +36,14 @@ export const PurchaseOrders = () => {
   const [error, setError] = useState('')
   const [asking, setAsking] = useState<{ step: Step; o: Po }>()
   const [sharing, setSharing] = useState<'' | 'button' | 'approved'>('')
-  const load = useCallback(async () => { try { setData(await api('orders')); setError('') } catch (e) { setError(why(e)) } }, [])
+  const tag = useRef('') // of the list on the screen
+  const load = useCallback(async () => {
+    try {
+      const got = await api<{ orders: Po[]; lists: PoLists | null; tag?: string } | Same>(`orders${tag.current && `?have=${tag.current}`}`)
+      if (!('same' in got)) { tag.current = got.tag ?? ''; setData(got) }
+      setError('')
+    } catch (e) { setError(why(e)) }
+  }, [])
   // Runs again each time the page is looked at, so what others saved is there.
   useEffect(() => { load() }, [load])
 
@@ -69,7 +76,7 @@ export const PurchaseOrders = () => {
           { label: 'Vendor status', filter: true, val: vendorText, cell: o => (vendorText(o) ? <Status tone={VENDOR_TONE[o.vendorStatus]}>{vendorText(o)}</Status> : null) },
           { label: 'User Name', filter: true, val: o => o.madeBy },
         ]} />}
-      {lists && (open === 'new' && may('add') || editing && mayUpdate(editing)) && <PoForm key={open} order={editing} orders={orders} lists={lists} onClose={() => setOpen('')} onDone={o => { setData(d => d && { ...d, orders: [o, ...d.orders.filter(x => x.id !== o.id)] }); setOpen(o.id); load() }} />}
+      {lists && (open === 'new' && may('add') || editing && mayUpdate(editing)) && <PoForm key={open} order={editing} orders={orders} lists={lists} onClose={() => setOpen('')} onDone={o => { tag.current = ''; setData(d => d && { ...d, orders: [o, ...d.orders.filter(x => x.id !== o.id)] }); setOpen(o.id); load() }} />}
       {current && <FormView title={current.id} onClose={() => setOpen('')} action={<>{mayShare(current) && <Btn kind="primary" icon={<MessageCircle size={16} />} onClick={() => setSharing('button')}>Send to vendor</Btn>}<PrintPo o={current} /></>}>
         <div className="po-status"><Status tone={TONE[current.status]}>{current.status}</Status><span className="hint">{{
           'Needs approval': may('admin') ? 'Check it, then approve it. It then goes to the Gmail of the vendor at once, and the WhatsApp message opens.' : 'An admin has to approve it.', Approved: 'Press Send to vendor. After the mail it is marked as Sent, and the vendor sees it in the vendor login.', Sent: '', Destroyed: '',

@@ -12,7 +12,7 @@ from django.db import IntegrityError, connection, models, transaction
 from django.utils import timezone
 from rest_framework.response import Response
 
-from accounts.base import Base, Refused, mobile
+from accounts.base import Base, Refused, mobile, unless_same
 from accounts.rights import PAGES, my_rights
 from accounts.vendors import has_login, send_password
 from accounts.views import IsAdmin
@@ -77,17 +77,16 @@ class Codes:
 def to_json(rows, model, codes=None):
     """Rows as the screens keep them: every value is text. A password never leaves the server."""
     codes = codes or Codes()
-    fields = [(f, codes.codes(f.related_model) if isinstance(f, models.ForeignKey) else None) for f in fields_of(model)]
 
-    def show(field, back, row):
-        value = getattr(row, field.attname)
-        if value is None:
-            return ''
-        if back is not None:
-            return back.get(value.lower(), value)
-        return plain(value) if isinstance(field, models.DecimalField) else str(value)
+    def shown(field):
+        """How a value of this field is written. Decided once, not again for each of many thousand rows."""
+        if isinstance(field, models.ForeignKey):
+            back = codes.codes(field.related_model)
+            return lambda name: back.get(name.lower(), name)
+        return plain if isinstance(field, models.DecimalField) else str
 
-    return [{'id': r.code, **{f.name: show(f, back, r) for f, back in fields}, 'savedBy': r.saved_by,
+    fields = [(f.name, f.attname, shown(f)) for f in fields_of(model)]
+    return [{'id': r.code, **{name: '' if (value := getattr(r, attname)) is None else show(value) for name, attname, show in fields}, 'savedBy': r.saved_by,
              'savedOn': stamp(r.saved_on), **({'itemCode': r.itemCode} if hasattr(r, 'itemCode') else {}),
              **({'passwordSent': stamp(r.passwordSent) if r.passwordSent else '', 'logins': ','.join(has_login(r)), 'gstFile': r.gstFile}
                 if hasattr(r, 'passwordSent') else {})} for r in rows]
@@ -363,7 +362,8 @@ def need(rights, master, right):
 
 class MastersView(Base):
     def get(self, request):
-        return Response({'masters': all_masters(my_rights(request.user)), 'level': LEVEL})
+        rights = my_rights(request.user)
+        return unless_same(request, MASTERS.values(), ('masters', rights), lambda: {'masters': all_masters(rights), 'level': LEVEL})
 
 
 class CopyView(Base):

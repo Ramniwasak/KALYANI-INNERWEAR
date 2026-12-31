@@ -1,14 +1,16 @@
 import { Activity, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, type Location } from 'react-router-dom'
 import { Btn } from '../components/kit'
+import { part } from '../components/lazy'
 import { Shell } from '../layout/Shell'
 import { setDirty, useWorkspace } from '../layout/workspace'
 import { usePerson } from '../login/Gate'
 import { MasterPage } from '../modules/masters/masters'
-import { ReportPage } from '../modules/reports/reports'
-import { VendorApp } from '../modules/vendor/vendor'
 import { HOME, placeOf, PLACES, shown } from '../navigation/modules'
 import { screenOf } from './pages'
+
+const ReportPage = part(() => import('../modules/reports/reports'), m => m.ReportPage)
+const VendorApp = part(() => import('../modules/vendor/vendor'), m => m.VendorApp)
 
 /** An address that does not exist, or a page of a tab that is not shown now. */
 const ToHome = () => <Navigate to={HOME} replace />

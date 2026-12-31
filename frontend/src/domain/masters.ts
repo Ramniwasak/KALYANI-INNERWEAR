@@ -137,7 +137,24 @@ export const masterDef = (key: string): MasterDef => {
   return def
 }
 
-export const find = (s: State, master: string, id: string | undefined): Row | undefined => s.masters[master]?.find(r => r.id === id)
+/** Rows by something that they have, such as their id. Made once for each list, so that long lists stay fast: without it
+ * every cell of a table looks through a whole master. A list with another number of rows is another list, because `run` in
+ * api/store.ts adds rows to a list that is there. */
+const indexes = new WeakMap<Row[], Map<string, { size: number; by: Map<string, Row> }>>()
+const indexOf = (rows: Row[], name: string, keyOf: (r: Row) => string): Map<string, Row> => {
+  const known = indexes.get(rows) ?? new Map<string, { size: number; by: Map<string, Row> }>()
+  indexes.set(rows, known)
+  const old = known.get(name)
+  if (old?.size === rows.length) return old.by
+  const by = new Map<string, Row>()
+  for (const r of rows) { const k = keyOf(r); if (!by.has(k)) by.set(k, r) } // the first one counts, as in Array.find
+  known.set(name, { size: rows.length, by })
+  return by
+}
+export const find = (s: State, master: string, id: string | undefined): Row | undefined => {
+  const rows = s.masters[master]
+  return rows && id !== undefined ? indexOf(rows, 'id', r => r.id).get(id) : undefined
+}
 
 /** The ERP item code of an article in one colour and cup. */
 export const codeOf = (s: State, x: Sku): string => s.masters.itemCode.find(c => c.article === x.article && c.colour === x.colour && c.cup === x.cup)?.id ?? ''
@@ -205,7 +222,11 @@ export const rowProblems = (def: MasterDef, row: Record<string, string>, others:
   }
   if (def.key === 'vendor') errors.push(...vendorProblems(row))
   const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').trim().toLowerCase()).join('|')
-  if (!errors.length && others.some(o => o.id !== row.id && keyOf(o) === keyOf(row))) errors.push({ text: 'Already in this master' })
+  if (!errors.length) {
+    const same = indexOf(others, 'problem', keyOf).get(keyOf(row))
+    // Only when the row found is this row itself, another one can still stand behind it
+    if (same && (same.id !== row.id || others.some(o => o.id !== row.id && keyOf(o) === keyOf(row)))) errors.push({ text: 'Already in this master' })
+  }
   return errors
 }
 export const rowErrors = (...given: Parameters<typeof rowProblems>): string[] => rowProblems(...given).map(p => p.text)
@@ -246,6 +267,11 @@ export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRo
   const missing = def.fields.filter(f => !f.optional && !head.includes(f.label.toLowerCase()))
   if (missing.length) throw new Error(`The sheet has no column named: ${missing.map(f => f.label).join(', ')}`)
   const seen = new Set<string>()
+  const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').toLowerCase()).join('|')
+  // Everything that is looked up for each line of the sheet
+  const there = indexOf(s.masters[key], 'upload', keyOf)
+  const names = new Map(def.fields.filter(f => f.kind === 'ref' || f.kind === 'refs').map(f => [f.to!, new Map<string, Row>()]))
+  for (const [to, by] of names) for (const r of s.masters[to]) for (const k of [r.name.toLowerCase(), r.id.toLowerCase()]) if (!by.has(k)) by.set(k, r)
   const out: UploadRow[] = []
   sheet.slice(1).forEach((line, i) => {
     if (!line.some(c => norm(c))) return
@@ -261,8 +287,7 @@ export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRo
       cells[f.key] = raw
       row[f.key] = raw
       if (!raw) continue
-      const lookup = (text: string) => s.masters[f.to!].find(r => r.name.toLowerCase() === text.toLowerCase() || r.id.toLowerCase() === text.toLowerCase()
-        || (f.to === 'size' && sizeKey(r.name) === sizeKey(text)))
+      const lookup = (text: string) => names.get(f.to!)!.get(text.toLowerCase()) ?? (f.to === 'size' ? s.masters.size.find(r => sizeKey(r.name) === sizeKey(text)) : undefined)
       if (f.kind === 'ref' || f.kind === 'refs') {
         const hits = (f.kind === 'refs' ? raw.split(',') : [raw]).map(t => t.trim()).filter(Boolean).map(t => ({ t, hit: lookup(t) }))
         hits.filter(h => !h.hit).forEach(h => errors.push(`${f.label} "${h.t}" is not in the master`))
@@ -273,8 +298,7 @@ export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRo
         else errors.push(`${f.label} must be ${f.choices!.join(' or ')}`)
       }
     }
-    const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').toLowerCase()).join('|')
-    let existing = s.masters[key].find(r => keyOf(r) === keyOf(row))
+    let existing = there.get(keyOf(row))
     if (key === 'item' && !row.colour && !existing && !errors.length) {
       // No colour in the sheet: fine as long as the item is there in one colour only
       const alike = s.masters.item.filter(r => r.name.toLowerCase() === row.name.toLowerCase())

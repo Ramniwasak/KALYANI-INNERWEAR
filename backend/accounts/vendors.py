@@ -8,8 +8,10 @@ import secrets
 import string
 import threading
 import time
+from ipaddress import ip_address, ip_network
 from typing import NamedTuple
 
+from django.conf import settings
 from django.contrib.auth.hashers import check_password, is_password_usable, make_password
 from django.core.cache import cache
 from django.db.models import Q
@@ -28,7 +30,7 @@ from .mail import WrongAddress, send
 VALID, TRIES = 10 * 60, 5  # an OTP
 MOST, HOUR = 5, 60 * 60  # OTPs for one vendor in an hour
 GAP = 30  # seconds before another OTP
-WRONG_TRIES, WAIT = 8, 15 * 60  # the same for users, see LoginView
+WRONG_TRIES, WRONG_FROM_ONE_PLACE, WAIT = 8, 40, 15 * 60  # the same for users, see LoginView
 ONE = threading.Lock()  # counting must not run side by side
 
 
@@ -138,14 +140,38 @@ def tries_key(name):
     return 'login:' + name.encode().hex()
 
 
-def count_wrong(key):
-    with ONE:
-        cache.set(key, cache.get(key, 0) + 1, WAIT)
+def place_key(request):
+    """Where the tries come from, or None. Only on the laptop is the address sure (see serve in laptop/start.py)."""
+    if not settings.LAPTOP:
+        return None
+    try:
+        place = ip_address(request.META.get('REMOTE_ADDR', ''))
+    except ValueError:
+        return None
+    # One line of the internet has very many addresses of the new kind, all with the same first half
+    return f'from:{ip_network((place, 64), strict=False).network_address if place.version == 6 else place}'
 
 
-def stop_guessing(key):
-    if cache.get(key, 0) >= WRONG_TRIES:
-        raise Refused('Too many wrong tries. Wait 15 minutes.', 429)
+class Guess:
+    """One try of a password. It counts as wrong until `right` is called, so tries side by side are counted too.
+
+    After 8 wrong ones a name is stopped, and after 40, for whatever names, the place where they come from.
+    """
+
+    def __init__(self, request, key):
+        self.key, self.place = key, place_key(request)
+        limits = {key: WRONG_TRIES, **({self.place: WRONG_FROM_ONE_PLACE} if self.place else {})}
+        with ONE:
+            if any(cache.get(k, 0) >= most for k, most in limits.items()):
+                raise Refused('Too many wrong tries. Wait 15 minutes.', 429)
+            for k in limits:
+                cache.set(k, cache.get(k, 0) + 1, WAIT)
+
+    def right(self):
+        with ONE:
+            cache.delete(self.key)
+            if self.place:
+                cache.set(self.place, max(0, cache.get(self.place, 1) - 1), WAIT)
 
 
 def mark(person):
@@ -291,17 +317,16 @@ class VendorPasswordView(Base):
     permission_classes = [IsVendor]
 
     def post(self, request):
-        vendor, person, key = request.vendor, request.person, tries_key(request.person.phone)
-        stop_guessing(key)
+        vendor, person = request.vendor, request.person
+        guess = Guess(request, tries_key(person.phone))
         if not check_password(str(request.data.get('old') or ''), person.hash):
-            count_wrong(key)
             raise Refused('The present password is wrong.')
+        guess.right()
         new = good_password(request.data.get('new'))
         # The password says which vendor it is, when one mobile number is with more than one
         if any(check_password(new, p.hash) for v, p in with_phone(person.phone) if v.code != vendor.code):
             raise Refused('You use this password for another vendor. Choose another one.')
         person = person._replace(hash=make_password(new))
         Vendor.objects.filter(code=vendor.code).update(**{HASHES[person.key]: person.hash})
-        cache.delete(key)
         request.session['vendor'] = kept_login(vendor, person)
         return Response({})

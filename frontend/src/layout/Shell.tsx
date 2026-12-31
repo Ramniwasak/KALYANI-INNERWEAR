@@ -16,7 +16,7 @@ import { useFiles } from '../api/files'
 import { resetSample, useData } from '../api/store'
 import { Btn, PopUp, ToastBox } from '../components/kit'
 import { usePerson } from '../login/Gate'
-import { alertsOf } from '../modules/dashboard/dashboard'
+import { alertsOf } from '../modules/dashboard/alerts'
 import { choose, HOME, linesOf, MODULES, placeOf, shown, TASKS, type MainTab, type PageDef, type Place, type SubTab } from '../navigation/modules'
 import { search, type Hit } from './search'
 import { closePage, mayLeave, setSideMenu, useQuestion, useWorkspace, visit } from './workspace'
@@ -102,7 +102,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
   const main = useRef<HTMLElement>(null)
   const scroll = useRef(new Map<string, number>())
   const now = placeOf(pathname)
-  const alerts = useMemo(() => alertsOf(s), [s])
+  const alerts = useMemo(() => (shown('/notifications') ? alertsOf(s) : []), [s])
   const waiting = useMemo(() => TASKS.reduce((n, t) => n + t.page.count!(s), 0), [s])
 
   useLayoutEffect(() => { if (now) visit(pathname, query) }, [now, pathname, query])

@@ -5,7 +5,7 @@ the key in "X-Login". Another site cannot do this: the browser itself writes the
 answered. That is also why these requests need no csrf token.
 """
 from django.conf import settings
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.utils.cache import patch_vary_headers
 
 
@@ -37,3 +37,39 @@ class WebPage:
         response['Access-Control-Allow-Origin'] = origin
         patch_vary_headers(response, ['Origin'])
         return response
+
+
+class SafeAnswers:
+    """Headers that every answer needs. The page itself has a stricter policy in frontend/vite.config.ts."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if request.path.startswith('/api/'):
+            response.setdefault('Cache-Control', 'no-store')  # no browser keeps the data on its disk
+        response.setdefault('Content-Security-Policy', "frame-ancestors 'none'")  # no other site may show this one inside it
+        response.setdefault('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()')
+        return response
+
+
+SMALL = 64 * 1024
+#: Excel sheets, certificates and PO copies come here. These calls check the login before they read anything.
+BIG = ('/api/masters', '/api/orders')
+
+
+class SmallRequests:
+    """Refuses a big request where only a few words are expected, such as at the login, before it is read."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        try:
+            size = int(request.META.get('CONTENT_LENGTH') or 0)
+        except ValueError:
+            size = 0
+        if size > (settings.DATA_UPLOAD_MAX_MEMORY_SIZE if request.path.startswith(BIG) else SMALL):
+            return JsonResponse({'message': 'This is too big for the server.'}, status=413)
+        return self.get_response(request)
