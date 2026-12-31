@@ -32,6 +32,8 @@ Open http://127.0.0.1:8000. Without `DATABASE_URL` the data is in a small SQLite
 
 Checks: `python manage.py test` in `backend/`, and `npm test` in `frontend/`.
 
+GitHub runs these checks for every pull request and after every merge (`.github/workflows/test.yml`), the server also on MySQL as on the laptop. It fails too when the built page or `laptop/update/` was not made again after a change, or when `laptop/version.txt` was not raised (`.github/check_update.py`). It only checks: it does not merge or publish anything, and Start Kalyani still asks before an update. The branch in that file is the default branch; change it there if the default branch gets another name.
+
 ## Test on a Windows laptop
 
 `sh laptop/build.sh OUT` makes `Start Kalyani.bat` and `kalyani-app.zip` in the folder OUT. Copy both to the laptop and double-click the first. It carries its own Python. The data goes to the MySQL on that laptop, in a new database `kalyani_test`. The first start asks for the MySQL root password once, makes the database and a MySQL user for it, and does not keep the root password. The passwords it needs later stay in the folder `data` beside the start file, never in this repository. Only that laptop can open the software, at http://127.0.0.1:8770 or on the live page. The server answers no other web address (`WEB_ORIGIN`, `backend/accounts/web.py`).
