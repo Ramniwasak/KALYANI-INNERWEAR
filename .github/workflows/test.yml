@@ -1,0 +1,75 @@
+# Checks every change. It only reads and tests: it never changes, merges or publishes anything.
+name: Test
+on:
+  pull_request:
+  push:
+    branches: [claude/project-thread-kwzw0g]  # the default branch, which the live page and the laptops use
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    name: Screens and laptop update
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2  # also the commit before, to compare the number of the update
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - name: Tests of the screens
+        run: npm test
+        working-directory: frontend
+      - name: Build the screens
+        run: npm run build:server && npm run build
+        working-directory: frontend
+      - name: The live page is built from this code
+        run: |
+          git add -A
+          git diff --cached --stat --exit-code || { echo '::error::The built page is old. Run "npm run build" in frontend/ and commit.'; exit 1; }
+      - name: The laptop update is made from this code
+        run: python3 .github/check_update.py HEAD^1
+
+  server:
+    name: Server and MySQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0  # as on the laptop
+        env:
+          MYSQL_ROOT_PASSWORD: only-for-this-test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ponly-for-this-test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DEBUG: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: '*/requirements.txt'
+      - run: pip install -r backend/requirements.txt -r laptop/requirements.txt
+      - name: Tests on MySQL, as on the laptop
+        run: python .github/test_on_mysql.py
+        env:
+          DATABASE_URL: mysql://root:only-for-this-test@127.0.0.1:3306/kalyani_ci
+      - name: Tests on SQLite, as while programming
+        if: ${{ !cancelled() }}
+        run: python manage.py test --parallel 4
+        working-directory: backend

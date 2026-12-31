@@ -40,6 +40,11 @@ BROWSER = NAMES | {
 
 @override_settings(SECURE_SSL_REDIRECT=False)
 class MasterTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        call_command('make_tables')  # as on the laptop. In the middle of a test, MySQL would keep the rows of that test
+        super().setUpClass()
+
     def setUp(self):
         cache.clear()
         self.client.force_login(get_user_model().objects.create_superuser('meena', password=GOOD))
