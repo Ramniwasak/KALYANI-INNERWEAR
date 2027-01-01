@@ -62,7 +62,7 @@ const offer = n => { const apk = fs.readFileSync(`/tmp/app${n}.apk`); fs.writeFi
   assert.equal(await p.evaluate(() => location.hash), '#/po')
 
   // 5. Print, copy, share
-  await p.locator('.open-record').first().click(); await p.getByRole('button', { name: 'Print', exact: true }).first().click(); await until('the print page', () => top().includes('printspooler')); await sleep(7000); picture('5-print'); sh('input keyevent 4')
+  await p.locator('.open-record:visible').first().click(); await p.getByRole('button', { name: 'Print', exact: true }).first().click(); await until('the print page', () => top().includes('printspooler')); await sleep(7000); picture('5-print'); sh('input keyevent 4')
   await until('the app again', () => top().includes(PKG))
   assert.ok(await p.evaluate(() => navigator.canShare({ files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] })))
   await p.evaluate(() => navigator.share({ files: [new File(['x'], 'PO.pdf', { type: 'application/pdf' })], text: 'PO' })); await until('the share menu', () => /chooser|resolver/i.test(top())); await sleep(1500); picture('6-share'); sh('input keyevent 4')
