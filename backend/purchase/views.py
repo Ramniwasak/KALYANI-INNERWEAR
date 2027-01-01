@@ -20,6 +20,7 @@ from accounts.rights import my_rights
 from accounts.views import Base, Refused
 from masters.models import Article, Category, Item, Vendor
 from masters.views import ONE, plain, read, stamp
+from server import notices
 from store.models import CANCELLED, Check, GateEntry, Receipt, Stock
 
 from .models import APPROVED, DESTROYED, SENT, TABLES, WAITING, PurchaseOrder, PurchaseOrderItem, VendorPrice
@@ -227,6 +228,8 @@ class OrdersView(Base):
     def post(self, request):
         with ONE, transaction.atomic():
             code = save(request.data, request.user)
+            if not request.data.get('id'):
+                notices.later('new', request.user.get_username(), code)
         return Response(orders_json(PurchaseOrder.objects.filter(code=code))[0])
 
 
@@ -253,6 +256,8 @@ class OrderStepView(Base):
             order.save(force_update=True)
             log(order.code, WORDS[step], order.saved_by)
             lifecycle.update(order.code, order.saved_by)
+            if step in notices.OFFICE:
+                notices.later('office', order.saved_by, order.code, step)
         return Response(orders_json(PurchaseOrder.objects.filter(code=order.code))[0])
 
 

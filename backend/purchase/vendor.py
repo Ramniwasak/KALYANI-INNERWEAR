@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from accounts.base import Base, Refused
 from accounts.vendors import IsVendor
 from masters.views import ONE, plain, read, stamp
+from server import notices
 from store.models import CANCELLED, GateEntry
 
 from .models import ACCEPT, APPROVED, DISPATCH, DONE, PROCESS, REJECT, SENT, PurchaseOrder, PurchaseOrderItem
@@ -105,4 +106,7 @@ class MyOrderStepView(Base):
             log(order.code, f'Vendor: {step.capitalize()}', f'{request.person.name} ({request.vendor.name})', order.vendorNote if step == 'reject' else sent)
             if step == 'reject':
                 lifecycle.update(order.code, request.person.name)
+            else:
+                lifecycle.tell(order.code)  # to the other people of this vendor
+            notices.later('vendor', '', order.code, step)
         return Response(to_json(mine(request.vendor).filter(code=order.code))[0])

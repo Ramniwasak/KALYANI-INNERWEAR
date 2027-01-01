@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const api = vi.fn()
-vi.mock('../login/server', () => ({ api: (...a: unknown[]) => api(...a), openLine: vi.fn(), getFile: vi.fn(), upload: vi.fn(), why: String, ApiError: class extends Error { constructor(m: string, readonly status = 0) { super(m) } } }))
+vi.mock('../login/server', () => ({ api: (...a: unknown[]) => api(...a), openLine: vi.fn(), socketAddress: (t: string) => `ws://x/${t}`, getFile: vi.fn(), upload: vi.fn(), why: String, ApiError: class extends Error { constructor(m: string, readonly status = 0) { super(m) } } }))
 vi.stubGlobal('document', { hidden: false })
 const { ApiError } = await import('../login/server')
 const { closeRoom, react, cut, firstNew, forgetChat, join, loadList, now, openRoom, sendNow, take } = await import('./chat')
@@ -116,5 +116,30 @@ describe('chat', () => {
   test('the other login starts with nothing of the one before', () => {
     forgetChat()
     expect(now()).toMatchObject({ me: '', chats: [], fresh: 0, room: undefined })
+  })
+})
+
+describe('the line', () => {
+  class Fake { static made: Fake[] = []; onclose = () => {}; onmessage = (_: { data: string }) => {}; constructor(readonly address: string) { Fake.made.push(this) } close() { this.onclose() } send() {} }
+  test('is a WebSocket, and the other kind when two of them do not open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.stubGlobal('WebSocket', Fake); vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+    vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })
+    answers['chat/ticket'] = { ticket: 'T' }
+    const { openLine } = await import('../login/server')
+    vi.mocked(openLine).mockResolvedValue({ status: 404 } as Response)
+    const { startLine, onNotice } = await import('./chat'), heard = vi.fn()
+    onNotice(heard)
+    const stop = startLine()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(Fake.made[0].address).toContain('T')
+    Fake.made[0].onmessage({ data: '{"type":"hello"}' })
+    Fake.made[0].onmessage({ data: '{"type":"notice","texts":["x"]}' })
+    expect(now().line).toBe('open'); expect(heard).toHaveBeenCalledWith(['x'])
+    Fake.made[0].close()
+    for (const n of [1, 2]) { await vi.advanceTimersByTimeAsync(9000); expect(Fake.made.length).toBe(n + 1); expect(openLine).not.toHaveBeenCalled(); Fake.made[n].close() }
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(openLine).toHaveBeenCalledTimes(1); expect(Fake.made.length).toBe(3)
+    stop(); vi.useRealTimers()
   })
 })

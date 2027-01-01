@@ -57,6 +57,8 @@ const call = (path: string, more: RequestInit) => fetch(`${SERVER}/api/${path}`,
 })
 /** The line over which new messages come (api/chat.ts). It stays open, so a break of it is no problem to tell the gate. */
 export const openLine = (signal: AbortSignal) => call('chat/live', { signal })
+/** The address of the same line as a WebSocket. `ticket` stands for the login, because a browser sends no login key along here. */
+export const socketAddress = (ticket: string) => `${(SERVER || location.origin).replace('http', 'ws')}/api/chat/socket?ticket=${encodeURIComponent(ticket)}`
 /** A file, as it is. Needs the login as every other call. */
 export const getFile = async (path: string): Promise<Blob> => {
   const res = await call(path, {})

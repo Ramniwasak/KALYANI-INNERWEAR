@@ -15,7 +15,7 @@ const TONES: Record<string, Tone> = {
 }
 export const Mark = ({ status }: { status: string }) => <Status tone={TONES[status] ?? 'plain'}>{status}</Status>
 
-/** The list of one page of the store, and its steps. Somebody else may work at the same time, so it is asked again every 20 seconds. */
+/** The list of one page of the store, and its steps. Somebody else may work at the same time: the server tells when it changed, and without that line it is asked again every 20 seconds. */
 export const useStorePage = <T,>(page: string) => {
   usePerson() // the buttons follow the rights of the person
   const [all, setAll] = useState(false)

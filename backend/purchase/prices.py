@@ -12,8 +12,10 @@ from rest_framework.response import Response
 from accounts.base import Base, Refused, unless_same
 from accounts.rights import my_rights
 from accounts.vendors import IsVendor
+from chat.live import hub
 from masters.models import Item, Vendor
 from masters.views import ONE, plain, read, stamp
+from server import notices
 
 from .models import PurchaseOrderItem, VendorPrice
 
@@ -100,6 +102,8 @@ class MyPricesView(Base):
     def post(self, request):
         with ONE, transaction.atomic():
             waiting = send(request.vendor, request.person, request.data.get('prices'))
+            if waiting:
+                notices.later('prices sent', '', request.vendor.name, waiting)
         return Response({'items': my_prices(request.vendor), 'waiting': waiting})
 
 
@@ -154,4 +158,9 @@ class PriceStepView(Base):
                         p.status, p.note = NO, note
                     p.answeredBy, p.answeredOn = request.user.get_username(), timezone.now()
                 VendorPrice.objects.bulk_update(rows, ['price', 'newPrice', 'status', 'note', 'answeredBy', 'answeredOn'], batch_size=200)
+                for name in sorted({p.vendor_id for p in rows}):
+                    notices.later('prices answered', '', name, step)
+            codes = list(Vendor.objects.filter(name__in={p.vendor_id for p in rows}).values_list('code', flat=True))
+        for code in codes:
+            hub.stale(('vendor/prices',), f'v:{code}:')
         return Response({'prices': all_prices()})

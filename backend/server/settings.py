@@ -49,6 +49,7 @@ MIDDLEWARE = [
     'chat.report.Count',
     'accounts.web.WebPage',
     'accounts.web.SmallRequests',
+    'server.changes.Changes',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -58,6 +59,11 @@ MIDDLEWARE = [
 ROOT_URLCONF = 'server.urls'
 TEMPLATES = [{'BACKEND': 'django.template.backends.django.DjangoTemplates'}]
 
+if os.environ.get('DATABASE_URL', '').startswith('mysql'):  # PyMySQL stands in for mysqlclient, whose version Django asks for
+    import pymysql
+    pymysql.version_info = (2, 2, 1, 'final', 0)
+    pymysql.install_as_MySQLdb()
+
 # A connection stays open for the next calls, because logging in to the database takes longer than most questions to it.
 # It is looked at before each call, so a restart of MySQL or a laptop that slept does no harm.
 DATABASES = {'default': dj_database_url.config(default=f'sqlite:///{BASE_DIR / "data.sqlite3"}', conn_max_age=600, conn_health_checks=True)}
@@ -65,11 +71,12 @@ DATABASES = {'default': dj_database_url.config(default=f'sqlite:///{BASE_DIR / "
 if DATABASES['default']['ENGINE'].endswith('mysql'):
     DATABASES['default']['TIME_ZONE'] = 'Asia/Kolkata'
 DATA_UPLOAD_MAX_MEMORY_SIZE = 30 * 1024 * 1024  # a certificate or the copy of a PO comes in one piece. See also SmallRequests in accounts/web.py
-# Open logins and counted wrong tries are kept in memory, so the database holds only our own tables. That needs one
-# server process, and a restart of the server asks everybody to log in again.
-# The logins have a place of their own, so a flood of wrong tries cannot push them out.
-CACHES = {name: {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': name, 'OPTIONS': {'MAX_ENTRIES': 10000}}
-          for name in ('default', 'sessions')}
+# Redis, when there is one (server/fast.py). On the laptop server/program.py starts it. Nothing that must stay is in there
+REDIS_URL = os.environ.get('REDIS_URL', '')
+# Open logins, counted wrong tries and lists that were read already are in Redis and in the memory of this server, so MySQL
+# holds only our own tables. The logins have a place of their own, so a flood of wrong tries cannot push them out.
+CACHES = {name: {'BACKEND': 'server.fast.Cache', 'LOCATION': name, 'OPTIONS': {'MAX_ENTRIES': most}}
+          for name, most in (('default', 10000), ('sessions', 10000), ('lists', 40))}
 SESSION_CACHE_ALIAS = 'sessions'
 SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
 AUTH_USER_MODEL = 'accounts.User'

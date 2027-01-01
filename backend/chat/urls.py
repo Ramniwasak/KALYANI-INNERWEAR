@@ -1,8 +1,10 @@
 from django.urls import path
 
-from . import views
+from . import live, views
 
 urlpatterns = [
+    path('ticket', views.TicketView.as_view()),
+    path('socket', live.open_socket),
     path('live', views.LiveView.as_view()),
     path('list', views.ListView.as_view()),
     path('open', views.OpenView.as_view()),

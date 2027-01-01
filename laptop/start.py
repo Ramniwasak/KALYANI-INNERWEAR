@@ -130,11 +130,8 @@ def prepare():
     key = DATA / 'secret-key.txt'
     if not key.exists():
         key.write_text(secrets.token_urlsafe(50))
-    import pymysql
     password = database_login()
     print(f'Connected to MySQL, database {DATABASE}.')
-    pymysql.version_info = (2, 2, 1, 'final', 0)  # Django asks for this version of mysqlclient; PyMySQL stands in for it
-    pymysql.install_as_MySQLdb()
     os.environ.update(
         LAPTOP='1', APP_VERSION=VERSION, WEB_ORIGIN=WEB_ORIGIN, SECRET_KEY=key.read_text(), DJANGO_SETTINGS_MODULE='server.settings',
         DATABASE_URL=f"mysql://{DB_USER}:{password}@{MYSQL['host']}:{MYSQL['port']}/{DATABASE}")
@@ -142,12 +139,48 @@ def prepare():
     sys.path.insert(0, str(APP / 'backend'))
     import django
     django.setup()
+
+
+def update_tables():
     from django.core.management import call_command
     call_command('articles_by_size', DATA / 'backup')
     call_command('item_levels', DATA / 'backup')
     call_command('one_database', SECOND_DATABASE, DATA / 'backup')
     call_command('remove_samples', DATA / 'backup')
     call_command('fill_codes', DATA / 'backup')
+
+
+RESTORE = '''@echo off
+title Put back a backup of Kalyani
+set "KALYANI_DATA={data}"
+set "KALYANI_VERSION_CHOSEN=1"
+"{python}" -E -s "{start}" restore
+pause
+'''
+
+
+def restore():
+    """Puts back one of the daily backups (backend/server/backup.py). Started by "Put back a backup.bat" in data/backup."""
+    if running():
+        raise Stop('The software is still open. First close the black window of Start Kalyani, then try again.')
+    prepare()
+    from server import backup
+    found = [f for folder in backup.folders() for f in backup.backups(folder)]
+    if not found:
+        raise Stop('There is no backup yet.')
+    print('\nThese backups are there, the newest first:\n')
+    for n, file in enumerate(found, 1):
+        print(f'{n:3}  {file.stem[8:]}   {file.parent}')
+    typed = input('\nType the number of the backup to put back, or only press Enter to stop: ').strip()
+    if not typed.isdigit() or not 1 <= int(typed) <= len(found):
+        raise Stop('Nothing was changed.')
+    file = found[int(typed) - 1]
+    print(f'\nAll data goes back to {file.stem[8:]}. What was typed after that is then only in a backup that is made now.')
+    if input('Type YES to do it: ').strip() != 'YES':
+        raise Stop('Nothing was changed.')
+    kept = backup.restore(file)
+    update_tables()
+    print(f'\nDone. The data from before is in {kept}\nNow double-click Start Kalyani.')
 
 
 def first_user():
@@ -171,6 +204,8 @@ def first_user():
 
 
 def main():
+    if sys.argv[1:] == ['restore']:
+        return restore()
     if 'KALYANI_VERSION_CHOSEN' not in os.environ:
         folder = newest()
         if folder != APP:
@@ -182,22 +217,23 @@ def main():
         webbrowser.open(URL)
         return
     prepare()
+    update_tables()
     first_user()
     from server.wsgi import application
     print(f'\nKalyani is running: {URL}\nFrom the web, on this laptop: {WEB_PAGE}\nKeep this window open. Close it to stop the software.')
     from accounts.outside import tunnel
-    from chat import cleanup
     from chat.live import serve
-    cleanup.start()
+    from server.run import OPTIONS, begin
+    begin()
+    (DATA / 'backup').mkdir(exist_ok=True)
+    (DATA / 'backup' / 'Put back a backup.bat').write_text(RESTORE.format(data=DATA, python=sys.executable, start=APP / 'start.py'), encoding='mbcs' if os.name == 'nt' else 'utf-8')
     link = tunnel.resume()
     if link:
         print(f'For others, in a moment: https://{link}')
     threading.Timer(1.5, webbrowser.open, [URL]).start()
     # The link for other devices (accounts/outside.py) comes from this computer too. It says that it was https outside, and
     # from which address, so that wrong passwords can be counted for each place
-    # One browser is one open line for the chat. Windows allows 512 in all
-    serve(application, host='127.0.0.1', port=8770, threads=8, trusted_proxy='127.0.0.1', trusted_proxy_headers={'x-forwarded-proto', 'x-forwarded-for'},
-          max_request_body_size=32 * 1024 * 1024, connection_limit=450, ident=None).run()
+    serve(application, host='127.0.0.1', port=8770, trusted_proxy='127.0.0.1', **OPTIONS).run()
 
 
 try:

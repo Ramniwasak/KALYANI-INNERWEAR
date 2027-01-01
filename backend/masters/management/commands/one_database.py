@@ -98,7 +98,10 @@ def bring_over(model, given, names):
 
 def write_backup(cursor, database, file):
     """Everything in the database as SQL, so that it can be put back with MySQL Workbench."""
-    literal = connection.connection.literal
+    words = connection.connection.literal
+
+    def literal(value):  # a picture as numbers, because its bytes are no text
+        return '0x' + value.hex() if isinstance(value, bytes) and value else words(value)
     part = file.with_suffix('.part')
     with part.open('w', encoding='utf-8') as out:
         out.write(f'-- Backup of the database {database}\nset names utf8mb4;\nset foreign_key_checks = 0;\n')

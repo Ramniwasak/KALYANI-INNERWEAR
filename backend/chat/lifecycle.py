@@ -101,13 +101,16 @@ def delete_day(order, completed):
 
 
 def tell(code):
-    """Open chats of this PO look at it again."""
+    """Open chats of this PO look at it again, and its vendor at the list of orders."""
     def go():
         chats = set(Chat.objects.filter(order=code).values_list('pk', flat=True))
         with hub.lock:
             to = {v.person for (_, chat), v in hub.looking.items() if chat in chats}
         if to:
             hub.publish(to, {'type': 'status', 'order': code})
+        vendor = PurchaseOrder.objects.filter(code=code).values_list('vendor__code', flat=True).first()
+        if vendor:
+            hub.stale(('vendor/orders',), f'v:{vendor}:')
     transaction.on_commit(go)
 
 

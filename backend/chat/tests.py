@@ -31,7 +31,7 @@ class Heard:
 
     def send(self, data):
         import json
-        self.got.append(json.loads(data[6:]))
+        self.got.append(json.loads(data))
 
     def close(self):
         self.open = False

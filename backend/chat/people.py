@@ -3,8 +3,10 @@
 The chat of a PO: its vendor, while the PO is in the vendor login, and users who may view Purchase order. Users do not write to each
 other. A document follows the record it belongs to.
 """
+import time
 from functools import cached_property
 
+from django.core.cache import cache
 from rest_framework.permissions import BasePermission
 
 from accounts.base import Base, Refused
@@ -52,8 +54,21 @@ class Somebody(BasePermission):
         return found is not None
 
 
+#: So many calls that send something may come from one person in a minute. Nobody types or reads that fast
+WRITES = 240
+
+
 class ChatBase(Base):
     permission_classes = [Somebody]
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if request.method == 'POST':
+            key = f'chat-writes-{request.me.key}-{int(time.time() // 60)}'
+            count = cache.get(key, 0)
+            if count >= WRITES:
+                raise Refused('Too many messages at once. Wait one minute.', 429)
+            cache.set(key, count + 1, 60)
 
 
 def same_side(a, b):

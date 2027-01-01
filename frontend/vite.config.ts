@@ -5,7 +5,7 @@ import { defineConfig, type Plugin } from 'vite'
 // the browser would not run it, and could not send data to another address. 8770 is the server on the laptop, for the web page.
 const POLICY = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:",
-  "connect-src 'self' data: blob: http://127.0.0.1:8770", "object-src 'self' blob:", "frame-src 'self' blob:", "base-uri 'self'", "form-action 'self'",
+  "connect-src 'self' data: blob: http://127.0.0.1:8770 ws://127.0.0.1:8770", "object-src 'self' blob:", "frame-src 'self' blob:", "base-uri 'self'", "form-action 'self'",
 ].join('; ')
 const safePage: Plugin = {
   name: 'safe-page', apply: 'build',

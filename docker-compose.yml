@@ -1,0 +1,72 @@
+# The whole software on one computer with Docker: MySQL, Redis and the server with its screens. README, "Docker Compose".
+# The laptops do not need this: Start Kalyani does the same without Docker.
+name: kalyani
+services:
+  mysql:
+    image: mysql:8.0
+    command: [--innodb-buffer-pool-size=192M, --performance-schema=OFF, --max-connections=60, --skip-log-bin, --default-time-zone=+05:30]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?copy .env.example to .env}
+      MYSQL_DATABASE: kalyani_test
+      MYSQL_USER: kalyani_app
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?copy .env.example to .env}
+    volumes: [mysql:/var/lib/mysql]
+    healthcheck:
+      test: [CMD-SHELL, 'mysqladmin ping -h 127.0.0.1 -u "$$MYSQL_USER" -p"$$MYSQL_PASSWORD" --silent']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+    networks: [inside]
+    mem_limit: 700m
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    # Keys that end soonest go first when the memory is full. It is saved now and then, so a restart logs nobody out
+    command: [sh, -c, 'exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 64mb --maxmemory-policy volatile-ttl --save 60 1 --appendonly no']
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?copy .env.example to .env}
+    volumes: [redis:/data]
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [inside]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      LAPTOP: '1' # plain http, and only for this computer
+      KALYANI_DATA: /data
+      SECRET_KEY: ${SECRET_KEY:?copy .env.example to .env}
+      DATABASE_URL: mysql://kalyani_app:${MYSQL_PASSWORD}@mysql:3306/kalyani_test
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      ADMIN_USER: ${ADMIN_USER:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    volumes: [data:/data]
+    ports: ['127.0.0.1:${KALYANI_PORT:-8770}:8000'] # never without 127.0.0.1: MySQL and Redis have no port outside at all
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request as u; u.urlopen("http://127.0.0.1:8000/health", timeout=4)']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    networks: [inside, outside]
+    mem_limit: 600m
+    restart: unless-stopped
+
+networks:
+  inside: {internal: true} # no way to the internet and none from there
+  outside: {}
+volumes:
+  mysql:
+  redis:
+  data:

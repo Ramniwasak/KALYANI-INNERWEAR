@@ -1,14 +1,22 @@
 """What the API views share."""
+import gzip
 import hashlib
+import logging
 import re
+import threading
+from collections import defaultdict
 
 from django.contrib.auth.password_validation import validate_password
+from django.core.cache import caches
 from django.core.exceptions import ValidationError
-from django.db import connection
+from django.db import InterfaceError, OperationalError, connection
 from django.http import HttpResponse
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+
+log = logging.getLogger(__name__)
 
 
 class Refused(Exception):
@@ -26,11 +34,14 @@ class Base(APIView):
     def handle_exception(self, error):
         if isinstance(error, Refused):
             return Response({'message': error.message}, status=error.status)
+        if isinstance(error, (OperationalError, InterfaceError)):
+            log.warning('The database did not answer: %s', error)
+            return Response({'message': 'The database does not answer now. Nothing was saved. Try again in a moment.'}, status=503)
         return super().handle_exception(error)
 
 
-#: What the tables held and what the person may see -> tag of that answer. Only tags are kept here, no data.
-KNOWN = {}
+KEEP = 2 * 60 * 60  # seconds
+making = defaultdict(threading.Lock)  # one list is made once, however many people ask for it at the same moment
 
 
 def sums(models):
@@ -44,24 +55,42 @@ def sums(models):
 
 def unless_same(request, models, sees, make):
     """The answer of a long list, with a `tag` that stands for all of it. A screen that already has this list sends the tag
-    as `have`, and then gets only the word `same`: a list is long, and most of the time nothing in it is new.
+    as `have`, and then gets only the word `same`: a list is long, and most of the time nothing in it is new. The list itself
+    is kept (server/fast.py) until one of its tables changes, so the next person gets it without the work of making it.
 
     `make` gives the data. It uses only the tables of `models`, and `sees`, which is what this person may see.
     """
-    have = request.GET.get('have')
+    have, name = request.GET.get('have'), hashlib.sha256(repr(sees).encode()).hexdigest()[:32]
+
+    def fresh():
+        """The tag, and the list with the tag in it, packed (gzip)."""
+        body = JSONRenderer().render(make())
+        tag = hashlib.sha256(body).hexdigest()[:32]
+        return tag, gzip.compress(body[:-1] + b',"tag":"' + tag.encode() + b'"}', 5, mtime=0)
     before = sums(models)  # before the reading: a change that comes meanwhile is then found by the next call
-    key = before and (before, repr(sees))
-    if have and key and KNOWN.get(key) == have:
-        return Response({'same': True, 'tag': have}, headers={'X-Same': '1'})
-    body = JSONRenderer().render(make())
-    tag = hashlib.sha256(body).hexdigest()[:32]
-    if key:
-        if len(KNOWN) > 500:
-            KNOWN.clear()
-        KNOWN[key] = tag
+    if before is None:
+        return answer(request, have, *fresh())
+    state, lists = hashlib.sha256(repr(before).encode()).hexdigest()[:32], caches['lists']
+    with making[name]:
+        kept = lists.get(name + ':tag')
+        tag = kept['tag'] if kept and kept['state'] == state else None
+        data = None
+        if tag and tag != have:  # the list is a second value, so it is looked at whether it is the one of this tag
+            data = lists.get(name) or b''
+            data = data[32:] if data[:32] == tag.encode() else None
+        if not tag or tag != have and data is None:
+            tag, data = fresh()
+            lists.set(name, tag.encode() + data, KEEP)
+            lists.set(name + ':tag', {'state': state, 'tag': tag}, KEEP)
+    return answer(request, have, tag, data)
+
+
+def answer(request, have, tag, data):
     if have == tag:
         return Response({'same': True, 'tag': tag}, headers={'X-Same': '1'})
-    return HttpResponse(body[:-1] + b',"tag":"' + tag.encode() + b'"}', content_type='application/json')
+    if 'gzip' not in request.headers.get('Accept-Encoding', ''):
+        return HttpResponse(gzip.decompress(data), content_type='application/json')
+    return HttpResponse(data, content_type='application/json', headers={'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
 
 
 def mobile(value):

@@ -5,6 +5,9 @@ import time
 
 from django.db import connection
 
+from server import backup, jobs
+from server.fast import redis
+
 from .live import hub
 
 SLOW = 0.3  # seconds
@@ -68,6 +71,8 @@ def make():
             cursor.execute('show global status where Variable_name in %s', [tuple(MYSQL)])
             got = dict(cursor.fetchall())
         mysql = [{'name': name, 'value': got.get(k, '')} for k, name in MYSQL.items()]
+    mysql += [*redis.about(), {'name': 'Background jobs done', 'value': str(jobs.done['done'])}, {'name': 'Background jobs that failed', 'value': str(jobs.done['failed'])},
+              {'name': 'Last backup', 'value': backup.last['on'][:16].replace('T', ' ') + (', with a problem' if backup.last['problems'] else '') if backup.last else 'not since the start'}]
     sizes = Document.objects.exclude(status=REMOVED).values('file').distinct().values_list('file', 'size')
     up = time.time() - STARTED
     return {

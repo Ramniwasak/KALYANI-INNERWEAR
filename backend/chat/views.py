@@ -20,7 +20,7 @@ from store.models import Check, GateEntry, ProductionReturn, Receipt, Stock, Sup
 from store.models import Issue as MaterialIssue
 
 from . import files, lifecycle, report
-from .live import hub, open_line
+from .live import hub, new_ticket, open_line
 from .models import CHAT_FILE, KINDS, PO_TEAM, READY, REMOVED, SCANNING, Chat, ChatHistory, ChatPerson, Document, DocumentLink, Member, Message
 from .people import PO, ChatBase, find_room, my_chats, my_document, need_record, number, room_of, same_side, vendor_people, who_gets
 
@@ -109,6 +109,14 @@ def room_json(room):
     if me.user:
         out |= {'issue': order.open_issue, 'hold': order.legal_hold, 'mayMark': me.writes_po, 'mayHold': me.may(PO, 'admin')}
     return out
+
+
+@protected
+class TicketView(ChatBase):
+    """For a WebSocket, see new_ticket."""
+
+    def post(self, request):
+        return Response({'ticket': new_ticket(request.me.key, request.session.session_key)})
 
 
 class LiveView(ChatBase):
