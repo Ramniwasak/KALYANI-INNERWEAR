@@ -74,7 +74,7 @@ const offer = n => { const apk = fs.readFileSync(`/tmp/app${n}.apk`); fs.writeFi
 
   // 7. New screens on the server while the app is open behind
   const old = fs.readFileSync(INDEX, 'utf8')
-  sh('input keyevent 3'); fs.writeFileSync(INDEX, old.replace('</title>', ' 2</title>')); await sleep(63000); start()
+  sh('input keyevent 3'); fs.writeFileSync(INDEX, old.replace('</title>', ' 2</title>')); await sleep(66000); start()
   await sees('New version of the software'); picture('7-new-screens'); await tap('OPEN NOW').catch(() => tap('Open now'))
   await until('the new page', async () => (await (await page()).title()).endsWith(' 2')); fs.writeFileSync(INDEX, old)
 

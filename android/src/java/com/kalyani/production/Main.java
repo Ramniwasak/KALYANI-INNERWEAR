@@ -241,9 +241,9 @@ public class Main extends Activity {
         });
     }
 
-    @Override protected void onStop() {
-        super.onStop();
-        left = SystemClock.elapsedRealtime();
+    @Override protected void onPause() {
+        super.onPause();
+        left = SystemClock.elapsedRealtime(); // not in onStop, which can come many seconds later
         CookieManager.getInstance().flush(); // the login stays when Android closes the app
     }
     @Override protected void onStart() {
