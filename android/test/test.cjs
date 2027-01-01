@@ -78,10 +78,11 @@ const offer = n => { const apk = fs.readFileSync(`/tmp/app${n}.apk`); fs.writeFi
   await sees('New version of the software'); picture('7-new-screens'); await tap('OPEN NOW').catch(() => tap('Open now'))
   await until('the new page', async () => (await (await page()).title()).endsWith(' 2')); fs.writeFileSync(INDEX, old)
 
-  // 8. A new app: the first time Android asks, the second time it goes by itself
+  // 8. A new app. Without the permission it asks for it; with it, it updates itself at the opening
   offer(2); sh(`am force-stop ${PKG}`); start(); await sees('New version of the app'); picture('8-allow')
   sh(`appops set ${PKG} REQUEST_INSTALL_PACKAGES allow`); sh(`am force-stop ${PKG}`); start()
-  await until('the question of Android', () => top().includes('packageinstaller')); await sleep(1000); picture('9-android-asks'); await tap('Update')
+  // Some Android versions ask once here, others take it at once, because the app updates only itself
+  if (await until('the update', () => version() === 2 ? 'done' : top().includes('packageinstaller') && 'asks', 60) === 'asks') { await sleep(1000); picture('9-android-asks'); await tap('Update') }
   await until('version 2', () => version() === 2, 60)
   offer(3); sh(`am force-stop ${PKG}`); start(); await until('version 3 without a press', () => version() === 3, 60)
   start(); await until('link and login are still there', async () => (await (await page()).locator('.office').count()) > 0)
