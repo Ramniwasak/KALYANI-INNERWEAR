@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from accounts import mail, outside, vendors, views
 from masters import views as masters
@@ -37,6 +37,7 @@ urlpatterns = [
     path('api/orders/delete', purchase.OrderDeleteView.as_view()),
     path('api/orders/mail', purchase.OrderMailView.as_view()),
     path('api/orders/<str:step>', purchase.OrderStepView.as_view()),
+    path('api/chat/', include('chat.urls')),
     path('api/store/history', store.HistoryView.as_view()),
     path('api/store/ledger/<str:month>', store.LedgerView.as_view()),
     path('api/store/<str:page>', store.ListView.as_view()),

@@ -52,7 +52,7 @@ def unless_same(request, models, sees, make):
     before = sums(models)  # before the reading: a change that comes meanwhile is then found by the next call
     key = before and (before, repr(sees))
     if have and key and KNOWN.get(key) == have:
-        return Response({'same': True, 'tag': have})
+        return Response({'same': True, 'tag': have}, headers={'X-Same': '1'})
     body = JSONRenderer().render(make())
     tag = hashlib.sha256(body).hexdigest()[:32]
     if key:
@@ -60,7 +60,7 @@ def unless_same(request, models, sees, make):
             KNOWN.clear()
         KNOWN[key] = tag
     if have == tag:
-        return Response({'same': True, 'tag': tag})
+        return Response({'same': True, 'tag': tag}, headers={'X-Same': '1'})
     return HttpResponse(body[:-1] + b',"tag":"' + tag.encode() + b'"}', content_type='application/json')
 
 

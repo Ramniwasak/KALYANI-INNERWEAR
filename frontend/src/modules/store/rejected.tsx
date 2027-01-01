@@ -8,6 +8,7 @@ import { RecordWait } from '../../components/wait'
 import { today } from '../../domain/actions'
 import { qtyByUnit, showMoney } from '../../domain/po'
 import { grouped, itemName, lastSaved, showQty, type RejectedRoll, type SupplierReturn, type Way } from '../../domain/store'
+import { Documents } from '../chat/documents'
 import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, Trail, useFormKey, useStorePage, type Act } from './common'
 
 const sum = (rows: SupplierReturn[]) => rows.reduce((n, r) => n + Number(r.amount), 0)
@@ -44,7 +45,7 @@ export const QcRejected = () => {
         <Btn icon={<Printer size={16} />} onClick={() => window.print()}>Print</Btn>
         {first.status === 'Needs approval' && may('admin') && <Btn kind="primary" busy={busy === 'approve'} disabled={!!busy} onClick={() => act('approve', { id: current.id, savedOn: lastSaved(current.rows) }, x => `${x} is approved. The stock is updated.`)}>Approve</Btn>}
       </>}>
-        <Record side={<><Trail id={current.id} at={lastSaved(current.rows)} />{first.status !== 'Cancelled' && (first.status === 'Approved' ? may('admin') : may('delete')) && <Other><CancelBtn onClick={() => setCancelling(true)} /></Other>}</>}>
+        <Record side={<><Documents page="rejected" code={current.id} /><Trail id={current.id} at={lastSaved(current.rows)} />{first.status !== 'Cancelled' && (first.status === 'Approved' ? may('admin') : may('delete')) && <Other><CancelBtn onClick={() => setCancelling(true)} /></Other>}</>}>
           <div className="panel">
             <Facts facts={[['Party Name', first.vendor], ['Date', showDate(first.date)], ['Made by', first.madeBy], ['Approved by', first.approvedBy], ['Remarks', first.remarks]]} />
             {first.status === 'Needs approval' && <p className="note">{first.way === 'Debit note' ? 'The rejected goods leave the stock when an admin approves it.' : 'The quantity can be used when an admin approves the new price.'}</p>}

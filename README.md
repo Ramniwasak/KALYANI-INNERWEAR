@@ -2,7 +2,7 @@
 
 Production software for Kalyani. A web app for phones and computers.
 
-**Working now:** login, and after it the Masters, the Purchase order (PO) and the Store (gate entry to production). Nobody can open the software without a user name and password. The main admin adds people, gives new passwords, turns logins off and gives rights in the tab Manage users. The other tabs are ready in the code but not shown for now: see `SHOWN` in `frontend/src/navigation/modules.ts`.
+**Working now:** login, and after it the Masters, the Purchase order (PO), the Store (gate entry to production), and chat with documents. Nobody can open the software without a user name and password. The main admin adds people, gives new passwords, turns logins off and gives rights in the tab Manage users. The other tabs are ready in the code but not shown for now: see `SHOWN` in `frontend/src/navigation/modules.ts`.
 
 **Live page:** https://ramniwasak.github.io/KALYANI-INNERWEAR/ . GitHub Pages only gives the screens. The login is checked by the server on the laptop (see below), so for now the page works only on that laptop, while the server runs there.
 
@@ -14,7 +14,7 @@ This repository is public. Never put real business data, passwords, keys or a da
 | --- | --- |
 | `frontend/` | Screens: React, TypeScript, Vite, Material UI. More in [its README](frontend/README.md) |
 | `backend/` | Server: Django REST, PostgreSQL. It also hands out the built screens |
-| `sql/tables.sql` | The 30 MySQL tables as SQL, only for reading. Make it again when a table changes |
+| `sql/tables.sql` | The 36 MySQL tables as SQL, only for reading. Make it again when a table changes |
 | `laptop/` | Makes a folder that runs on one Windows computer for testing, with nothing to install |
 | `Dockerfile`, `render.yaml` | For the cloud server |
 
@@ -42,7 +42,7 @@ For testing with other people, the main admin can press Manage users > Open for 
 
 After a change, raise `laptop/version.txt`, build again and commit. The build also writes `laptop/update/`, which the live page serves: from version 6 on, Start Kalyani looks there first and offers a newer version. It gets it only when the person types y. So whoever can push to this repository decides what runs on the laptops. A change of Python or `laptop/requirements.txt` still needs the two files copied by hand.
 
-The database has 30 tables and nothing else: the 11 of the [Store](#store), and `items`, `vendors`, `item_types`, `categories`, `sub_categories`, `colours`, `units`, `warehouses`, `bins`, `tables`, `cups`, `brands`, `articles`, `article_categories`, `users`, `user_rights`, `purchase_orders`, `purchase_order_items` and `vendor_prices`. One line of `articles` is one size, with its barcode, MRP, WSP and box MRP. All sizes of one article in one colour, cup and type have the same `item_code` and the same other details; `backend/masters/articles.py` keeps that true. A barcode left blank is made by the software: article code, cup code, colour code and size, such as 10010200432. The cup and colour codes are the `code` of `cups` and `colours`. How it looks is at the top of `articles.py`. Its `type` is Finished Good or Production. They show names in place of codes, and who saved a row last and when. The first start of version 6 writes a backup into `data/backup`, brings over the rows of versions 1 to 5 and takes their tables away (`one_database.py`). Version 8 also removes the made-up rows of the first versions, unless somebody changed them or uses them (`remove_samples.py`). Version 31 makes the masters Item Type and Sub Category from what the items had, also after a backup (`item_levels.py`).
+The database has 36 tables and nothing else: the 11 of the [Store](#store), the 6 of [Chat and documents](#chat-and-documents), and `items`, `vendors`, `item_types`, `categories`, `sub_categories`, `colours`, `units`, `warehouses`, `bins`, `tables`, `cups`, `brands`, `articles`, `article_categories`, `users`, `user_rights`, `purchase_orders`, `purchase_order_items` and `vendor_prices`. One line of `articles` is one size, with its barcode, MRP, WSP and box MRP. All sizes of one article in one colour, cup and type have the same `item_code` and the same other details; `backend/masters/articles.py` keeps that true. A barcode left blank is made by the software: article code, cup code, colour code and size, such as 10010200432. The cup and colour codes are the `code` of `cups` and `colours`. How it looks is at the top of `articles.py`. Its `type` is Finished Good or Production. They show names in place of codes, and who saved a row last and when. The first start of version 6 writes a backup into `data/backup`, brings over the rows of versions 1 to 5 and takes their tables away (`one_database.py`). Version 8 also removes the made-up rows of the first versions, unless somebody changed them or uses them (`remove_samples.py`). Version 31 makes the masters Item Type and Sub Category from what the items had, also after a backup (`item_levels.py`).
 
 Change data only in the software, not in Workbench, or its checks are skipped. The connection is one setting, `DATABASE_URL` (made in `laptop/start.py`), so another MySQL or PostgreSQL can take its place later.
 
@@ -126,6 +126,28 @@ Rules for changes here:
 - Rights: Delete means cancel. Admin means approve, undo a QC approval, and receive more than the PO has pending.
 
 Not built yet: a way to enter the stock that was in the godown before this software.
+
+## Chat and documents
+
+`backend/chat/` has the server part, `frontend/src/api/chat.ts` and `frontend/src/modules/chat/` the screens.
+
+| Table | What is in it |
+|---|---|
+| `chats` | `Private` (two users), `PO vendor` (the office and the vendor of a PO) and `PO team` (the office only). Made with the first message |
+| `chat_members` | One line for each person of a chat: the last message read and the number of unread ones |
+| `chat_messages` | The messages. `kept_by` is filled when somebody kept it as a decision |
+| `documents`, `document_links` | What is known about a file, and every record it belongs to |
+| `chat_history` | What happened to a chat or document. It stays when the chat is gone |
+
+- **Who sees what** is decided only in `people.py`, for every request and for every event on a line. A vendor sees the chat of its own approved POs and only the documents it sent or that were shared with it. Nobody, also not the main admin, opens a private chat of others through the software. Whoever has the MySQL password can read the tables.
+- **New messages** come over one open line for each screen (server-sent events, `live.py`). The line has no thread and no database connection of its own, and nothing asks again and again. A message is saved first and sent then. Who is online and who types is only in memory, so there must be one server process; more than one needs a shared channel such as Redis in place of `hub`.
+- **When a PO ends** (`lifecycle.py`): all material received, nothing open at the gate, in QC, on hold or rejected, no dispute, replacement or legal hold. Then `completed_on` and `chat_delete_on` are set and its chats can only be read. Work on the PO opens them again. Every step of the PO and the store calls `lifecycle.update`; a new step that changes a PO must do the same.
+- **Deletion** (`cleanup.py`) runs at 3 at night and ten minutes after the start, in parts of 500 messages, and looks at each PO again before it deletes. It leaves kept decisions, every document whose type is not `Chat file`, and one line in `chat_history`. The main admin sets the days (normally 45) in Manage users > Chat settings; they are in `data/chat.json`. In the cloud: `python manage.py clean_chats` once a day.
+- **Files** are in `data/documents`, outside MySQL, each one once under its SHA-256. So a backup needs that folder too. What is inside decides the type, not the name. Microsoft Defender checks each file when it is on the laptop; otherwise the file is shown as not virus checked. Only `files.py` knows the folder, so a private cloud storage can take its place.
+- **Speed**: `report.py` counts the time and SQL statements of every call, shown in Chat settings.
+- A chat never changes a PO, a price or the stock. There is no code for it in `backend/chat/`, and it must stay so.
+
+Not built yet: groups, and a way to close a PO that came a little short. Such a PO never becomes Completed, so its chat stays open.
 
 ## Login rules
 

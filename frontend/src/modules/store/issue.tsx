@@ -11,6 +11,7 @@ import { RecordWait } from '../../components/wait'
 import { today } from '../../domain/actions'
 import { qtyByUnit } from '../../domain/po'
 import { byItem, itemName, joinPicks, showQty, takeFrom, type Issue, type IssueLists, type Pick, type ScanLine } from '../../domain/store'
+import { Documents } from '../chat/documents'
 import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, showWhen, Trail, useFormKey, useStorePage, type Act } from './common'
 
 const goesTo = (i: Issue) => i.vendor || i.to
@@ -34,6 +35,7 @@ export const MaterialIssue = () => {
         <Record side={<>
           <section className="panel"><h2>Progress</h2><Steps steps={current.status === 'Cancelled' ? [{ name: 'Cancelled', state: 'bad' }] : [{ name: 'Issued', state: 'done', more: `by ${current.madeBy}` },
             ...(current.to === 'Cutting' ? [{ name: 'Scanned at cutting', state: current.status === 'Completed' ? 'done' as const : 'next' as const, more: `${scanned} of ${current.lines.length}` }] : [{ name: `With ${current.vendor}`, state: 'done' as const }])]} /></section>
+          <Documents page="issue" code={current.id} />
           <Trail id={current.id} at={`${current.savedOn} ${scanned}`} />
           {current.status !== 'Cancelled' && may('delete') && <Other><CancelBtn onClick={() => setCancelling(true)} /></Other>}
         </>}>

@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { say } from '../api/store'
 import { Btn, Facts, Field, PopUp, ReadLine, ToastBox } from '../components/kit'
 import { OrdersWait } from '../components/wait'
+import { ChatButton, ChatPanel } from '../modules/chat/ChatPanel'
 import { VendorGuide } from '../modules/guide/vendor-guide'
 import { PriceList } from '../modules/vendor/PriceList'
 import { VendorOrders } from '../modules/vendor/VendorOrders'
@@ -26,7 +27,7 @@ export const VendorHome = ({ vendor, logout }: { vendor: Vendor; logout: () => v
   return (
     <div className="vendor">
       <ReadLine />
-      <header className="vendor-bar"><img src={logo} width="442" height="198" alt="Kalyani" /><div className="vendor-who"><b>{vendor.name}</b>{vendor.person !== vendor.name && <small>{vendor.person}</small>}</div><Btn onClick={() => setOpen('guide')}>Guide</Btn><Btn onClick={() => setOpen('details')}>My details</Btn><Btn onClick={logout}>Logout</Btn></header>
+      <header className="vendor-bar"><img src={logo} width="442" height="198" alt="Kalyani" /><div className="vendor-who"><b>{vendor.name}</b>{vendor.person !== vendor.name && <small>{vendor.person}</small>}</div><ChatButton><span className="desk-only">Chat</span></ChatButton><Btn onClick={() => setOpen('guide')}>Guide</Btn><Btn onClick={() => setOpen('details')}>My details</Btn><Btn onClick={logout}>Logout</Btn></header>
       {vendor.work === 'Raw material' && <nav className="vendor-tabs" aria-label="Pages">
           <button aria-current={tab === 'orders' ? 'page' : undefined} onClick={() => setTab('orders')}>Your orders</button>
           <button aria-current={tab === 'prices' ? 'page' : undefined} onClick={() => { setTab('prices'); setSeen(true) }}>Your prices</button>
@@ -41,6 +42,7 @@ export const VendorHome = ({ vendor, logout }: { vendor: Vendor; logout: () => v
         <p className="hint">Is something wrong here? Tell Kalyani.</p>
         <div className="form-end"><Btn kind="primary" onClick={() => setOpen('password')}>Change password</Btn></div>
       </PopUp>}
+      <ChatPanel />
       <ToastBox />
     </div>
   )

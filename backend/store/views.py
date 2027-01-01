@@ -4,6 +4,7 @@ from django.utils import timezone
 from rest_framework.response import Response
 
 from accounts.base import Base, Refused, unless_same
+from chat import lifecycle
 from masters.models import Article, Bin, Category, Item, Vendor
 from masters.views import ONE, stamp
 from purchase.models import PurchaseOrder, PurchaseOrderItem
@@ -36,6 +37,7 @@ STEPS = {
     ('scan', 'scan'): (giving.scan, 'update'),
     ('return', 'save'): (giving.return_save, 'add'), ('return', 'cancel'): (giving.return_cancel, 'delete'),
 }
+FOR_A_PO = ('gate', 'mr', 'qc', 'rejected')
 #: The first letters of a document number -> the page where it is
 OF = {'GE': 'gate', 'MR': 'mr', 'QC': 'qc', 'SR': 'rejected', 'MI': 'issue', 'PR': 'return'}
 
@@ -71,5 +73,9 @@ class StepView(Base):
         do, right = STEPS[page, step]
         mine = need(request.user, f'/store/{page}', right or ('update' if request.data.get('id') else 'add'))
         with ONE, transaction.atomic():  # all of it or nothing, and one save at a time
-            code = do(Work(request.user), request.data, mine)
+            work = Work(request.user)
+            code = do(work, request.data, mine)
+            if page in FOR_A_PO:  # giving material out does not change how far its PO is
+                for order in sorted(filter(None, work.orders)):
+                    lifecycle.update(order, work.by)
         return Response({'id': code})

@@ -22,6 +22,7 @@ from django.views.decorators.csrf import csrf_protect
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.response import Response
 
+from chat.live import hub
 from masters.models import Vendor
 
 from .base import Base, Refused, good_password
@@ -129,6 +130,8 @@ def send_password(code, share=None):
         raise Refused(next(iter(problems.values())))
     # Only these columns, so that a change of the row by somebody else meanwhile stays
     Vendor.objects.filter(code=code).update(passwordSent=timezone.now(), **{HASHES[k]: make_password(x) for k, x in passwords.items()})
+    for key in passwords:
+        hub.end(f'v:{code}:{key}')
     for p in chosen:
         cache.delete(tries_key(p.phone))
     return {'people': [{
@@ -329,4 +332,5 @@ class VendorPasswordView(Base):
         person = person._replace(hash=make_password(new))
         Vendor.objects.filter(code=vendor.code).update(**{HASHES[person.key]: person.hash})
         request.session['vendor'] = kept_login(vendor, person)
+        hub.end(f'v:{vendor.code}:{person.key}', but=request.session.session_key)
         return Response({})

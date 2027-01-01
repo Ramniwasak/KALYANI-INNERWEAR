@@ -35,8 +35,10 @@ class Work:
 
     def __init__(self, user):
         self.user, self.by, self.now = user, user.get_username(), timezone.now()
+        self.orders = set()  # the POs of what was changed
 
     def save(self, row):
+        self.orders.add(getattr(row, 'order_id', None))
         row.saved_by, row.saved_on = self.by, self.now
         row.save()
 

@@ -1,8 +1,8 @@
--- The 30 tables of the Kalyani software, as MySQL 8.0 shows them (version 37 of Start Kalyani).
+-- The 36 tables of the Kalyani software, as MySQL 8.0 shows them (version 40 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
--- backend/accounts/models.py, backend/purchase/models.py and backend/store/models.py, so a change in this file changes nothing in the software.
+-- backend/accounts/models.py, backend/purchase/models.py, backend/store/models.py and backend/chat/models.py, so a change in this file changes nothing in the software.
 
 create database if not exists kalyani_test character set utf8mb4;
 use kalyani_test;
@@ -312,11 +312,16 @@ CREATE TABLE IF NOT EXISTS `purchase_orders` (
   `vendor_status` varchar(20) NOT NULL,
   `vendor_note` varchar(500) NOT NULL,
   `vendor_status_on` datetime(6) DEFAULT NULL,
+  `vendor_status_by` varchar(200) NOT NULL,
+  `completed_on` datetime(6) DEFAULT NULL,
+  `chat_delete_on` datetime(6) DEFAULT NULL,
+  `open_issue` varchar(40) NOT NULL,
+  `legal_hold` tinyint(1) NOT NULL,
   `saved_by` varchar(150) NOT NULL,
   `saved_on` datetime(6) NOT NULL,
-  `vendor_status_by` varchar(200) NOT NULL,
   PRIMARY KEY (`order_no`),
   KEY `purchase_orders_party_name_3b2a39bb` (`party_name`),
+  KEY `purchase_orders_chat_delete_on_1165e46c` (`chat_delete_on`),
   CONSTRAINT `purchase_orders_party_name` FOREIGN KEY (`party_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
   CONSTRAINT `purchase_order_items_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
@@ -623,4 +628,100 @@ CREATE TABLE IF NOT EXISTS `store_history` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `form_key` (`form_key`),
   KEY `store_history_document_no_8ecb86af` (`document_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- One line for each chat: between two users (Private), with the vendor of a PO (PO vendor), or inside the office about a PO (PO team)
+CREATE TABLE IF NOT EXISTS `chats` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `kind` varchar(20) NOT NULL,
+  `chat_key` varchar(340) NOT NULL,
+  `order_no` varchar(20) DEFAULT NULL,
+  `vendor_name` varchar(200) DEFAULT NULL,
+  `last_message_id` bigint NOT NULL,
+  `made_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `chat_key` (`chat_key`),
+  KEY `chats_order_no_3bef6ec2` (`order_no`),
+  KEY `chats_vendor_name_50a47619` (`vendor_name`),
+  CONSTRAINT `chats_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
+  CONSTRAINT `chats_vendor_name` FOREIGN KEY (`vendor_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Who gets the messages of a chat, and up to which one the person has read
+CREATE TABLE IF NOT EXISTS `chat_members` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `chat_id` bigint NOT NULL,
+  `person` varchar(220) NOT NULL,
+  `last_read_message_id` bigint NOT NULL,
+  `unread_messages` int unsigned NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `chat_members_once` (`chat_id`,`person`),
+  KEY `chat_members_person_61ec8db7` (`person`),
+  CONSTRAINT `chat_members_chat_id` FOREIGN KEY (`chat_id`) REFERENCES `chats` (`id`) ON UPDATE CASCADE,
+  CONSTRAINT `chat_members_chk_1` CHECK ((`unread_messages` >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- What is known about a file. The file itself is in the folder data/documents, once
+CREATE TABLE IF NOT EXISTS `documents` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `file_name` varchar(200) NOT NULL,
+  `document_type` varchar(40) NOT NULL,
+  `file_type` varchar(10) NOT NULL,
+  `file_size` bigint unsigned NOT NULL,
+  `storage_name` varchar(64) NOT NULL,
+  `shared_with_vendor` varchar(200) DEFAULT NULL,
+  `status` varchar(20) NOT NULL,
+  `virus_checked` tinyint(1) NOT NULL,
+  `uploaded_by` varchar(220) NOT NULL,
+  `uploaded_by_name` varchar(200) NOT NULL,
+  `uploaded_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `documents_storage_name_0481b710` (`storage_name`),
+  KEY `documents_shared_with_vendor_62cf9847` (`shared_with_vendor`),
+  KEY `documents_status_0fffe9a5` (`status`),
+  CONSTRAINT `documents_shared_with_vendor` FOREIGN KEY (`shared_with_vendor`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE,
+  CONSTRAINT `documents_chk_1` CHECK ((`file_size` >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Where a document belongs: a PO, a gate entry, an MR and so on
+CREATE TABLE IF NOT EXISTS `document_links` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `document_id` bigint NOT NULL,
+  `page` varchar(10) NOT NULL,
+  `record_no` varchar(20) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `document_links_once` (`document_id`,`page`,`record_no`),
+  KEY `document_links_record` (`page`,`record_no`),
+  CONSTRAINT `document_links_document_id` FOREIGN KEY (`document_id`) REFERENCES `documents` (`id`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- The messages. Those of a completed PO are deleted after the days set by the admin, except kept decisions and business documents
+CREATE TABLE IF NOT EXISTS `chat_messages` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `chat_id` bigint NOT NULL,
+  `sender` varchar(220) NOT NULL,
+  `kept_by` varchar(150) NOT NULL,
+  `sender_name` varchar(200) NOT NULL,
+  `message` longtext NOT NULL,
+  `document_id` bigint DEFAULT NULL,
+  `form_key` varchar(40) NOT NULL,
+  `sent_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `chat_messages_once` (`chat_id`,`form_key`),
+  KEY `chat_messages_document_id_85b514da` (`document_id`),
+  KEY `chat_messages_order` (`chat_id`,`id`),
+  CONSTRAINT `chat_messages_chat_id` FOREIGN KEY (`chat_id`) REFERENCES `chats` (`id`) ON UPDATE CASCADE,
+  CONSTRAINT `chat_messages_document_id` FOREIGN KEY (`document_id`) REFERENCES `documents` (`id`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Completed, opened again, deleted, held: what happened to a chat or a document, and when
+CREATE TABLE IF NOT EXISTS `chat_history` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `record_no` varchar(60) NOT NULL,
+  `action` varchar(60) NOT NULL,
+  `note` varchar(500) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `chat_history_record_no_f824d4d2` (`record_no`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

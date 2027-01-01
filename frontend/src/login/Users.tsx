@@ -1,11 +1,12 @@
 import Checkbox from '@mui/material/Checkbox'
-import { KeyRound, Mail, Plus, Power, Share2, ShieldCheck } from 'lucide-react'
+import { KeyRound, Mail, MessagesSquare, Plus, Power, Share2, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { useLive } from '../api/live'
 import { say, saved } from '../api/store'
 import { DataTable } from '../components/DataTable'
 import { Btn, Form, FormView, LoadError, Page, PopUp, RowBtn, Status, Text } from '../components/kit'
 import { ALL_MODULES, type Right, type Rights } from '../navigation/modules'
+import { ChatSettings } from './ChatSettings'
 import { usePerson } from './Gate'
 import { OpenForOthers } from './OpenForOthers'
 import { SendingGmail } from './SendingGmail'
@@ -22,6 +23,7 @@ export const Users = () => {
   const [rightsOf, setRightsOf] = useState<User>()
   const [form, setForm] = useState<User | 'new'>()
   const [mail, setMail] = useState(false)
+  const [chat, setChat] = useState(false)
   const [others, setOthers] = useState(false)
   /** Shows at once. When the server refuses it, the list goes back to what is true. */
   const turn = async (u: User) => {
@@ -33,7 +35,7 @@ export const Users = () => {
     reload()
   }
   return (
-    <Page about={main ? 'People who can log in, and what each of them may do. A new user can do nothing until you give rights.' : 'What other users may do on the sheets where you are the admin.'} action={main && <><Btn icon={<Share2 size={16} />} onClick={() => setOthers(true)}>Open for others</Btn><Btn icon={<Mail size={16} />} onClick={() => setMail(true)}>Sending Gmail</Btn><Btn kind="primary" icon={<Plus size={18} />} onClick={() => setForm('new')}>Add user</Btn></>}>
+    <Page about={main ? 'People who can log in, and what each of them may do. A new user can do nothing until you give rights.' : 'What other users may do on the sheets where you are the admin.'} action={main && <><Btn icon={<Share2 size={16} />} onClick={() => setOthers(true)}>Open for others</Btn><Btn icon={<Mail size={16} />} onClick={() => setMail(true)}>Sending Gmail</Btn><Btn icon={<MessagesSquare size={16} />} onClick={() => setChat(true)}>Chat settings</Btn><Btn kind="primary" icon={<Plus size={18} />} onClick={() => setForm('new')}>Add user</Btn></>}>
       <LoadError error={error} old={!!data} loading={loading} retry={reload} />
       {(data || !error) && <DataTable name="Users" empty="No user yet." rows={data?.users} id={u => String(u.id)} cols={[
         { label: 'User name', val: u => u.name, cell: u => <b>{u.name}</b> },
@@ -43,6 +45,7 @@ export const Users = () => {
       ]} action={u => <>{!u.admin && <RowBtn label="Rights" icon={<ShieldCheck size={16} />} onClick={() => setRightsOf(u)} />}{main && <RowBtn short label="New password" icon={<KeyRound size={16} />} onClick={() => setForm(u)} />}{main && u.name !== me && <RowBtn short label={u.active ? 'Turn login off' : 'Turn login on'} icon={<Power size={16} />} onClick={() => turn(u)} />}</>} />}
       {rightsOf && <RightsForm user={rightsOf} pages={pages} main={main} onClose={() => setRightsOf(undefined)} onDone={reload} />}
       {others && <OpenForOthers onClose={() => setOthers(false)} />}
+      {chat && <ChatSettings onClose={() => setChat(false)} />}
       {mail && <SendingGmail onClose={() => setMail(false)} />}
       {form && <Edit user={form} onClose={() => setForm(undefined)} onDone={reload} />}
     </Page>

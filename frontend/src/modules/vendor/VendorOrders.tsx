@@ -5,6 +5,8 @@ import { Btn, Empty, Form, LoadError, Num, PopUp, Refresh, showDate, showNum, St
 import { OrdersWait } from '../../components/wait'
 import { balanceOf, inParts, showMoney, withColour, type VendorStatus } from '../../domain/po'
 import { api, why, type Vendor } from '../../login/server'
+import { PoChatBtn } from '../chat/ChatPanel'
+import { Documents } from '../chat/documents'
 
 /** The orders of the vendor who is logged in (backend/purchase/vendor.py). */
 interface Line { line: number; itemName: string; colour: string; technicalName: string; gsm: string; width: string; unit: string; remarks: string; qty: string; dispatched: string; rate: string; gst: string; amount: string }
@@ -78,7 +80,9 @@ const Card = ({ o, step }: { o: MyOrder; step: (o: MyOrder, what: string, text: 
       <p className="vendor-line vendor-total"><span>{[`Amount ₹ ${showMoney(o.subTotal)}`, `GST ₹ ${showMoney(o.gstAmt)}`, Number(o.freight) > 0 && `Freight ₹ ${showMoney(o.freight)}`].filter(Boolean).join(' + ')}</span><b>Total ₹ {showMoney(o.netTotal)}</b></p>
       {o.remarks && <p className="vendor-line">Remarks: {o.remarks}</p>}
       {o.terms && <details><summary>Terms and conditions</summary><p className="po-terms">{o.terms}</p></details>}
+      <Documents page="po" code={o.id} />
       <div className="actions">
+        <PoChatBtn order={o.id} side="vendor">Chat</PoChatBtn>
         {o.vendorStatus === '' && <><Btn kind="danger" disabled={busy} onClick={() => setForm('reject')}>Reject</Btn><Btn kind="primary" busy={busy} onClick={() => go('accept', `${o.id} is accepted`)}>Accept</Btn></>}
         {o.vendorStatus === 'Accept' && <Btn kind="primary" busy={busy} onClick={() => go('process', 'Status is now Process')}>Start process</Btn>}
         {o.vendorStatus === 'Process' && <Btn busy={busy} onClick={() => go('done', 'Status is now Done')}>Work done</Btn>}

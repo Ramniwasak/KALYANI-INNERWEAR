@@ -17,6 +17,8 @@ from django.views.decorators.csrf import csrf_protect
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.response import Response
 
+from chat.live import hub
+
 from .base import Base, Refused, good_password, mobile
 from .models import UserRight
 from .rights import ALL, COLUMNS, PAGES, complete, my_rights, rights_of
@@ -103,6 +105,7 @@ class LogoutView(Base):
     permission_classes = [LoggedIn]
 
     def post(self, request):
+        hub.end_session(request.session.session_key)
         logout(request)
         return Response({})
 
@@ -179,6 +182,8 @@ class UserView(Base):
             cache.delete(tries_key(user.get_username()))
             if user == request.user:
                 update_session_auth_hash(request, user)
+        if 'password' in request.data or not user.is_active:
+            hub.end(f'u:{user.get_username()}', but=request.session.session_key if user == request.user else None)
         return Response(user_json(user))
 
 
@@ -215,5 +220,6 @@ class UserRightsView(Base):
                 UserRight.objects.update_or_create(user=name, page=page, defaults={
                     'tab': tab, 'sub_tab': sub_tab, 'sheet': sheet, **{column: r in has for r, column in COLUMNS.items()},
                     'saved_by': request.user.get_username(), 'saved_on': timezone.now()})
+        hub.forget(f'u:{name}')
         rights = rights_of([name]).get(name, {})
         return Response(user_json(user, {p: has for p, has in rights.items() if p in mine}))

@@ -16,6 +16,7 @@ from accounts.base import Base, Refused, mobile, unless_same
 from accounts.rights import PAGES, my_rights
 from accounts.vendors import has_login, send_password
 from accounts.views import IsAdmin
+from chat.models import Chat, Document
 from purchase.models import PurchaseOrder, PurchaseOrderItem, VendorPrice
 from store.models import PAGE_TABLES, Issue
 
@@ -282,7 +283,7 @@ def save_rows(master, rows, user, copied=False):
 
 def links_to(model):
     """Page, table and field of everything that points to this master."""
-    tables = [(f'/masters/{k}', m) for k, m in MASTERS.items()] + [('/po', PurchaseOrder), ('/po', PurchaseOrderItem), ('/vendor-price', VendorPrice)]
+    tables = [(f'/masters/{k}', m) for k, m in MASTERS.items()] + [('/po', PurchaseOrder), ('/po', PurchaseOrderItem), ('/vendor-price', VendorPrice), ('/po', Chat), ('/po', Document)]
     tables += [(page, m) for page, models_ in PAGE_TABLES.items() for m in models_]
     return [(page, m, f) for page, m in tables for f in m._meta.local_fields if isinstance(f, models.ForeignKey) and f.related_model is model]
 

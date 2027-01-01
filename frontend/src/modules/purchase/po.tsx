@@ -11,6 +11,8 @@ import { usePerson } from '../../login/Gate'
 import { api, why } from '../../login/server'
 import { Bar, RecordWait, Waiting } from '../../components/wait'
 import { can } from '../../navigation/modules'
+import { PoChatBtn } from '../chat/ChatPanel'
+import { Documents } from '../chat/documents'
 import { PoForm } from './po-form'
 import { SharePo } from './po-share'
 import { PoSheet, PrintPo } from './po-sheet'
@@ -89,6 +91,7 @@ export const PurchaseOrders = () => {
       {open && !data && !error && <FormView plain title={open === 'new' ? 'New Purchase order' : open.replace('edit:', '')} onClose={() => setOpen('')}><RecordWait /></FormView>}
       {current && <FormView plain title={current.id} onClose={() => setOpen('')} mark={<Status tone={TONE[current.status]}>{current.status}</Status>} action={<>
         <PrintPo o={current} />
+        {atVendor(current) ? <PoChatBtn order={current.id} side="vendor">Chat with vendor</PoChatBtn> : <PoChatBtn order={current.id} side="team">Office chat</PoChatBtn>}
         {mayUpdate(current) && <Btn icon={<Pencil size={16} />} onClick={() => setOpen(`edit:${current.id}`)}>Update</Btn>}
         {may('admin') && current.status === 'Needs approval' && <Btn kind="primary" busy={approving} onClick={() => go(current, 'approve')}>Approve and send</Btn>}
         {mayShare(current) && <Btn kind="primary" icon={<MessageCircle size={16} />} onClick={() => setSharing('button')}>Send to vendor</Btn>}
@@ -100,6 +103,7 @@ export const PurchaseOrders = () => {
               {current.status === 'Needs approval' && <p className="hint">{may('admin') ? 'Check it, then approve it. It then goes to the Gmail of the vendor at once, and the WhatsApp message opens.' : 'An admin has to approve it.'}</p>}
               {current.status === 'Approved' && <p className="hint">The vendor sees it in the vendor login now. Press Send to vendor for Gmail and WhatsApp.</p>}
             </section>
+            <Documents key={current.id} page="po" code={current.id} vendor={may('add') || may('update') ? current.vendorName : undefined} />
             {atVendor(current) && <MaterialPart o={current} />}
             {atVendor(current) && <VendorPart o={current} />}
             {(mayDelete(current) || may('update') && current.status === 'Approved' || may('admin')) && <section className="panel other-steps"><h2>Other steps</h2>
