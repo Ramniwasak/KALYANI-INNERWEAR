@@ -58,7 +58,7 @@ DATABASES = {'default': dj_database_url.config(default=f'sqlite:///{BASE_DIR / "
 # Dates are stored in Indian time where the database keeps no time zone, so they read right in MySQL Workbench
 if DATABASES['default']['ENGINE'].endswith('mysql'):
     DATABASES['default']['TIME_ZONE'] = 'Asia/Kolkata'
-DATA_UPLOAD_MAX_MEMORY_SIZE = 30 * 1024 * 1024  # a big Excel sheet of a master comes in one piece. See also SmallRequests in accounts/web.py
+DATA_UPLOAD_MAX_MEMORY_SIZE = 30 * 1024 * 1024  # a certificate or the copy of a PO comes in one piece. See also SmallRequests in accounts/web.py
 # Open logins and counted wrong tries are kept in memory, so the database holds only our own tables. That needs one
 # server process, and a restart of the server asks everybody to log in again.
 # The logins have a place of their own, so a flood of wrong tries cannot push them out.

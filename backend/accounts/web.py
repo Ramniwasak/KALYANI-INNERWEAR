@@ -55,7 +55,7 @@ class SafeAnswers:
 
 
 SMALL = 64 * 1024
-#: Excel sheets, certificates and PO copies come here. These calls check the login before they read anything.
+#: Certificates and PO copies come here. These calls check the login before they read anything.
 BIG = ('/api/masters', '/api/orders')
 
 

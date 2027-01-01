@@ -360,6 +360,21 @@ def need(rights, master, right):
         raise Refused(f'You do not have the right to {right} in {PAGES[f'/masters/{master}'][2]}. Ask the admin.')
 
 
+def one_record(master, rows):
+    """Stops a whole list, such as an Excel sheet. Masters are typed one by one (ram, 2027-01-01).
+
+    One save of a screen has one row. Only an item and an article have more: the same name in several colours, cups and sizes."""
+    if len(rows) < 2:
+        return
+    if master in ('item', 'article'):
+        given = {str(r.get('name') or '').strip().lower() for r in rows}
+        codes = [str(r.get('id') or '') for r in rows]
+        # With a new name for an article, its other lines still come with the old one
+        if len(given) == 1 or all(codes) and len({n.lower() for n in MASTERS[master].objects.filter(code__in=codes).values_list('name', flat=True)}) == 1:
+            return
+    raise Refused('A list from Excel cannot be uploaded to the masters. Save one at a time.')
+
+
 class MastersView(Base):
     def get(self, request):
         rights = my_rights(request.user)
@@ -392,6 +407,7 @@ class MasterView(Base):
             rows = [{}]  # save_rows says what is wrong, after the check of the right
         for right in sorted({'update' if r.get('id') else 'add' for r in rows}) or ['view']:
             need(rights, master, right)
+        one_record(master, rows)
         # The GST certificate comes with one vendor: a file, or '' to take it away
         given, old = request.data.get('gstFile') if master == 'vendor' and len(rows) == 1 else None, ''
         file = vendor_files.check(given) if given else None
@@ -411,7 +427,7 @@ class MasterView(Base):
                 raise
             vendor_files.remove(old)
         if master == 'vendor' and len(rows) == 1 and not rows[0].get('id') and 'share' in request.data:
-            # The people of a new vendor get their first passwords at once. Rows from Excel come without `share`. The row stays saved when the mail does not go.
+            # The people of a new vendor get their first passwords at once. The row stays saved when the mail does not go.
             try:
                 mail = send_password(saved[0].code, request.data['share'])
             except Refused as error:

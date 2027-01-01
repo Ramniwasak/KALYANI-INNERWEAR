@@ -32,6 +32,8 @@ interface Props<T> {
   cols: Col<T>[]
   id: (row: T, index: number) => string
   empty: string
+  /** Shows search, print and Excel on a short list too. */
+  tools?: boolean
   /** Name of the list, for Excel. */
   name: string
   action?: (row: T) => ReactNode
@@ -54,7 +56,7 @@ const PRINT_MAX = 2000
 const text = (v: Value | undefined, date?: boolean) => v === null || v === undefined || v === '' ? '' : date || (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v)) ? showDate(String(v)) : typeof v === 'number' ? showNum(v) : v
 
 /** The table of every data page: search, sort, filter, pages, columns, Excel and print. */
-export function DataTable<T>({ rows, cols, id, empty, name, action, onOpen, wide, start, unit, bad }: Props<T>) {
+export function DataTable<T>({ rows, cols, id, empty, name, action, onOpen, wide, start, unit, bad, tools }: Props<T>) {
   const [filters, setFilters] = useState<Filters>(start ?? noFilters)
   const [sort, setSort] = useState<Sort>()
   const [hidden, setHidden] = useState<string[]>([])
@@ -98,7 +100,7 @@ export function DataTable<T>({ rows, cols, id, empty, name, action, onOpen, wide
   if (!rows.length) return <p className="empty">{empty}</p>
   return (
     <div className="data">
-      {(rows.length > FEW || on > 0 || filters.find) && <div className="toolbar">
+      {(tools || rows.length > FEW || on > 0 || filters.find) && <div className="toolbar">
         <OutlinedInput size="small" className="find" value={filters.find} onChange={e => change({ find: e.target.value })} placeholder="Search in this list" slotProps={{ input: { 'aria-label': `Search in ${name}` } }}
           startAdornment={<InputAdornment position="start"><Search size={18} /></InputAdornment>} />
         {(boxes.length > 0 || date) && <Btn icon={<SlidersHorizontal size={18} />} pressed={panel} onClick={() => setPanel(!panel)}>Filter{on > 0 && ` (${on})`}</Btn>}

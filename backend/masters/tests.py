@@ -142,7 +142,8 @@ class MasterTests(TestCase):
         self.assertEqual((code, [(r['id'], r['colour']) for r in data['rows']]), (200, [('item-0001', 'colour1'), ('item-0002', 'colour2'), ('item-0003', '')]))
         for again in ('colour1', ''):
             self.assertIn('Already in this master', self.save('item', {**same, 'name': 't2 12d', 'colour': again})[1]['message'])
-        self.assertEqual(self.save('item', {**same, 'name': 'New', 'colour': 'colour1'}, {**same, 'colour': 'colour2'})[1]['message'], 'T2 12D, colour two: Already in this master. Nothing was saved.')
+        pink, = self.save('colour', {'name': 'Pink'})[1]['rows']
+        self.assertEqual(self.save('item', {**same, 'colour': pink['id']}, {**same, 'colour': 'colour2'})[1]['message'], 'T2 12D, colour two: Already in this master. Nothing was saved.')
         self.assertEqual(Item.objects.filter(name='New').count(), 0)
 
     def test_the_three_levels_fit_together(self):
@@ -215,8 +216,8 @@ class MasterTests(TestCase):
 
     def test_barcode_follows_its_parts_but_a_typed_one_stays(self):
         self.copy()
-        colours = self.save('colour', {'name': 'Black'}, {'name': 'Red'})[1]['rows']
-        cups = self.save('cup', {'name': 'B'}, {'name': 'C'})[1]['rows']
+        colours = [self.save('colour', {'name': n})[1]['rows'][0] for n in ('Black', 'Red')]
+        cups = [self.save('cup', {'name': n})[1]['rows'][0] for n in ('B', 'C')]
         self.assertEqual([r['id'] for r in colours + cups], ['001', '002', '01', '02'])
         a, b, c = self.save('article', self.article(cup='02', colour='001', size='32'), self.article(cup='02', colour='001', size='34', barcode='8901'),
                             self.article(cup='', colour='001', size='xl'))[1]['rows']
@@ -234,7 +235,8 @@ class MasterTests(TestCase):
         for master, code, name in (('colour', 'colour-0003', 'Black'), ('cup', 'cup-0002', 'B')):
             self.save(master, {'name': name})
             MASTERS[master].objects.filter(name=name).update(code=code)
-        self.save('article', self.article(colour='colour-0003', cup='cup-0002', size='32'), self.article(colour='colour-0003', cup='cup-0002', size='S', name='SONA', barcode='x'))
+        self.save('article', self.article(colour='colour-0003', cup='cup-0002', size='32'))
+        self.save('article', self.article(colour='colour-0003', cup='cup-0002', size='S', name='SONA', barcode='x'))
         table = MASTERS['article'].objects.exclude(pk='a1').order_by('code')
         for row, bar in zip(table, ('2900000000018', '2900000000019')):  # the second has no right check digit: typed
             table.filter(pk=row.pk).update(articleCode='', itemCode='A0001', barcode=bar)
@@ -246,14 +248,22 @@ class MasterTests(TestCase):
         self.assertEqual(sorted(MASTERS['colour'].objects.values_list('code', flat=True)), ['003', '004', '005'])
         self.assertEqual(MASTERS['article'].objects.get(pk='a1').barcode, '100103004')
 
-    def test_upload_is_all_or_nothing(self):
+    def test_no_list_from_excel(self):
         self.copy()
-        code, data = self.save('colour', {'name': 'Pink'}, {'name': 'colour ONE'})
-        self.assertEqual((code, data['message']), (400, 'colour ONE: Already in this master. Nothing was saved.'))
-        self.assertEqual(len(self.send('')[1]['masters']['colour']), 2)
-        code, data = self.save('colour', {'name': 'Pink'}, {'name': 'Blue'}, {'id': 'colour1', 'name': 'Sky'}, {'id': 'colour2', 'name': 'colour two'})
-        self.assertEqual([r['id'] for r in data['rows']], ['001', '002', 'colour1'])
-        self.assertEqual([r['id'] for r in self.send('')[1]['masters']['item']], ['i1', 'i10'])
+        before = self.send('')[1]['masters']
+        for master, *rows in (
+                ('colour', {'name': 'Pink'}, {'name': 'Blue'}),
+                ('colour', {'id': 'colour1', 'name': 'Sky'}, {'id': 'colour2', 'name': 'Blue'}),
+                ('item', *({'name': n, 'category': 'category1', 'unit': 'unit1'} for n in ('Net', 'Lace'))),
+                ('item', *({**r, 'gsm': '90'} for r in before['item'])),
+                ('article', self.article(), self.article(name='SONA'))):
+            code, data = self.save(master, *rows)
+            self.assertEqual((code, 'cannot be uploaded' in data['message']), (400, True), data)
+        self.assertEqual(self.send('')[1]['masters'], before)
+        # One article with a new name, and the same prices on its other lines
+        a, b = self.save('article', self.article(), self.article(colour='colour2'))[1]['rows']
+        code, data = self.save('article', a | {'name': 'NOVA 2', 'mrp': '9'}, b | {'mrp': '9'})
+        self.assertEqual((code, {(r['name'], r['mrp']) for r in data['rows']}), (200, {('NOVA 2', '9')}), data)
 
     def test_vendor_password_is_never_shown_or_kept_as_text(self):
         self.copy()
