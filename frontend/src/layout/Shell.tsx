@@ -8,18 +8,18 @@ import MenuItem from '@mui/material/MenuItem'
 import OutlinedInput from '@mui/material/OutlinedInput'
 import Tooltip from '@mui/material/Tooltip'
 import useMediaQuery from '@mui/material/useMediaQuery'
-import { Bell, BookOpen, ChevronDown, Clock, House, Layers, ListTodo, LogOut, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, ScanBarcode, Search, Star, Users, X } from 'lucide-react'
+import { Bell, BookOpen, ChevronDown, Clock, House, Layers, ListTodo, LogOut, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, ScanBarcode, Search, Smartphone, Star, Users, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useFiles } from '../api/files'
 import { resetSample, useData, useMasters } from '../api/store'
-import { WIDE } from '../app/tokens'
+import { ANDROID_APP, WIDE } from '../app/tokens'
 import { Btn, PopUp, ReadLine, ToastBox } from '../components/kit'
 import { usePerson } from '../login/Gate'
 import logo from '../login/logo.png'
 import { ChatButton, ChatPanel } from '../modules/chat/ChatPanel'
 import { alertsOf } from '../modules/dashboard/alerts'
-import { choose, HOME, placeOf, PLACES, shown, TASKS, type Place } from '../navigation/modules'
+import { choose, placeOf, PLACES, shown, START, TASKS, type Place } from '../navigation/modules'
 import { search, type Hit } from './search'
 import { ModuleTree, Sidebar } from './Sidebar'
 import { closePage, mayLeave, setSideMenu, useQuestion, useWorkspace, visit } from './workspace'
@@ -28,6 +28,9 @@ import { closePage, mayLeave, setSideMenu, useQuestion, useWorkspace, visit } fr
 interface InstallEvent extends Event { prompt: () => Promise<unknown> }
 let install: InstallEvent | null = null
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e as InstallEvent })
+
+/** The browser of an Android phone. The app itself has another name (android/). */
+const ANDROID = /Mozilla.*Android/.test(navigator.userAgent)
 
 const GlobalSearch = ({ onDone, auto }: { onDone?: () => void; auto?: boolean }) => {
   const s = useData()
@@ -69,6 +72,7 @@ const Profile = () => {
       <li className="profile-name" role="presentation"><b>{person.user}</b><small>{person.admin ? 'Main admin' : 'User'}</small></li>
       <MenuItem component={Link} to="/guide" onClick={close}><BookOpen size={18} />Guide</MenuItem>
       {shown('/users') && <MenuItem component={Link} to="/users" onClick={close}><Users size={18} />Manage users</MenuItem>}
+      {ANDROID && <MenuItem component="a" href={ANDROID_APP} onClick={close}><Smartphone size={18} />Get the Android app</MenuItem>}
       {install && <MenuItem onClick={() => { install!.prompt(); install = null; close() }}>Install as an app</MenuItem>}
       {shown('/stitching') && <MenuItem component={Link} to="/vendor" onClick={close}>Vendor login</MenuItem>}
       {shown('/') && <MenuItem onClick={() => { close(); setReset(true) }}>Reset sample data</MenuItem>}
@@ -106,7 +110,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
   const alerts = useMemo(() => (shown('/notifications') ? alertsOf(s) : []), [s])
   const waiting = useMemo(() => TASKS.reduce((n, t) => n + t.page.count!(s), 0), [s])
 
-  useLayoutEffect(() => { if (now) visit(pathname, query) }, [now, pathname, query])
+  useLayoutEffect(() => { if (now && now !== START) visit(pathname, query) }, [now, pathname, query])
   // Each open page keeps its own scroll position.
   useLayoutEffect(() => {
     const places = scroll.current
@@ -132,7 +136,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
       <div className="work">
         <header className="topbar">
           {room && <Tooltip title={w.sideMenu ? 'Make the menu small' : 'Show the menu'}><IconButton aria-label="Menu at the left" aria-expanded={w.sideMenu} onClick={() => setSideMenu(!w.sideMenu)}>{w.sideMenu ? <PanelLeftClose size={20} /> : <PanelLeftOpen size={20} />}</IconButton></Tooltip>}
-          <Link to={HOME} className="phone-only bar-logo" aria-label="Kalyani Production, first page"><img src={logo} width="442" height="198" alt="" /></Link>
+          <Link to={START.page.path} className="phone-only bar-logo" aria-label="Kalyani Production, first page"><img src={logo} width="442" height="198" alt="" /></Link>
           {now && <Crumbs at={now} />}
           <div className="top-icons">
             <Tooltip title="Search a page or vendor (Ctrl + K)"><IconButton aria-label="Search" onClick={() => setFinding(true)}><Search size={20} /></IconButton></Tooltip>
@@ -150,7 +154,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
         <main ref={main} tabIndex={-1}>{children}</main>
       </div>
       <nav className="bottom-bar phone-only" aria-label="Bottom bar">
-        <Link to={HOME} aria-current={pathname === HOME ? 'page' : undefined}><House size={20} />Home</Link>
+        <Link to={START.page.path} aria-current={now === START ? 'page' : undefined}><House size={20} />Home</Link>
         {shown('/pending') && <Link to="/pending" aria-current={pathname === '/pending' ? 'page' : undefined}><Badge badgeContent={waiting} color="primary" max={99}><ListTodo size={20} /></Badge>Pending</Link>}
         {SCAN_PAGES.every(shown) && <ScanMenu />}
         <button aria-expanded={sheet === 'open'} onClick={() => setSheet('open')}><Layers size={20} />Open</button>

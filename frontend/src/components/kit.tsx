@@ -17,7 +17,7 @@ import { report } from '../domain/reports'
 import { NO_SIZE, type Qty, type Row, type Sku, type State } from '../domain/types'
 import { mayLeave, setDirty, toggleFavourite, useWorkspace } from '../layout/workspace'
 import { useReading } from '../login/server'
-import { placeOf, shown, tabsOf } from '../navigation/modules'
+import { placeOf, shown, START, tabsOf } from '../navigation/modules'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const showDate = (iso: string | undefined | null): string => {
@@ -113,7 +113,7 @@ export const Page = ({ title, about, action, children }: { title?: string; about
         <header className="page-head">
           <div className="page-title">
             <h1>{heading}</h1>
-            {at && <Tooltip title={star ? 'Remove from favourites' : 'Add to favourites'}><IconButton aria-label="Favourite" aria-pressed={star} onClick={() => toggleFavourite(pathname)}><Star size={18} fill={star ? 'currentColor' : 'none'} /></IconButton></Tooltip>}
+            {at && at !== START && <Tooltip title={star ? 'Remove from favourites' : 'Add to favourites'}><IconButton aria-label="Favourite" aria-pressed={star} onClick={() => toggleFavourite(pathname)}><Star size={18} fill={star ? 'currentColor' : 'none'} /></IconButton></Tooltip>}
             {about && <Tooltip title="About this page"><IconButton aria-label="About this page" aria-expanded={info} onClick={() => setInfo(!info)}><Info size={18} /></IconButton></Tooltip>}
           </div>
           {action && <div className="actions">{action}</div>}

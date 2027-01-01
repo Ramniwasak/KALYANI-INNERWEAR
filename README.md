@@ -15,6 +15,7 @@ This repository is public. Never put real business data, passwords, keys or a da
 | `frontend/` | Screens: React, TypeScript, Vite, Material UI. More in [its README](frontend/README.md) |
 | `backend/` | Server: Django REST, PostgreSQL. It also hands out the built screens |
 | `sql/tables.sql` | The 36 MySQL tables as SQL, only for reading. Make it again when a table changes |
+| `android/` | The Android app, in its own section. More in [its README](android/README.md) |
 | `laptop/` | Makes a folder that runs on one Windows computer for testing, with nothing to install |
 | `Dockerfile`, `render.yaml` | For the cloud server |
 
@@ -52,7 +53,8 @@ One design for every page, so that a new screen looks like the others. Use these
 
 - **Colours and sizes** are only in `frontend/src/app/tokens.ts`. Spaces are steps of 4 and 8, a button or box is 36 px high and a line of a list 42 px.
 - **Around the page** (`layout/`): the menu at the left (248 px, or 64 px with only icons; always icons below 1100 px), the top bar with the path, search (Ctrl + K), favourites, last pages and Profile, and the open pages as tabs. Below 800 px the menu moves to a bar at the bottom.
-- **A list** is always `components/DataTable.tsx`: search, sort, filter, columns, print, Excel, pages and a fixed head. `quick` gives buttons for one column above the list, `tick` lets the user choose lines to print or download. On a phone each line becomes a card.
+- **Home on a phone** (`modules/start/`): one big button for every page the person may open. On a computer the first page opens in place of it.
+- **A list** is always `components/DataTable.tsx`: search, sort, filter, columns, print, Excel, pages and a fixed head. `quick` gives buttons for one column above the list, `tick` lets the user choose lines to print or download. On a phone each line becomes a card, and a press anywhere on it opens the record.
 - **A form** is `FormView` with `Section` and `Field` from `components/kit.tsx`. `need` puts the red star; a check that returns the `key` of a field shows its message under that field. Cancel and Save stand at the bottom right, and a master with few fields opens in a small box.
 - **States**: `Status`, `Empty`, `Steps`, `LoadError` (with Try again, and above the old list when only the refresh failed) and the short message at the bottom, all in `kit.tsx`. No button may be there without work behind it.
 - **Waiting**: no empty page and no "Loading" alone. `components/wait.tsx` has gray bars in the shape of what comes, and a `DataTable` whose `rows` are not there yet shows them by itself. A button that works gets `busy`. Nothing waits longer than the server needs.

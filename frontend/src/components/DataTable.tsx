@@ -7,6 +7,7 @@ import TableSortLabel from '@mui/material/TableSortLabel'
 import { ChevronLeft, ChevronRight, Columns3, Download, Printer, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { say } from '../api/store'
+import { PHONE } from '../app/tokens'
 import { today } from '../domain/actions'
 import { distinct, noFilters, pickRows, type Filters, type Sort, type Value } from '../domain/table'
 import { downloadExcel } from './excel'
@@ -160,7 +161,7 @@ export function DataTable<T>({ rows: given, cols, id, empty, name, action, onOpe
               {withTicks && <td className="tick"><Bar w={16} h={16} /></td>}
               {shown.map((c, k) => <td key={c.label} data-label={c.label} className={c.num ? 'num' : ''}><Bar w={barWidth(r, k)} /></td>)}
               {action && <td className="row-action"><Bar w={88} /></td>}
-            </tr>)}</tbody> : <tbody key="rows">{visible.map((r, i) => <tr key={id(r, i)} className={ticked.has(id(r, i)) ? 'on' : undefined}>
+            </tr>)}</tbody> : <tbody key="rows">{visible.map((r, i) => <tr key={id(r, i)} className={ticked.has(id(r, i)) ? 'on' : undefined} onClick={onOpen && (e => { if (matchMedia(PHONE).matches && !wide && !(e.target as Element).closest('button, a, input, label, .row-action')) onOpen(r) })}>
               {withTicks && <td className="tick"><Checkbox size="small" checked={ticked.has(id(r, i))} onChange={e => mark([r], e.target.checked)} slotProps={{ input: { 'aria-label': `Tick line ${at * size + i + 1}` } }} /></td>}
               {shown.map((c, k) => {
                 const inside = c.cell ? c.cell(r) : text(c.val?.(r), c.date)

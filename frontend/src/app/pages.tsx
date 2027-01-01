@@ -2,7 +2,7 @@ import type { ComponentType } from 'react'
 import { FromFg, ToConfirm } from '../components/notes'
 import { Page } from '../components/kit'
 import { part } from '../components/lazy'
-import { ListWait } from '../components/wait'
+import { ListWait, TextWait } from '../components/wait'
 import { ALL_MODULES, PLACES, placesOf, shown } from '../navigation/modules'
 
 /** The browser gets each group of pages only when one of them is opened. */
@@ -23,6 +23,7 @@ const store = () => import('../modules/store')
 const files = () => import('../modules/reports/files')
 const users = () => import('../login/Users')
 const guide = () => import('../modules/guide/guide')
+const start = () => import('../modules/start/start')
 
 const SentOut = part(packing, m => m.SentOut, <ListWait />)
 const StockTransfer = () => <Page about="Goods scanned out from WIP, and what the main godown received."><SentOut /></Page>
@@ -35,7 +36,7 @@ const SCREENS: Record<string, ComponentType> = {
   '/qc': part(qc, m => m.QC), '/approval': part(qc, m => m.Approval), '/rejected': part(qc, m => m.Rejected),
   '/store/gate': part(store, m => m.GateEntry), '/store/mr': part(store, m => m.MaterialReceipt), '/store/qc': part(store, m => m.QcCheck), '/store/rejected': part(store, m => m.QcRejected), '/store/stock': part(store, m => m.StockPage), '/store/ledger': part(store, m => m.StockLedger), '/store/issue': part(store, m => m.MaterialIssue), '/store/scan': part(store, m => m.ScanAtCutting), '/store/return': part(store, m => m.ProductionReturns),
   '/wip-stock': part(stock, m => m.WipStock), '/main-stock': part(stock, m => m.MainStock), '/dispatch-stock': part(stock, m => m.DispatchStock), '/stock-transfer': StockTransfer,
-  '/wip': part(packing, m => m.Wip), '/scan-out': part(packing, m => m.ScanOut), '/dispatched': FromFg, '/files': part(files, m => m.FilesPage), '/users': part(users, m => m.Users), '/guide': part(guide, m => m.GuidePage),
+  '/wip': part(packing, m => m.Wip), '/scan-out': part(packing, m => m.ScanOut), '/dispatched': FromFg, '/files': part(files, m => m.FilesPage), '/users': part(users, m => m.Users), '/start': part(start, m => m.Start, <TextWait lines={6} />), '/guide': part(guide, m => m.GuidePage),
 }
 /** When the browser has nothing to do, it gets the pages of the menu, so that the first press on one does not wait. */
 export const prepare = () => {

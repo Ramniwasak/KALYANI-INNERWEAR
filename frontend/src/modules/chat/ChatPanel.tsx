@@ -9,7 +9,8 @@ import { Btn, LoadError } from '../../components/kit'
 import { Bar, Waiting } from '../../components/wait'
 import { why } from '../../login/server'
 import { isPhoto } from './documents'
-import { Avatar, Close, dayName, PHONE, time } from './parts'
+import { PHONE } from '../../app/tokens'
+import { Avatar, Close, dayName, time } from './parts'
 import { RoomView } from './Room'
 
 /** The button in the top bar. It also keeps the line for new messages open, as long as somebody is logged in. */

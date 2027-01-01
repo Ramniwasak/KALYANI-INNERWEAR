@@ -26,5 +26,9 @@ export const tokens = {
 
 /** From this width on the menu at the left can be open; below it only its icons are there. Phones are 800 and below, as in styles.css. */
 export const WIDE = '(min-width: 1100px)'
+export const PHONE = '(max-width: 800px)'
+
+/** The Android app (folder android/ of the repository). It is on the web page, also when the server is a laptop. */
+export const ANDROID_APP = 'https://ramniwasak.github.io/KALYANI-INNERWEAR/android/download/Kalyani.apk'
 
 export const cssVariables = { ':root': Object.fromEntries(Object.entries(tokens).map(([k, v]) => [`--${k}`, v])) }

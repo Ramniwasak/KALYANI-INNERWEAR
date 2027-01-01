@@ -3,7 +3,7 @@ import { MASTERS } from '../domain/masters'
 import { REPORTS } from '../domain/reports'
 import { search } from '../layout/search'
 import { sampleState } from '../sample/sample'
-import { linesOf, tabsOf, placeOf, ALL_MODULES, FLOW_ORDER, HOME, MODULES, placesOf, PLACES, SHEETS, can, setRights, shown, TASKS } from './modules'
+import { linesOf, tabsOf, placeOf, ALL_MODULES, FLOW_ORDER, HOME, MODULES, placesOf, PLACES, SHEETS, can, setRights, shown, START, TASKS } from './modules'
 
 const ALL = placesOf(ALL_MODULES)
 
@@ -49,4 +49,9 @@ describe('module list', () => {
     setRights({ admin: true, rights: {} })
     expect(PLACES.length).toBe(SHEETS.length + 3 + 9)
   })
+})
+
+it('Home of a phone is a place of its own, without a right and not in the menu', () => {
+  expect(placeOf(START.page.path)).toBe(START)
+  expect(PLACES).not.toContain(START)
 })

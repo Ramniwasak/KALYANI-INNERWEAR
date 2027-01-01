@@ -16,7 +16,8 @@ import { api, why } from '../../login/server'
 import { shown } from '../../navigation/modules'
 import { MarkPo } from './MarkPo'
 import { DocCard, FILES, isPhoto, Photo, SendDoc } from './documents'
-import { Avatar, Close, dayName, dayOf, PHONE, time } from './parts'
+import { PHONE } from '../../app/tokens'
+import { Avatar, Close, dayName, dayOf, time } from './parts'
 
 export const RoomView = ({ room, me }: { room: Room; me: string }) => {
   const { chats } = useChat()
