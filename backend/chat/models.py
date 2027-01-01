@@ -8,7 +8,9 @@ from django.db import models
 from masters.models import Vendor, link, saved_by, text
 from purchase.models import PurchaseOrder
 
-PRIVATE, PO_VENDOR, PO_TEAM = 'Private', 'PO vendor', 'PO team'
+PO_VENDOR = 'PO vendor'
+#: Until version 41 there were also chats between two users and inside the office. Their rows stay, and people.py opens none of them
+PRIVATE, PO_TEAM = 'Private', 'PO team'
 #: A file that is only part of a chat and goes with it. Every other kind is a business record and stays
 CHAT_FILE = 'Chat file'
 KINDS = ('Invoice', 'Purchase order', 'Delivery challan', 'Gate entry', 'GRN', 'QC report', 'Material specification', 'Quotation', 'Photo', 'Other document')
@@ -20,7 +22,7 @@ def person(column='person', **more):
 
 
 class Chat(models.Model):
-    """`PO vendor` is seen by the office and that one vendor, `PO team` only by the office."""
+    """The chat of a PO with its vendor, seen by the office and that one vendor."""
     kind = models.CharField(max_length=20)
     key = models.CharField(max_length=340, unique=True, db_column='chat_key')  # so that two people who start it at once get the same one
     order = models.ForeignKey(PurchaseOrder, models.PROTECT, related_name='+', null=True, db_constraint=False, db_column='order_no')
@@ -70,7 +72,7 @@ class Document(models.Model):
 class DocumentLink(models.Model):
     """Where a document belongs. One document can stand at a gate entry and at its PO without a second copy."""
     document = models.ForeignKey(Document, models.CASCADE, related_name='links', db_constraint=False, db_column='document_id', db_index=False)
-    page = models.CharField(max_length=10)  # po, gate, mr ... (PAGES in people.py), or chat for a private chat
+    page = models.CharField(max_length=10)  # po, gate, mr ... (PAGES in people.py)
     code = models.CharField(max_length=20, db_column='record_no')
 
     class Meta:

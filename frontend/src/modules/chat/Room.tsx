@@ -6,7 +6,7 @@ import Tooltip from '@mui/material/Tooltip'
 import { ArrowDown, ArrowLeft, Bookmark, Check, CheckCheck, ChevronDown, Clock, Copy, Paperclip, Reply, SendHorizontal, Smile, X } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type TouchEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { closeRoom, draftKey, dropWaiting, keepDraft, now, olderMessages, openRoom, readRoom, readSoon, sendAgain, sendNow, showPanel, typing, useChat, type Message, type Quote, type Room, type RoomHead, type Waiting as Unsent } from '../../api/chat'
+import { closeRoom, draftKey, dropWaiting, keepDraft, now, olderMessages, readRoom, readSoon, sendAgain, sendNow, showPanel, typing, useChat, type Message, type Quote, type Room, type RoomHead, type Waiting as Unsent } from '../../api/chat'
 import { say } from '../../api/store'
 import { LoadError, Status } from '../../components/kit'
 import { Bar, Waiting } from '../../components/wait'
@@ -22,8 +22,7 @@ export const RoomView = ({ room, me }: { room: Room; me: string }) => {
   const { chats } = useChat()
   const { head, messages, error, target } = room, office = me.startsWith('u:')
   const row = 'id' in target ? chats.find(c => c.id === target.id) : undefined // its name is known before the chat itself has come
-  const at = head ?? row, title = at?.title ?? ('order' in target ? target.order : 'to' in target ? target.to : 'Chat')
-  const kind = at?.kind ?? ('to' in target ? 'Private' : 'order' in target && target.side === 'team' ? 'PO team' : 'PO vendor')
+  const at = head ?? row, title = at?.title ?? ('order' in target ? target.order : 'Chat')
   const [reply, setReply] = useState<Quote>()
   const [file, setFile] = useState<File>()
   const [over, setOver] = useState(false)
@@ -33,21 +32,17 @@ export const RoomView = ({ room, me }: { room: Room; me: string }) => {
   return <div className="chat-room" onDragOver={e => { if (may && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) }} onDrop={drop}>
     <header>
       <IconButton aria-label="Back to all chats" onClick={closeRoom}><ArrowLeft size={20} /></IconButton>
-      <Avatar name={kind === 'PO vendor' && office ? at?.vendor || title : title} kind={kind} order={!office} />
+      <Avatar name={office ? at?.vendor || title : title} order={!office} />
       <div className="chat-title"><h2>{title}</h2>
-        <small role="status" className={room.typing ? 'online' : ''}>{room.typing ? `${room.typing} is typing…` : head && [kind === 'PO vendor' && (office ? head.vendor : 'Kalyani'), kind === 'PO team' ? 'Office only' : head.online ? 'Online' : 'Not online'].filter(Boolean).join(' · ')}</small></div>
+        <small role="status" className={room.typing ? 'online' : ''}>{room.typing ? `${room.typing} is typing…` : head && `${office ? head.vendor : 'Kalyani'} · ${head.online ? 'Online' : 'Not online'}`}</small></div>
       <Close />
     </header>
-    {head && kind !== 'Private' && office && <nav className="chat-sides" aria-label="Who reads it">
-      <button aria-pressed={kind === 'PO vendor'} onClick={() => openRoom({ order: head.order, side: 'vendor' })}>With vendor</button>
-      <button aria-pressed={kind === 'PO team'} onClick={() => openRoom({ order: head.order, side: 'team' })}>Office only</button>
-    </nav>}
-    {head?.order && <PoHead head={head} office={office} />}
+    {head && <PoHead head={head} office={office} />}
     {error && <LoadError error={error} old={messages.length > 0} loading={false} retry={readRoom} />}
     {!head && !error ? <div className="chat-log"><Waiting className="text-wait chat-wait">{[50, 70, 40, 64, 52].map((w, i) => <Bar key={i} w={`${w}%`} h={34} />)}</Waiting></div> : <Log room={room} me={me} onReply={may ? answer : undefined} />}
     {head && (may ? <Write room={room} reply={reply} me={me} onReply={setReply} onFile={setFile} /> : <p className="chat-closed">{head.why}</p>)}
     {over && <p className="chat-drop">Leave the file here</p>}
-    {file && head && <SendDoc file={file} inChat={head.kind} onSend={(text, f) => { sendNow(text, reply, f); setReply(undefined) }} onClose={() => setFile(undefined)} />}
+    {file && head && <SendDoc file={file} inChat onSend={(text, f) => { sendNow(text, reply, f); setReply(undefined) }} onClose={() => setFile(undefined)} />}
   </div>
 }
 
@@ -58,9 +53,9 @@ const PoHead = ({ head, office }: { head: RoomHead; office: boolean }) => {
     <div className="chat-row"><Status tone={head.status === 'Destroyed' ? 'bad' : head.status === 'Completed' ? 'good' : head.status.includes('pending') ? 'wait' : 'plain'}>{head.status}</Status>
       {head.hold && <Status tone="bad">Legal hold</Status>}<span className="chat-grow" />
       {office && shown('/po') && <Link to={`/po?open=${encodeURIComponent(head.order)}`} onClick={() => { if (matchMedia(PHONE).matches) showPanel(false) }}>Open PO</Link>}
-      {(head.mayMark || head.mayHold) && head.kind === 'PO vendor' && head.purchaser && <button className="link" onClick={() => setMarking(true)}>Dispute or hold</button>}</div>
+      {(head.mayMark || head.mayHold) && head.purchaser && <button className="link" onClick={() => setMarking(true)}>Dispute or hold</button>}</div>
     {!!head.lines?.length && <details><summary>{head.lines.length} {head.lines.length === 1 ? 'item' : 'items'}{office && head.purchaser && `, purchaser ${head.purchaser}`}</summary><ul>{head.lines.map((l, i) => <li key={i}>{withColour(l.name, l.colour)}: {showQty(l.qty)} {l.unit}</li>)}</ul></details>}
-    {head.kind === 'PO team' ? <small>Only the office reads this. The vendor never sees it.</small> : office && <small>{head.vendor} reads this chat.</small>}
+    {office && <small>{head.vendor} reads this chat.</small>}
     {head.deleteOn && <small>This chat will be deleted on <b>{dayOf(head.deleteOn)}</b>. Invoices and other documents stay.</small>}
     {head.deleted && <small>The chat of this PO was deleted on {dayOf(head.deleted)}, after the PO was completed.</small>}
     {marking && <MarkPo head={head} onClose={() => setMarking(false)} />}
@@ -110,7 +105,7 @@ const Log = ({ room, me, onReply }: { room: Room; me: string; onReply?: (m: Mess
       return <div key={x.key} className={start ? 'chat-line start' : 'chat-line'}>
         {day && <p className="chat-day"><span>{dayName(x.on)}</span></p>}
         {!!newFrom && x.m?.id === newFrom && <p className="chat-new"><span>New messages</span></p>}
-        <Bubble m={x.m} w={x.w} me={me} mine={x.from === me} come={!x.m || x.m.id > first} named={start && x.from !== me && head?.kind !== 'Private'} seen={!!x.m && x.m.id <= (head?.seen ?? 0)} keep={!!head?.mayMark} onReply={onReply} onFind={find} />
+        <Bubble m={x.m} w={x.w} me={me} mine={x.from === me} come={!x.m || x.m.id > first} named={start && x.from !== me} seen={!!x.m && x.m.id <= (head?.seen ?? 0)} keep={!!head?.mayMark} onReply={onReply} onFind={find} />
       </div>
     })}
   </div></div>

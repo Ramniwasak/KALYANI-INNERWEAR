@@ -1,7 +1,7 @@
 """Who somebody is, and which chats and documents this person may see. Asked again at every call.
 
-Private chat: only its two people. The chat with a vendor: that vendor, while the PO is in the vendor login, and users who may
-view Purchase order. The chat of the team: only those users. A document follows the record it belongs to.
+The chat of a PO: its vendor, while the PO is in the vendor login, and users who may view Purchase order. Users do not write to each
+other. A document follows the record it belongs to.
 """
 from functools import cached_property
 
@@ -15,7 +15,7 @@ from accounts.vendors import vendor_of
 from purchase.models import APPROVED, SENT, PurchaseOrder
 
 from .lifecycle import ENDED, Status
-from .models import PO_TEAM, PO_VENDOR, PRIVATE, REMOVED, Chat, Document, Member
+from .models import PO_VENDOR, REMOVED, Chat, Document, Member
 
 PO = '/po'
 #: How a link names a record -> the page whose rights count
@@ -56,9 +56,9 @@ class ChatBase(Base):
     permission_classes = [Somebody]
 
 
-def same_side(kind, a, b):
-    """In the chat with a vendor there are two sides. Everywhere else each person is one."""
-    return a[:2] == b[:2] if kind == PO_VENDOR else a == b
+def same_side(a, b):
+    """A chat has two sides: the office and the vendor."""
+    return a[:2] == b[:2]
 
 
 NOT_YOURS = 'This chat is not there, or you may not see it.'
@@ -67,8 +67,8 @@ NOT_YOURS = 'This chat is not there, or you may not see it.'
 class Room:
     """One chat as one person sees it. A chat of a PO is a row only from its first message on."""
 
-    def __init__(self, me, chat, order=None):
-        self.me, self.chat, self.order, self.kind = me, chat, order, chat.kind
+    def __init__(self, me, chat):
+        self.me, self.chat, self.order = me, chat, chat.order
 
     @cached_property
     def status(self):
@@ -81,34 +81,25 @@ class Room:
     @cached_property
     def closed(self):
         """Why nobody can write here now, or blank."""
-        if self.kind == PRIVATE:
-            other = next(iter(self.others))
-            return '' if User.objects.filter(username=other[2:], is_active=True).exists() else f'{other[2:]} cannot log in any more.'
         if self.status.name in ENDED:
             return 'This PO is completed. The chat can only be read.' if self.status.name != 'Destroyed' else 'This PO is destroyed. The chat can only be read.'
-        if self.kind == PO_VENDOR:
-            if self.chat.vendor_id != self.order.vendor_id:
-                return f'The PO is with {self.order.vendor_id} now.'
-            if self.order.status not in (APPROVED, SENT):
-                return 'The vendor sees this PO, and this chat, after the PO is approved.'
-            if self.me.user and not self.me.writes_po:
-                return 'To write to the vendor you need the right Add or Update on Purchase order.'
+        if self.chat.vendor_id != self.order.vendor_id:
+            return f'The PO is with {self.order.vendor_id} now.'
+        if self.order.status not in (APPROVED, SENT):
+            return 'The vendor sees this PO, and this chat, after the PO is approved.'
+        if self.me.user and not self.me.writes_po:
+            return 'To write to the vendor you need the right Add or Update on Purchase order.'
         return ''
 
     @cached_property
     def others(self):
         """The people at the other side. For a chat that is not written yet: those who will get the first message."""
-        if self.kind == PRIVATE:
-            return {f'u:{n}' for n in self.chat.key.split(':', 1)[1].split('|')} - {self.me.key}
         there = {p for p, _ in self.members} or self.first_members()
-        return {p for p in there if not same_side(self.kind, p, self.me.key)}
+        return {p for p in there if not same_side(p, self.me.key)}
 
     def first_members(self):
         """The purchaser, who approved it, and the people of the vendor."""
-        if self.kind == PRIVATE:
-            return self.others | {self.me.key}
-        office = {f'u:{n}' for n in (self.order.made_by, self.order.approved_by) if n}
-        return office | (vendor_people(self.chat.vendor) if self.kind == PO_VENDOR else set())
+        return {f'u:{n}' for n in (self.order.made_by, self.order.approved_by) if n} | vendor_people(self.chat.vendor)
 
 
 def vendor_people(vendor):
@@ -117,40 +108,32 @@ def vendor_people(vendor):
 
 def room_of(me, chat):
     """The chat, when this person may see it."""
-    if chat.kind == PRIVATE:
-        if me.user is None or me.user.get_username() not in chat.key.split(':', 1)[1].split('|'):
-            raise Refused(NOT_YOURS)
-        return Room(me, chat)
+    if chat.kind != PO_VENDOR:
+        raise Refused(NOT_YOURS)
     order = chat.order
     if me.vendor:
-        fine = chat.kind == PO_VENDOR and chat.vendor_id == me.vendor.name == order.vendor_id and order.status in (APPROVED, SENT)
+        fine = chat.vendor_id == me.vendor.name == order.vendor_id and order.status in (APPROVED, SENT)
     else:
         fine = me.may(PO)
     if not fine:
         raise Refused(NOT_YOURS)
-    return Room(me, chat, order)
+    return Room(me, chat)
 
 
 def find_room(me, given):
-    """By the number of the chat, by its PO (`order`, and `side` team or vendor), or by the other user (`to`)."""
-    chats = Chat.objects.select_related('order', 'vendor')
+    """By the number of the chat, or by its PO (`order`)."""
+    # A page of version 41 that is still open somewhere: what was meant for the office must never go to the vendor
+    if given.get('side') == 'team':
+        raise Refused('The chat of the office was taken away. Load the page again.')
+    chats = Chat.objects.filter(kind=PO_VENDOR).select_related('order', 'vendor')
     if given.get('id'):
         chat = chats.filter(pk=number(given['id'])).first()
-        if chat is None:
-            raise Refused(NOT_YOURS)
-    elif given.get('order'):
-        order = PurchaseOrder.objects.select_related('vendor').filter(code=str(given['order'])).first()
-        if order is None:
-            raise Refused(NOT_YOURS)
-        vendor = None if me.user and given.get('side') == 'team' else order.vendor
-        key = f'po:{order.code}:' + (f'vendor:{vendor.code}' if vendor else 'team')
-        chat = chats.filter(key=key).first() or Chat(kind=PO_VENDOR if vendor else PO_TEAM, key=key, order=order, vendor=vendor)
     else:
-        to = str(given.get('to') or '')
-        if me.user is None or to == me.user.get_username() or not User.objects.filter(username=to).exists():
-            raise Refused('Choose the person')
-        key = 'private:' + '|'.join(sorted([me.user.get_username(), to]))
-        chat = chats.filter(key=key).first() or Chat(kind=PRIVATE, key=key)
+        order = PurchaseOrder.objects.select_related('vendor').filter(code=str(given.get('order') or '')).first()
+        key = f'po:{order.code}:vendor:{order.vendor.code}' if order else ''
+        chat = order and (chats.filter(key=key).first() or Chat(kind=PO_VENDOR, key=key, order=order, vendor=order.vendor))
+    if not chat:
+        raise Refused(NOT_YOURS)
     return room_of(me, chat)
 
 
@@ -165,19 +148,18 @@ def who_gets(room, members):
     """Of the members, those who may still see the chat: users who can log in and have the right, and people the vendor still has."""
     names = [p[2:] for p in members if p.startswith('u:')]
     users = dict(User.objects.filter(username__in=names, is_active=True).values_list('username', 'is_superuser'))
-    if room.kind != PRIVATE:
-        rights = rights_of([n for n, main in users.items() if not main])
-        users = {n: main for n, main in users.items() if main or rights.get(n, {}).get(PO)}
-    there = vendor_people(room.chat.vendor) if room.kind == PO_VENDOR and room.order.vendor_id == room.chat.vendor_id and room.order.status in (APPROVED, SENT) else set()
+    rights = rights_of([n for n, main in users.items() if not main])
+    users = {n: main for n, main in users.items() if main or rights.get(n, {}).get(PO)}
+    there = vendor_people(room.chat.vendor) if room.order.vendor_id == room.chat.vendor_id and room.order.status in (APPROVED, SENT) else set()
     return {f'u:{n}' for n in users} | {p for p in members if p in there}
 
 
 def my_chats(me):
     """The places of this person in the chats that may be seen now."""
-    mine = Member.objects.filter(person=me.key, chat__last_message__gt=0)
+    mine = Member.objects.filter(person=me.key, chat__last_message__gt=0, chat__kind=PO_VENDOR)
     if me.vendor:
-        return mine.filter(chat__kind=PO_VENDOR, chat__vendor=me.vendor.name, chat__order__vendor=me.vendor.name, chat__order__status__in=(APPROVED, SENT))
-    return mine if me.may(PO) else mine.filter(chat__kind=PRIVATE)
+        return mine.filter(chat__vendor=me.vendor.name, chat__order__vendor=me.vendor.name, chat__order__status__in=(APPROVED, SENT))
+    return mine if me.may(PO) else mine.none()
 
 
 def need_record(me, page, code):
@@ -198,7 +180,7 @@ def my_document(me, pk):
         orders = [code for page, code in links if page == 'po']
         fine = bool(orders) and found.vendor_id == me.vendor.name and PurchaseOrder.objects.filter(code__in=orders, vendor=me.vendor.name, status__in=(APPROVED, SENT)).exists()
     else:
-        fine = any(page in PAGES and me.may(PAGES[page]) for page, _ in links) or Member.objects.filter(chat__in=[int(c) for p, c in links if p == 'chat'], chat__kind=PRIVATE, person=me.key).exists()
+        fine = any(page in PAGES and me.may(PAGES[page]) for page, _ in links)
     if not fine:
         raise Refused('This document is not there, or you may not see it.')
     return found

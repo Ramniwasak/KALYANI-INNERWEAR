@@ -1,4 +1,4 @@
--- The 36 tables of the Kalyani software, as MySQL 8.0 shows them (version 41 of Start Kalyani).
+-- The 36 tables of the Kalyani software, as MySQL 8.0 shows them (version 42 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
@@ -630,7 +630,7 @@ CREATE TABLE IF NOT EXISTS `store_history` (
   KEY `store_history_document_no_8ecb86af` (`document_no`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- One line for each chat: between two users (Private), with the vendor of a PO (PO vendor), or inside the office about a PO (PO team)
+-- One line for each chat of a PO with its vendor. Private and PO team are from before version 42 and are not opened any more
 CREATE TABLE IF NOT EXISTS `chats` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `kind` varchar(20) NOT NULL,

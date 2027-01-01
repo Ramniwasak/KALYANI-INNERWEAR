@@ -82,7 +82,7 @@ const Card = ({ o, step }: { o: MyOrder; step: (o: MyOrder, what: string, text: 
       {o.terms && <details><summary>Terms and conditions</summary><p className="po-terms">{o.terms}</p></details>}
       <Documents page="po" code={o.id} />
       <div className="actions">
-        <PoChatBtn order={o.id} side="vendor">Chat</PoChatBtn>
+        <PoChatBtn order={o.id}>Chat</PoChatBtn>
         {o.vendorStatus === '' && <><Btn kind="danger" disabled={busy} onClick={() => setForm('reject')}>Reject</Btn><Btn kind="primary" busy={busy} onClick={() => go('accept', `${o.id} is accepted`)}>Accept</Btn></>}
         {o.vendorStatus === 'Accept' && <Btn kind="primary" busy={busy} onClick={() => go('process', 'Status is now Process')}>Start process</Btn>}
         {o.vendorStatus === 'Process' && <Btn busy={busy} onClick={() => go('done', 'Status is now Done')}>Work done</Btn>}

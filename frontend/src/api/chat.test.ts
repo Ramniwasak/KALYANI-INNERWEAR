@@ -5,8 +5,8 @@ vi.mock('../login/server', () => ({ api: (...a: unknown[]) => api(...a), openLin
 vi.stubGlobal('document', { hidden: false })
 const { closeRoom, cut, firstNew, forgetChat, join, loadList, now, openRoom, sendNow, take } = await import('./chat')
 
-const msg = (id: number, from = 'u:asha', text = `m${id}`) => ({ id, from, name: from.slice(2), text, on: '2027-01-01T10:00:00Z', form: `f${id}`, kept: '', document: null })
-const chat = (id: number, title: string, last: number) => ({ id, kind: 'Private' as const, title, order: '', vendor: '', last })
+const msg = (id: number, from = 'v:V1:c1', text = `m${id}`) => ({ id, from, name: from.slice(2), text, on: '2027-01-01T10:00:00Z', form: `f${id}`, kept: '', document: null })
+const chat = (id: number, title: string, last: number) => ({ id, title, order: title, vendor: 'Fabrics', last })
 const answers: Record<string, unknown> = {}
 
 beforeEach(async () => {
@@ -21,10 +21,10 @@ describe('chat', () => {
     answers['chat/open'] = { me: 'u:ram', more: false, messages: [msg(5)], chat: { ...chat(1, 'asha', 5), may: true, seen: 0, lastRead: 5, online: true } }
     await openRoom({ id: 1 })
     await sendNow('hello')
-    answers['chat/open?to='] = { me: 'u:ram', more: false, messages: [msg(4, 'u:ravi')], chat: { ...chat(2, 'ravi', 4), may: true, seen: 0, lastRead: 4, online: false } }
+    answers['chat/open?order='] = { me: 'u:ram', more: false, messages: [msg(4, 'u:ravi')], chat: { ...chat(2, 'ravi', 4), may: true, seen: 0, lastRead: 4, online: false } }
     const first = answers['chat/open']; delete answers['chat/open']
-    await openRoom({ to: 'ravi' })
-    answers['chat/open'] = first; delete answers['chat/open?to=']
+    await openRoom({ order: 'ravi' })
+    answers['chat/open'] = first; delete answers['chat/open?order=']
     const wait = openRoom({ id: 1 })
     expect(now().room!.messages.map(m => m.id)).toEqual([5])
     expect(now().room!.waiting[0].text).toBe('hello')

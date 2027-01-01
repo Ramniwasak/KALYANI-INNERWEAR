@@ -1,6 +1,6 @@
 import { FileSpreadsheet, FileText, Image, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { pictureOf, useChat, type ChatKind, type Doc, type Sending } from '../../api/chat'
+import { pictureOf, useChat, type Doc, type Sending } from '../../api/chat'
 import { say } from '../../api/store'
 import { base64, Btn, Check, Form, LoadError, PopUp, Select, Text } from '../../components/kit'
 import { TextWait } from '../../components/wait'
@@ -76,7 +76,7 @@ export const Photo = ({ d }: { d: Doc }) => {
 }
 
 /** Shows what goes, and asks what kind of document it is. */
-export const SendDoc = ({ file, inChat, onSend, page, code, share, onDone, onClose }: { file: File; inChat?: ChatKind; /** Into a chat: it stands there at once. */ onSend?: (text: string, file: Sending) => void; page?: string; code?: string; /** The vendor can get it too. */ share?: string; onDone?: () => void; onClose: () => void }) => {
+export const SendDoc = ({ file, inChat, onSend, page, code, share, onDone, onClose }: { file: File; inChat?: boolean; /** Into a chat: it stands there at once. */ onSend?: (text: string, file: Sending) => void; page?: string; code?: string; /** The vendor can get it too. */ share?: string; onDone?: () => void; onClose: () => void }) => {
   const [kind, setKind] = useState(inChat ? CHAT_FILE : '')
   const [text, setText] = useState('')
   const [out, setOut] = useState(false)
@@ -102,7 +102,7 @@ export const SendDoc = ({ file, inChat, onSend, page, code, share, onDone, onClo
     {error && <p className="note bad" role="alert">{error}</p>}
     {picture ? <img className="doc-before" src={picture} alt={file.name} /> : <p><b>{file.name}</b>, {sizeOf(file.size)}</p>}
     {inChat && <Text label="Message" value={text} onChange={setText} auto />}
-    <Select label="Type" need value={kind} onChange={setKind} options={[...(inChat ? [{ id: CHAT_FILE, name: inChat === 'Private' ? 'Chat file' : 'Chat file (deleted with the chat)' }] : []), ...KINDS.map(id => ({ id, name: id }))]} hint={inChat && inChat !== 'Private' ? 'An invoice, quotation and so on stays at the PO, also after the chat is deleted.' : undefined} />
+    <Select label="Type" need value={kind} onChange={setKind} options={[...(inChat ? [{ id: CHAT_FILE, name: 'Chat file (deleted with the chat)' }] : []), ...KINDS.map(id => ({ id, name: id }))]} hint={inChat ? 'An invoice, quotation and so on stays at the PO, also after the chat is deleted.' : undefined} />
     {share && <Check checked={out} onChange={setOut}>{share} may see it too</Check>}
   </Form></PopUp>
 }

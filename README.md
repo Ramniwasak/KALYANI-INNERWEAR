@@ -133,13 +133,13 @@ Not built yet: a way to enter the stock that was in the godown before this softw
 
 | Table | What is in it |
 |---|---|
-| `chats` | `Private` (two users), `PO vendor` (the office and the vendor of a PO) and `PO team` (the office only). Made with the first message |
+| `chats` | The chat of a PO with its vendor (`PO vendor`). Made with the first message. Until version 41 there were also chats between users and inside the office (`Private`, `PO team`): their rows stay, and nobody can open them |
 | `chat_members` | One line for each person of a chat: the last message read and the number of unread ones |
 | `chat_messages` | The messages. `kept_by` is filled when somebody kept it as a decision |
 | `documents`, `document_links` | What is known about a file, and every record it belongs to |
 | `chat_history` | What happened to a chat or document. It stays when the chat is gone |
 
-- **Who sees what** is decided only in `people.py`, for every request and for every event on a line. A vendor sees the chat of its own approved POs and only the documents it sent or that were shared with it. Nobody, also not the main admin, opens a private chat of others through the software. Whoever has the MySQL password can read the tables.
+- **Who sees what** is decided only in `people.py`, for every request and for every event on a line. The office writes only to vendors: ram does not want chats between users. A vendor sees the chat of its own approved POs and only the documents it sent or that were shared with it. Users need View on Purchase order, and Add or Update to write.
 - **New messages** come over one open line for each screen (server-sent events, `live.py`). The line has no thread and no database connection of its own, and nothing asks again and again. A message is saved first and sent then. Who is online and who types is only in memory, so there must be one server process; more than one needs a shared channel such as Redis in place of `hub`.
 - **Smooth** (`chat.ts`, `Room.tsx`): a message stands in the chat at once with a clock, under the `form` key it keeps after it is saved. The last 30 chats, drafts and photos that were seen stay in memory only and are gone at logout. Chat photos are made smaller in the browser (`photo.ts`); business documents never are. An answer keeps only the number of the message it answers (`reply_to_message_id`).
 - **When a PO ends** (`lifecycle.py`): all material received, nothing open at the gate, in QC, on hold or rejected, no dispute, replacement or legal hold. Then `completed_on` and `chat_delete_on` are set and its chats can only be read. Work on the PO opens them again. Every step of the PO and the store calls `lifecycle.update`; a new step that changes a PO must do the same.
@@ -148,7 +148,7 @@ Not built yet: a way to enter the stock that was in the godown before this softw
 - **Speed**: `report.py` counts the time and SQL statements of every call, shown in Chat settings.
 - A chat never changes a PO, a price or the stock. There is no code for it in `backend/chat/`, and it must stay so.
 
-Not built yet: groups, and a way to close a PO that came a little short. Such a PO never becomes Completed, so its chat stays open.
+Not built yet: a way to close a PO that came a little short. Such a PO never becomes Completed, so its chat stays open.
 
 ## Login rules
 

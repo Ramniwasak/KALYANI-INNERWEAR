@@ -77,7 +77,7 @@ class ChatCase(StoreCase):
 
     def say(self, client, text, code=200, **to):
         self.n += 1
-        return self.call(client, 'send', {'text': text, 'form': f'f{self.n}', **(to or {'order': self.po['id'], 'side': 'vendor'})}, code)
+        return self.call(client, 'send', {'text': text, 'form': f'f{self.n}', **({} if {'id', 'order', 'to'} & set(to) else {'order': self.po['id'], 'side': 'vendor'}), **to}, code)
 
     def po_chat(self, client, side='vendor', code=200, order=None):
         return self.call(client, f'open?order={order or self.po["id"]}&side={side}', code=code)
@@ -98,97 +98,84 @@ class ChatCase(StoreCase):
         return PurchaseOrder.objects.get(code=self.po['id'])
 
 
-class PrivateTests(ChatCase):
-    def test_only_the_two_people_see_it(self):
-        x3 = type(self.staff).objects.create_user('x3', password='x')
-        third = Client()
-        third.force_login(x3)
-        chat = self.say(self.client, 'hello', to='meena')['chat']
-        self.assertEqual([m['text'] for m in self.call(self.meena, f'open?id={chat["id"]}')['messages']], ['hello'])
-        self.assertEqual(self.say(self.meena, 'yes', to='boss')['chat']['id'], chat['id'])
-        for stranger in (third, self.a):
-            self.assertIn('may not see', self.call(stranger, f'open?id={chat["id"]}', code=400)['message'])
-            self.assertIn('may not see', self.call(stranger, f'messages?id={chat["id"]}&before=99', code=400)['message'])
-            self.say(stranger, 'x', 400, id=chat['id'])
-            self.call(stranger, 'read', {'id': chat['id'], 'last': 1}, 400)
-            self.assertEqual(self.call(stranger, 'list?q=hello')['chats'], [])
-        # Not even the main admin sees a chat of two others
-        own = self.say(third, 'between us', to='meena')['chat']['id']
-        self.call(self.client, f'open?id={own}', code=400)
-        self.say(self.a, 'x', 400, to='boss')
-        self.say(self.client, 'x', 400, to='boss')
-        self.say(self.client, 'x', 400, to='nobody')
-        self.assertEqual(self.call(self.a, 'people'), {'people': []})
+class ChatTests(ChatCase):
+    def test_users_do_not_write_to_each_other(self):
+        """Chats between users and inside the office ended with version 42. Their rows are still there, and nobody gets them."""
+        old = Chat.objects.create(kind='Private', key='private:boss|meena', made_on=timezone.now())
+        team = Chat.objects.create(kind='PO team', key=f'po:{self.po["id"]}:team', order_id=self.po['id'], made_on=timezone.now())
+        for chat in (old, team):
+            m = Message.objects.create(chat=chat, sender='u:boss', name='boss', text='old words', form='o', sent_on=timezone.now())
+            Chat.objects.filter(pk=chat.pk).update(last_message=m.pk)
+            Member.objects.create(chat=chat, person='u:boss', unread=1)
+            self.say(self.client, 'x', 400, id=chat.pk)
+            self.call(self.client, f'open?id={chat.pk}', code=400)
+            self.call(self.client, f'messages?id={chat.pk}&before=99', code=400)
+            self.call(self.client, 'read', {'id': chat.pk, 'last': 1}, 400)
+            self.call(self.client, 'keep', {'message': m.pk, 'on': True}, 400)
+        got = self.call(self.client, 'list')
+        self.assertEqual([got['chats'], got['new']], [[], 0])
+        self.assertEqual(self.call(self.client, 'list?q=old words')['chats'], [])
+        self.say(self.client, 'x', 400, to='meena')
+        self.assertEqual(self.client.get('/api/chat/people').status_code, 404)
+        # A page of version 41 that is still open: its words for the office must not go to the vendor
+        self.say(self.client, 'x', 400, order=self.po['id'], side='team')
+        self.upload(self.client, want=400, chat={'order': self.po['id'], 'side': 'team'})
+        self.po_chat(self.client, side='team', code=400)
+        self.assertEqual(Message.objects.count(), 2)
         self.assertEqual(Client().get('/api/chat/list').status_code, 403)
 
     def test_unread_read_and_search(self):
-        chat = self.say(self.client, 'one', to='meena')['chat']['id']
-        last = self.say(self.client, 'lace is late', to='meena')['message']['id']
-        got = self.call(self.meena, 'list')
-        self.assertEqual([got['new'], got['chats'][0]['unread'], got['chats'][0]['title'], got['chats'][0]['message']['text']], [1, 2, 'boss', 'lace is late'])
+        chat = self.say(self.client, 'one')['chat']['id']
+        last = self.say(self.client, 'lace is late')['message']['id']
+        got = self.call(self.a, 'list')
+        self.assertEqual([got['new'], got['chats'][0]['unread'], got['chats'][0]['title'], got['chats'][0]['message']['text']], [1, 2, self.po['id'], 'lace is late'])
         self.assertEqual(self.call(self.client, 'list')['new'], 0)
         self.assertEqual(self.call(self.client, f'open?id={chat}')['chat']['seen'], 0)
         line = Heard('u:boss')
         hub.add(line)
-        self.call(self.meena, 'read', {'id': chat, 'last': last + 1000})
-        self.assertEqual(line.of('read'), [{'type': 'read', 'chat': chat, 'person': 'u:meena', 'last': last}])
-        self.assertEqual(self.call(self.meena, 'list')['new'], 0)
+        self.call(self.a, 'read', {'id': chat, 'last': last + 1000})
+        self.assertEqual(line.of('read'), [{'type': 'read', 'chat': chat, 'person': f'v:{self.raw}:vendor', 'last': last}])
+        self.assertEqual(self.call(self.a, 'list')['new'], 0)
         self.assertEqual(self.call(self.client, f'open?id={chat}')['chat']['seen'], last)
-        self.assertEqual(len(self.call(self.meena, 'list?q=late')['chats']), 1)
-        self.assertEqual(len(self.call(self.meena, 'list?q=boss')['chats']), 1)
-        self.assertEqual(self.call(self.meena, 'list?q=nothing')['chats'], [])
+        self.assertEqual(len(self.call(self.a, 'list?q=late')['chats']), 1)
+        self.assertEqual(len(self.call(self.a, 'list?q=JAN')['chats']), 1)
+        self.assertEqual(self.call(self.a, 'list?q=nothing')['chats'], [])
 
     def test_pages_of_30(self):
-        chat = self.say(self.client, 'm0', to='meena')['chat']['id']
+        chat = self.say(self.client, 'm0')['chat']['id']
         for n in range(1, 70):
-            self.say(self.client, f'm{n}', to='meena')
-        first = self.call(self.meena, f'open?id={chat}')
+            self.say(self.client, f'm{n}')
+        first = self.call(self.a, f'open?id={chat}')
         self.assertEqual([m['text'] for m in first['messages']], [f'm{n}' for n in range(40, 70)])
-        second = self.call(self.meena, f'messages?id={chat}&before={first["messages"][0]["id"]}')
-        third = self.call(self.meena, f'messages?id={chat}&before={second["messages"][0]["id"]}')
+        second = self.call(self.a, f'messages?id={chat}&before={first["messages"][0]["id"]}')
+        third = self.call(self.a, f'messages?id={chat}&before={second["messages"][0]["id"]}')
         self.assertEqual([len(second['messages']), second['more'], len(third['messages']), third['more']], [30, True, 10, False])
-        missed = self.call(self.meena, f'messages?id={chat}&after={first["messages"][-3]["id"]}')
+        missed = self.call(self.a, f'messages?id={chat}&after={first["messages"][-3]["id"]}')
         self.assertEqual([m['text'] for m in missed['messages']], ['m68', 'm69'])
 
     def test_reply(self):
-        first = self.say(self.client, 'Is it packed?', to='meena')['message']
-        there = self.say(self.meena, 'Yes', to='boss', reply=first['id'])['message']
+        first = self.say(self.client, 'Is it packed?')['message']
+        there = self.say(self.a, 'Yes', reply=first['id'])['message']
         self.assertEqual((there['reply']['id'], there['reply']['text']), (first['id'], 'Is it packed?'))
-        shown = self.call(self.client, 'open?to=meena')['messages']
+        shown = self.call(self.client, f'open?order={self.po["id"]}')['messages']
         self.assertEqual([m['reply'] and m['reply']['id'] for m in shown], [None, first['id']])
         # A message of another chat is never shown by answering it
-        other = self.say(self.client, 'secret', order=self.po['id'], side='team')['message']
-        self.say(self.meena, 'x', 400, to='boss', reply=other['id'])
+        other = self.say(self.client, 'secret', order=self.approved()['id'])['message']
+        self.say(self.a, 'x', 400, reply=other['id'])
 
     def test_a_second_try_is_not_a_second_message(self):
-        line = Heard('u:meena')
+        line = Heard(f'v:{self.raw}:vendor')
         hub.add(line)
-        body = {'text': 'once', 'form': 'same', 'to': 'meena'}
+        body = {'text': 'once', 'form': 'same', 'order': self.po['id']}
         first, second = self.call(self.client, 'send', body), self.call(self.client, 'send', body)
         self.assertEqual(first['message'], second['message'])
         self.assertEqual([Message.objects.count(), len(line.of('message'))], [1, 1])
-        self.call(self.meena, 'send', {**body, 'to': 'boss'}, 400)
-
-    def test_nobody_writes_to_a_login_that_is_off(self):
-        self.say(self.client, 'hi', to='meena')
-        self.staff.is_active = False
-        self.staff.save()
-        self.say(self.client, 'hi', 400, to='meena')
+        self.call(self.a, 'send', body, 400)
 
 
 class VendorTests(ChatCase):
-    def test_vendor_and_team_are_apart(self):
+    def test_a_vendor_gets_nothing_of_the_office(self):
         self.say(self.client, 'When does it come?')
-        self.say(self.client, 'They are always late', order=self.po['id'], side='team')
-        self.say(self.a, 'Monday')
-        self.assertEqual(self.texts(self.a), ['When does it come?', 'Monday'])
-        self.assertEqual(self.texts(self.a, side='team'), ['When does it come?', 'Monday'])  # a vendor has no other side
-        self.assertEqual(self.texts(self.client, side='team'), ['They are always late'])
-        team = Chat.objects.get(kind='PO team')
-        self.call(self.a, f'open?id={team.pk}', code=400)
-        self.say(self.a, 'x', 400, id=team.pk)
-        self.assertEqual(len(self.call(self.a, 'list')['chats']), 1)
-        self.assertEqual(self.call(self.a, 'list?q=always')['chats'], [])
         mine = self.po_chat(self.a)['chat']
         for key in ('issue', 'hold', 'mayMark'):
             self.assertNotIn(key, mine)
@@ -242,7 +229,6 @@ class VendorTests(ChatCase):
         self.assertEqual(self.texts(self.meena), ['x'])
         self.assertFalse(self.po_chat(self.meena)['chat']['may'])
         self.say(self.meena, 'to the vendor', 400)
-        self.say(self.meena, 'to the team', order=self.po['id'], side='team')
         self.rights(can_update=True)
         self.say(self.meena, 'to the vendor')
         line = Heard('u:meena')
@@ -258,7 +244,7 @@ class VendorTests(ChatCase):
         o = self.make(date=self.po['date'])
         self.say(self.client, 'x', 400, order=o['id'], side='vendor')
         self.po_chat(self.a, order=o['id'], code=400)
-        self.say(self.client, 'team', order=o['id'], side='team')
+        Chat.objects.create(kind='PO team', key=f'po:{o["id"]}:team', order_id=o['id'], made_on=timezone.now())  # from before version 42
         code, answer = self.send('orders/delete', {'id': o['id'], 'savedOn': o['savedOn']})
         self.assertEqual([code, Chat.objects.count()], [200, 0])
 
@@ -329,24 +315,18 @@ class DocumentTests(ChatCase):
 
     def test_office_documents_stay_in_the_office(self):
         inside = self.upload(self.client, page='po', code=self.po['id'])['id']
-        team = self.upload(self.client, chat={'order': self.po['id'], 'side': 'team'})['message']['document']['id']
         shared = self.upload(self.client, page='po', code=self.po['id'], share=True)['id']
         entry = self.gate()
         challan = self.upload(self.client, page='gate', code=entry, kind='Delivery challan')['id']
         self.assertEqual([d['id'] for d in self.call(self.a, f'documents?page=po&code={self.po["id"]}')['documents']], [shared])
-        for pk in (inside, team, challan):
+        for pk in (inside, challan):
             self.call(self.a, f'documents/file?id={pk}', code=400)
-        self.assertEqual(len(self.call(self.client, f'documents?page=po&code={self.po["id"]}')['documents']), 4)
+        self.assertEqual(len(self.call(self.client, f'documents?page=po&code={self.po["id"]}')['documents']), 3)
         self.assertEqual(len(self.call(self.client, f'documents?page=gate&code={entry}')['documents']), 1)
         self.call(self.meena, f'documents/file?id={challan}', code=400)
         self.rights(page='/store/gate')
         self.assertEqual(self.meena.get(f'/api/chat/documents/file?id={challan}').status_code, 200)
         self.call(self.meena, f'documents/file?id={inside}', code=400)
-
-    def test_a_file_of_a_private_chat(self):
-        pk = self.upload(self.client, chat={'to': 'meena'}, kind='Chat file')['message']['document']['id']
-        self.assertEqual(self.meena.get(f'/api/chat/documents/file?id={pk}').status_code, 200)
-        self.call(self.a, f'documents/file?id={pk}', code=400)
 
     def test_only_safe_files(self):
         def excel(*names):
@@ -449,7 +429,9 @@ class CleanupTests(ChatCase):
 
     def test_only_the_chat_goes(self):
         self.say(self.client, 'chat')
-        self.say(self.client, 'team', order=self.po['id'], side='team')
+        # A chat of the office from before version 42 goes too
+        team = Chat.objects.create(kind='PO team', key='t', order_id=self.po['id'], made_on=timezone.now())
+        Message.objects.create(chat=team, sender='u:boss', name='boss', text='team', form='t', sent_on=timezone.now())
         decision = self.say(self.a, 'We give 2% for the late goods')['message']['id']
         self.upload(self.a, b'%PDF- photo', chat={'order': self.po['id']}, kind='Chat file')
         became = self.upload(self.a, b'%PDF- became', chat={'order': self.po['id']}, kind='Chat file')['message']['document']['id']
