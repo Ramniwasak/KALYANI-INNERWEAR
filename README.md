@@ -107,7 +107,7 @@ PO > Gate entry > MR > QC check > Stock > Material issue > Scan at cutting > Pro
 |---|---|
 | `gate_entries`, `gate_entry_items` | One delivery for one PO, with the quantity on the challan. One challan number only once for a PO |
 | `material_receipts` | The counted MR. Its rolls come into `stock` when it is confirmed |
-| `stock` | One line for each roll or lot, with its barcode: `qc_pending`, `available`, `hold`, `rejected` |
+| `stock` | One line for each roll or lot. Its Roll ID is also the barcode: first letter of the item type, day of the MR and a number (F010120270001, see `stock_codes`). Where its quantity is: `qc_pending`, `available`, `hold`, `rejected` |
 | `stock_ledger` | Every movement. Nothing in it is changed or deleted |
 | `qc_checks` | One check of one roll. A hold gets a new line by itself, to be checked again |
 | `supplier_returns` | Rejected material: a debit note, or kept at a new price |

@@ -26,7 +26,7 @@ export const QcCheck = () => {
       <LoadError error={error} old={!!data} loading={loading} retry={reload} />
       {(data || !error) && <DataTable quick="Status" tick name="QC check" rows={groups} id={g => g.id} empty="Nothing to check. A confirmed MR comes here by itself." onOpen={g => setOpen(g.id)} cols={[
         { label: 'QC No', val: g => g.id }, { label: 'From', val: g => g.rows[0].source }, { label: 'Party Name', val: g => g.rows[0].vendor, filter: true },
-        { label: 'Items', val: g => [...new Set(g.rows.map(itemName))].join(', ') }, { label: 'Rolls', num: true, val: g => new Set(g.rows.map(r => r.stock)).size }, { label: 'Qty', num: true, val: g => qtyByUnit(g.rows.filter(r => r.status !== 'Reversed')) },
+        { label: 'Items', val: g => [...new Set(g.rows.map(itemName))].join(', ') }, { label: 'Item Type', filter: true, val: g => [...new Set(g.rows.map(r => r.itemType))].filter(Boolean).join(', ') }, { label: 'Rolls', num: true, val: g => new Set(g.rows.map(r => r.stock)).size }, { label: 'Qty', num: true, val: g => qtyByUnit(g.rows.filter(r => r.status !== 'Reversed')) },
         { label: 'Status', filter: true, order: ['Pending', 'Submitted', 'Approved', 'Reversed'], val: g => qcStatus(g.rows), cell: g => <Mark status={qcStatus(g.rows)} /> },
         { label: 'Checked by', val: g => [...new Set(g.rows.map(r => r.checkedBy))].filter(Boolean).join(', ') }, { label: 'Approved by', val: g => [...new Set(g.rows.map(r => r.approvedBy))].filter(Boolean).join(', ') },
       ]} />}

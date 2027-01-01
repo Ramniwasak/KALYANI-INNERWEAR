@@ -75,12 +75,23 @@ def next_code(prefix, model, day):
     return f'{start}{max(used, default=0) + 1:04}'
 
 
-def stock_codes(count, day):
-    """R2700001: short, so that the barcode fits on a small label."""
-    start = f'R{day:%y}'
-    used = [int(c[3:]) for c in Stock.objects.filter(code__startswith=start).values_list('code', flat=True) if c[3:].isdigit()]
-    first = max(used, default=0)
-    return [f'{start}{first + n + 1:05}' for n in range(count)]
+def stock_codes(found, day):
+    """A Roll ID for each of these items: F010120270001 is the first letter of the item type, the day of the MR and a number.
+    Item types with the same letter share the numbers, so no ID comes twice. Rolls from before
+    version 38 keep theirs (R2700001). X: an item without an item type."""
+    last, out = {}, []
+    for item in found:
+        start = f'{next((c for c in type_of(item).upper() if "A" <= c <= "Z"), "X")}{day:%d%m%Y}'
+        if start not in last:
+            last[start] = max((int(c[9:]) for c in Stock.objects.filter(code__startswith=start).values_list('code', flat=True)), default=0)
+        last[start] += 1
+        out.append(f'{start}{last[start]:04}')
+    return out
+
+
+def type_of(item):
+    """The item type, which an item has through its category."""
+    return item.category.itemType_id or '' if item.category_id else ''
 
 
 def past(value, name):
@@ -140,12 +151,12 @@ def find_all(model, data):
 # What is shown of an item, and how much of a PO came
 
 def items(codes=None):
-    found = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'unit', 'lifoFifo', 'qcReq', 'gsm', 'width')
+    found = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'unit', 'lifoFifo', 'qcReq', 'gsm', 'width', 'category__name', 'category__itemType').select_related('category')
     return {i.code: i for i in (found if codes is None else found.filter(code__in=codes))}
 
 
 def item_json(item):
-    return {'item': item.code, 'name': item.name, 'colour': item.colour_id or '', 'technicalName': item.technicalName, 'category': item.category_id, 'unit': item.unit_id,
+    return {'item': item.code, 'name': item.name, 'colour': item.colour_id or '', 'technicalName': item.technicalName, 'itemType': type_of(item), 'category': item.category_id, 'unit': item.unit_id,
             'gsm': item.gsm, 'width': item.width}
 
 

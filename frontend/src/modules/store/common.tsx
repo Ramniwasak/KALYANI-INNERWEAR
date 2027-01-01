@@ -39,7 +39,7 @@ export type Act = ReturnType<typeof useStorePage>['act']
 /** One key for one open form. The server saves a form with the same key only once. */
 export const useFormKey = () => useState(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)[0]
 
-export const ItemCell = ({ i }: { i: ItemInfo }) => <>{itemName(i)}<small>{[i.item, i.technicalName].filter(Boolean).join(' · ')}</small></>
+export const ItemCell = ({ i }: { i: ItemInfo }) => <>{itemName(i)}<small>{[i.item, i.technicalName, i.itemType].filter(Boolean).join(' · ')}</small></>
 /** 900 KG */
 export const Qty = ({ n, unit }: { n: string | number; unit: string }) => <span className="nowrap">{showQty(n)} {unit}</span>
 
