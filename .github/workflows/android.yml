@@ -1,0 +1,56 @@
+# Uses the Android app on an emulator, when its code changes. It only tests: it has no key and publishes nothing.
+name: Android app
+on:
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: App on an emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/kalyani-android
+          key: kalyani-android-${{ hashFiles('android/build.sh') }}
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends aapt apksigner zipalign dalvik-exchange
+          pip install -q -r backend/requirements.txt
+          (cd frontend && npm ci --silent && npm run build:server)
+          npm install --prefix "$RUNNER_TEMP/pw" --silent playwright@1.66.1
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          IMAGE='system-images;android-35;google_apis;x86_64'
+          yes | sdkmanager --install emulator platform-tools "$IMAGE" > /dev/null
+          echo no | avdmanager create avd -n phone -k "$IMAGE" -d pixel_6
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > /tmp/emulator.log 2>&1 &
+          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - run: sh android/test/run.sh
+        env:
+          OUT: ${{ runner.temp }}/pictures
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures

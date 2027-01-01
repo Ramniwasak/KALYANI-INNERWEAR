@@ -11,3 +11,7 @@ dist
 __pycache__/
 *.sqlite3
 .venv/
+
+# The key of the Android app is private
+*.p12
+*.jks

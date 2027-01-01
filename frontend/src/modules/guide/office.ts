@@ -20,7 +20,7 @@ export const OFFICE: Topic[] = [
     ] },
   { id: 'screen', group: START, name: 'Screen ke button', about: 'Ye button har page par ek jaise hain.',
     options: [
-      ['Left menu', 'Saare page. Aapko sirf wahi page dikhte hain jinka right aapke paas hai. Phone par ye neeche **Menu** me hai.'],
+      ['Left menu', 'Saare page. Aapko sirf wahi page dikhte hain jinka right aapke paas hai. Phone par ye neeche **Menu** me hai, aur **Home** par bade button me.'],
       ['Search (Ctrl + K)', 'Page ya vendor ka naam likhkar seedha wahan jayein.'],
       ['Star', 'Page ko favourite banata hai. Upar wale star se favourite page khulte hain.'],
       ['Ghadi', 'Jo page aapne abhi-abhi khole the.'],
@@ -231,6 +231,18 @@ export const OFFICE: Topic[] = [
   { id: 'others', group: USERS, name: 'Open for others', about: 'Ek link jisse dusre phone ya laptop par software khulta hai. **Manage users > Open for others**, sirf main admin.',
     steps: ['Pehli baar ngrok ka free account banayein aur uska token box me daalein. Screen har step batati hai.', '**Save and turn on** dabayein, phir **Copy link** se link bhejein.', 'Kholne wala pehli baar **Visit Site** dabata hai, phir apna login karta hai.'],
     know: ['Link tabhi chalta hai jab laptop on ho, internet ho aur black window khuli ho.', 'Link hamesha wahi rehta hai. Band karne ke liye **Turn off**.', 'Token kisi ko na bhejein.'] },
+  { id: 'android-app', group: USERS, name: 'Android app', about: 'Phone ke liye Kalyani app. Wahi software, wahi login, lekin poori screen par aur bade button ke saath.',
+    steps: [
+      'Phone ke browser me software kholein, phir **Profile > Get the Android app**. File khulne par **Install** dabayein. Android puchhe to browser ko **Allow** karein.',
+      'App pehli baar software ka link puchhta hai: **Manage users > Open for others > Copy link**. App me **Paste**, phir **Open** dabayein.',
+      'Apna **User name** aur **Password** likhkar login karein.',
+    ],
+    know: [
+      'Page hamesha laptop se aate hain. Laptop par naya version lene ke baad app kholte hi naya version dikhta hai.',
+      'App khud naya ho to kholte hi apne aap update hota hai. Pehli baar Android ek permission aur **Update** puchhta hai.',
+      'App tabhi chalta hai jab laptop on ho, **Start Kalyani** khula ho aur link on ho.',
+      'Excel aur PDF phone ke **Downloads > Kalyani** me jate hain.',
+    ] },
   { id: 'vendor-login', group: USERS, name: 'Vendor login', about: 'Vendor usi login page se aata hai: mobile number, password, phir Gmail par aaya OTP. Use sirf apne order aur apne price dikhte hain.',
     options: [
       ['Your orders', 'Approved PO. **Accept** ya **Reject** (reason zaroori), phir **Start process**, **Work done** aur **Dispatch**. Dispatch hisson me bhi ho sakta hai.'],

@@ -2,7 +2,6 @@ import IconButton from '@mui/material/IconButton'
 import { Package, X } from 'lucide-react'
 import { showPanel } from '../../api/chat'
 
-export const PHONE = '(max-width: 800px)'
 export const time = (on: string) => new Date(on).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
 export const dayOf = (on: string) => new Date(on).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 export const dayName = (on: string) => { const d = dayOf(on); return d === dayOf(new Date().toISOString()) ? 'Today' : d === dayOf(new Date(Date.now() - 86_400_000).toISOString()) ? 'Yesterday' : d }

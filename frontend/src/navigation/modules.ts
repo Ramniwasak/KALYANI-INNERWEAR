@@ -152,10 +152,14 @@ export let PLACES = placesOf(MODULES)
 const guide: PageDef = { path: '/guide', name: 'Guide' }, guideTab: SubTab = { name: 'Guide', pages: [guide] }
 export const GUIDE: Place = { main: { name: 'Guide', subs: [guideTab] }, sub: guideTab, page: guide }
 
+/** Home on a phone: big buttons for all pages. Not in the menu, and it needs no right. */
+const start: PageDef = { path: '/start', name: 'Home' }, startTab: SubTab = { name: 'Home', pages: [start] }
+export const START: Place = { main: { name: 'Home', subs: [startTab] }, sub: startTab, page: start }
+
 /** A page can be listed under two tabs. The place it was last opened from is remembered here. */
 const chosen = new Map<string, Place>()
 export const choose = (place: Place) => { chosen.set(place.page.path, place) }
-export const placeOf = (path: string): Place | undefined => chosen.get(path) ?? [...PLACES, GUIDE].find(p => p.page.path === path)
+export const placeOf = (path: string): Place | undefined => chosen.get(path) ?? [...PLACES, GUIDE, START].find(p => p.page.path === path)
 /** Is this address, such as /lots?open=NK-1, one of the pages shown now? */
 export const shown = (to: string): boolean => !!placeOf(to.split('?')[0])
 /** The first page after login. */

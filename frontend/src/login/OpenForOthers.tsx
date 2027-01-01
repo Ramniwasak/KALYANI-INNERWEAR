@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { say } from '../api/store'
+import { ANDROID_APP } from '../app/tokens'
 import { Btn, PopUp, Text } from '../components/kit'
 import { TextWait } from '../components/wait'
 import { ApiError, api, why } from './server'
@@ -58,7 +59,8 @@ export const OpenForOthers = ({ onClose }: { onClose: () => void }) => {
         {now.state === 'off' && now.domain && <p>Your link is <b>{now.domain}</b>. It is off now, so nobody can open it.</p>}
         {now.note && <p className="note bad" role="alert">{now.note}</p>}
         <ul className="steps">
-          <li>The first time, people see a page of ngrok. They press <b>Visit Site</b>, and then the login comes.</li>
+          <li>Android phone: the Kalyani app is easier than the browser. Send {page(ANDROID_APP, 'the app')} and this link. The app asks for the link only once.</li>
+          <li>In a browser: the first time, people see a page of ngrok. They press <b>Visit Site</b>, and then the login comes.</li>
           <li>It works while this laptop is on, has internet and the black window is open. The laptop must not sleep.</li>
           <li>After an update the same link opens again by itself. People refresh the page and log in again.</li>
           <li>It stays on until you press Turn off. Send the link only to people you know.</li>

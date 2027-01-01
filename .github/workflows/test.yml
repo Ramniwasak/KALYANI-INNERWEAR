@@ -39,6 +39,8 @@ jobs:
           git diff --cached --stat --exit-code || { echo '::error::The built page is old. Run "npm run build" in frontend/ and commit.'; exit 1; }
       - name: The laptop update is made from this code
         run: python3 .github/check_update.py HEAD^1
+      - name: The Android app is made from this code
+        run: python3 android/check.py HEAD^1
 
   server:
     name: Server and MySQL
