@@ -62,7 +62,7 @@ const offer = n => { const apk = fs.readFileSync(`/tmp/app${n}.apk`); fs.writeFi
   assert.equal(await p.evaluate(() => location.hash), '#/po')
 
   // 5. Print, copy, share
-  await p.evaluate(() => window.print()); await until('the print page', () => top().includes('printspooler')); await sleep(5000); picture('5-print'); sh('input keyevent 4')
+  await p.locator('.open-record').first().click(); await p.getByRole('button', { name: 'Print', exact: true }).first().click(); await until('the print page', () => top().includes('printspooler')); await sleep(7000); picture('5-print'); sh('input keyevent 4')
   await until('the app again', () => top().includes(PKG))
   assert.ok(await p.evaluate(() => navigator.canShare({ files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] })))
   await p.evaluate(() => navigator.share({ files: [new File(['x'], 'PO.pdf', { type: 'application/pdf' })], text: 'PO' })); await until('the share menu', () => /chooser|resolver/i.test(top())); await sleep(1500); picture('6-share'); sh('input keyevent 4')
@@ -84,6 +84,7 @@ const offer = n => { const apk = fs.readFileSync(`/tmp/app${n}.apk`); fs.writeFi
   // Some Android versions ask once here, others take it at once, because the app updates only itself
   if (await until('the update', () => version() === 2 ? 'done' : top().includes('packageinstaller') && 'asks', 60) === 'asks') { await sleep(1000); picture('9-android-asks'); await tap('Update') }
   await until('version 2', () => version() === 2, 60)
+  await sleep(35000) // Android allows an update without a press only 30 seconds after the one before
   offer(3); sh(`am force-stop ${PKG}`); start(); await until('version 3 without a press', () => version() === 3, 60)
   start(); await until('link and login are still there', async () => (await (await page()).locator('.office').count()) > 0)
 

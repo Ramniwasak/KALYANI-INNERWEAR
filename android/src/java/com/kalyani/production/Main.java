@@ -551,10 +551,12 @@ public class Main extends Activity {
             private boolean done;
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { root.removeView(v); v.destroy(); paper = null; return true; }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
-            @Override public void onPageFinished(WebView v, String url) {
+            @Override public void onPageFinished(final WebView v, String url) {
                 if (done) return;
                 done = true;
-                ((PrintManager) getSystemService(PRINT_SERVICE)).print(title, v.createPrintDocumentAdapter(title), how);
+                v.postDelayed(new Runnable() { // the letters and the logo are there then
+                    @Override public void run() { if (v == paper && !isDestroyed()) ((PrintManager) getSystemService(PRINT_SERVICE)).print(title, v.createPrintDocumentAdapter(title), how); }
+                }, 400);
             }
         });
         paper.loadDataWithBaseURL(link + "/", html, "text/html", "UTF-8", null);

@@ -7,7 +7,7 @@ The Kalyani software as an app for Android phones and tablets (Android 8 and new
 | What changes | What a phone does |
 | --- | --- |
 | The screens or the server (`frontend/`, `backend/`) | Nothing to install. After the laptop took the new version, the app shows it at the next opening. If the app was only in the background, it asks "Open now?" |
-| The app itself (this folder) | At the next opening the app gets the new file from the live page and updates itself. The first time Android asks for a permission and a press on Update. After that it goes without a press from Android 12 on; on older phones Android asks each time |
+| The app itself (this folder) | At the next opening the app gets the new file from the live page and updates itself. The first time Android asks for a permission. From Android 12 on it then needs no press, or only one the first time; older phones ask for a press on Update each time |
 
 Link and login stay after an update. The app works only while the laptop, Start Kalyani and the link are on.
 

@@ -33,6 +33,8 @@
     const live = [...document.querySelectorAll('style')]
     page.querySelectorAll('style').forEach((copy, i) => { try { copy.textContent = [...live[i].sheet.cssRules].map(r => r.cssText).join('\n') } catch { /* keeps its text */ } })
     const sideways = live.some(s => /@page[^}]*landscape/.test(s.textContent))
+    // Nothing moves on paper: what fades in would still be invisible
+    page.querySelector('head').insertAdjacentHTML('beforeend', '<style>*, *::before, *::after { animation: none !important; transition: none !important }</style>')
     app.print('<!doctype html>' + page.outerHTML, document.title, sideways)
   }
 })()

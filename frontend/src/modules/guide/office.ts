@@ -239,7 +239,7 @@ export const OFFICE: Topic[] = [
     ],
     know: [
       'Page hamesha laptop se aate hain. Laptop par naya version lene ke baad app kholte hi naya version dikhta hai.',
-      'App khud naya ho to kholte hi apne aap update hota hai. Pehli baar Android ek permission aur **Update** puchhta hai.',
+      'App khud naya ho to kholte hi apne aap update hota hai. Pehli baar Android ek permission puchhta hai. Kuch phone **Update** dabane ko bhi kehte hain.',
       'App tabhi chalta hai jab laptop on ho, **Start Kalyani** khula ho aur link on ho.',
       'Excel aur PDF phone ke **Downloads > Kalyani** me jate hain.',
     ] },
