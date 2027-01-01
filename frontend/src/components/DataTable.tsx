@@ -4,13 +4,13 @@ import InputAdornment from '@mui/material/InputAdornment'
 import Menu from '@mui/material/Menu'
 import OutlinedInput from '@mui/material/OutlinedInput'
 import TableSortLabel from '@mui/material/TableSortLabel'
-import { ChevronLeft, ChevronRight, Columns3, Download, Printer, Search, SlidersHorizontal } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Columns3, Download, Printer, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { say } from '../api/store'
 import { today } from '../domain/actions'
 import { distinct, noFilters, pickRows, type Filters, type Sort, type Value } from '../domain/table'
 import { downloadExcel } from './excel'
-import { Btn, plural, Select, showDate, showNum, Text } from './kit'
+import { Btn, Empty, plural, Select, showDate, showNum, Text } from './kit'
 
 export interface Col<T> {
   label: string
@@ -44,17 +44,21 @@ interface Props<T> {
   /** Added up only when all lines have one unit. */
   unit?: (row: T) => string
   bad?: (col: Col<T>, row: T) => boolean
+  /** The column whose values are buttons above the list, such as the status. It needs `filter`. */
+  quick?: string
+  /** Lines can be ticked, to print or download only those. */
+  tick?: boolean
+  /** A button in the empty list, such as Add new. */
+  first?: ReactNode
 }
 
-/** A list this short is seen in one look and needs no tools. */
-const FEW = 3
 const PAGE_SIZES = [25, 50, 100, 200]
 /** More lines than this would freeze the browser while printing. */
 const PRINT_MAX = 2000
 const text = (v: Value | undefined, date?: boolean) => v === null || v === undefined || v === '' ? '' : date || (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v)) ? showDate(String(v)) : typeof v === 'number' ? showNum(v) : v
 
 /** The table of every data page: search, sort, filter, pages, columns, Excel and print. */
-export function DataTable<T>({ rows, cols, id, empty, name, action, onOpen, wide, start, unit, bad }: Props<T>) {
+export function DataTable<T>({ rows, cols, id, empty, name, action, onOpen, wide, start, unit, bad, quick, tick, first }: Props<T>) {
   const [filters, setFilters] = useState<Filters>(start ?? noFilters)
   const [sort, setSort] = useState<Sort>()
   const [hidden, setHidden] = useState<string[]>([])
@@ -63,19 +67,26 @@ export function DataTable<T>({ rows, cols, id, empty, name, action, onOpen, wide
   const [panel, setPanel] = useState(false)
   const [menu, setMenu] = useState<Element | null>(null)
   const [printing, setPrinting] = useState(false)
+  const [ticked, setTicked] = useState<Set<string>>(new Set())
   const late = useDeferredValue(filters)
 
   const found = useMemo(() => pickRows(rows, cols, late, sort), [rows, cols, late, sort])
   const options = useMemo(() => new Map(cols.filter(c => c.filter && c.val).map(c => [c.label, distinct(rows, c.val!)])), [rows, cols])
   const shown = cols.filter(c => !hidden.includes(c.label))
   const pages = Math.max(1, Math.ceil(found.length / size)), at = Math.min(page, pages - 1)
-  const visible = printing ? found : found.slice(at * size, (at + 1) * size)
+  const chosen = useMemo(() => (ticked.size ? found.filter((r, i) => ticked.has(id(r, i))) : []), [found, ticked, id])
+  const out = chosen.length ? chosen : found // what is printed or downloaded
+  const visible = printing ? out : found.slice(at * size, (at + 1) * size)
+  const all = visible.length > 0 && visible.every((r, i) => ticked.has(id(r, i)))
+  const mark = (rows: T[], on: boolean) => setTicked(old => { const next = new Set(old); rows.forEach((r, i) => (on ? next.add(id(r, i)) : next.delete(id(r, i)))); return next })
   const oneUnit = useMemo(() => !unit || new Set(found.map(unit)).size <= 1, [found, unit])
   const totals = useMemo(() => new Map(cols.filter(c => c.sum && c.val).map(c => [c.label, found.reduce((n, r) => n + Number(c.val!(r) ?? 0), 0)])), [found, cols])
   const withTotal = oneUnit && found.length > 1 && shown.some(c => c.sum)
   const date = cols.find(c => c.date)
   const on = Object.values(filters.is).filter(Boolean).length + Number(!!filters.from) + Number(!!filters.to)
   const change = (patch: Partial<Filters>) => { setFilters({ ...filters, ...patch }); setPage(0) }
+  const quicks = quick ? options.get(quick) ?? [] : []
+  const counts = useMemo(() => { const n = new Map<string, number>(), val = cols.find(c => c.label === quick)?.val; if (val) for (const r of rows) { const v = String(val(r) ?? ''); n.set(v, (n.get(v) ?? 0) + 1) } return n }, [rows, cols, quick])
   const boxes = cols.filter(c => options.get(c.label)?.length || filters.is[c.label])
 
   useEffect(() => {
@@ -89,26 +100,29 @@ export function DataTable<T>({ rows, cols, id, empty, name, action, onOpen, wide
   }, [printing])
 
   const excel = () => {
-    const out = shown.filter(c => c.val)
-    downloadExcel(`${name} ${today()}`, out.map(c => ({ key: c.label, label: c.label })), found.map(r => Object.fromEntries(out.map(c => [c.label, c.val!(r)]))))
+    const names = shown.filter(c => c.val)
+    downloadExcel(`${name} ${today()}`, names.map(c => ({ key: c.label, label: c.label })), out.map(r => Object.fromEntries(names.map(c => [c.label, c.val!(r)]))))
       .then(() => say('Excel file downloaded'), () => say('Excel file could not be made. Try again.', true))
   }
-  const print = () => found.length > PRINT_MAX ? say(`${showNum(found.length)} lines are too many to print. Use filters to get below ${showNum(PRINT_MAX)}, or download Excel.`, true) : setPrinting(true)
+  const print = () => out.length > PRINT_MAX ? say(`${showNum(out.length)} lines are too many to print. Use filters to get below ${showNum(PRINT_MAX)}, or download Excel.`, true) : setPrinting(true)
 
-  if (!rows.length) return <p className="empty">{empty}</p>
+  if (!rows.length) return <Empty action={first}>{empty}</Empty>
+  const withTicks = tick && !printing
   return (
     <div className="data">
-      {(rows.length > FEW || on > 0 || filters.find) && <div className="toolbar">
+      {quicks.length > 1 && <div className="quick-tabs" role="group" aria-label={quick}>{['', ...quicks].map(v => <button key={v} aria-pressed={(filters.is[quick!] ?? '') === v} onClick={() => change({ is: { ...filters.is, [quick!]: v } })}>{v || 'All'}<span>{showNum(v ? counts.get(v) ?? 0 : rows.length)}</span></button>)}</div>}
+      <div className="toolbar">
         <OutlinedInput size="small" className="find" value={filters.find} onChange={e => change({ find: e.target.value })} placeholder="Search in this list" slotProps={{ input: { 'aria-label': `Search in ${name}` } }}
-          startAdornment={<InputAdornment position="start"><Search size={18} /></InputAdornment>} />
-        {(boxes.length > 0 || date) && <Btn icon={<SlidersHorizontal size={18} />} pressed={panel} onClick={() => setPanel(!panel)}>Filter{on > 0 && ` (${on})`}</Btn>}
-        <span className="count">{plural(found.length, 'line')}{found.length !== rows.length && ` of ${showNum(rows.length)}`}</span>
+          startAdornment={<InputAdornment position="start"><Search size={16} /></InputAdornment>} />
+        {(boxes.length > 0 || date) && <Btn icon={<SlidersHorizontal size={16} />} pressed={panel} onClick={() => setPanel(!panel)}>Filter{on > 0 && ` (${on})`}</Btn>}
+        {Object.entries(filters.is).filter(([k, v]) => v && k !== quick).map(([k, v]) => <button key={k} className="chip" aria-label={`Remove the filter ${k}: ${v}`} onClick={() => change({ is: { ...filters.is, [k]: '' } })}>{k}: <b>{v}</b><X size={14} /></button>)}
+        <span className="count" aria-live="polite">{chosen.length ? <>{plural(chosen.length, 'line')} ticked <button className="link" onClick={() => setTicked(new Set())}>Clear</button></> : <>{plural(found.length, 'line')}{found.length !== rows.length && ` of ${showNum(rows.length)}`}</>}</span>
         <span className="on-computer">
-          <Btn icon={<Columns3 size={18} />} onClick={e => setMenu(e.currentTarget)}>Columns</Btn>
-          <Btn icon={<Printer size={18} />} disabled={!found.length} onClick={print}>Print</Btn>
+          <Btn icon={<Columns3 size={16} />} onClick={e => setMenu(e.currentTarget)}>Columns</Btn>
+          <Btn icon={<Printer size={16} />} disabled={!found.length} onClick={print}>Print</Btn>
         </span>
-        <Btn icon={<Download size={18} />} disabled={!found.length} onClick={excel}>Excel</Btn>
-      </div>}
+        <Btn icon={<Download size={16} />} disabled={!found.length} onClick={excel}>Excel</Btn>
+      </div>
       <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)} slotProps={{ list: { className: 'columns-menu', 'aria-label': 'Columns' } }}>
         {cols.map(c => <li key={c.label} role="none"><label className="check"><Checkbox size="small" checked={!hidden.includes(c.label)} disabled={shown.length === 1 && !hidden.includes(c.label)} onChange={e => setHidden(e.target.checked ? hidden.filter(h => h !== c.label) : [...hidden, c.label])} />{c.label}</label></li>)}
       </Menu>
@@ -122,20 +136,21 @@ export function DataTable<T>({ rows, cols, id, empty, name, action, onOpen, wide
         </div>
         {on > 0 && <Btn kind="quiet" onClick={() => change({ is: {}, from: '', to: '' })}>Clear filters</Btn>}
       </div>}
-      {!found.length ? <p className="empty">No line matches your search or filter.</p> : (
-        <div className={wide ? 'table-wrap wide' : 'table-wrap'} {...(wide && { tabIndex: 0, role: 'region', 'aria-label': name })}>
+      {!found.length ? <Empty action={<Btn onClick={() => change(noFilters)}>Clear search and filters</Btn>}>No line matches your search or filter.</Empty> : (
+        <div className={`table-wrap list${wide ? ' wide' : ''}${withTicks ? ' ticks' : ''}`} tabIndex={0} role="region" aria-label={name}>
           <table>
-            <thead><tr>{shown.map(c => <th key={c.label} scope="col" className={c.num ? 'num' : ''} aria-sort={sort?.label === c.label ? (sort.down ? 'descending' : 'ascending') : undefined}>
+            <thead><tr>{withTicks && <th className="tick"><Checkbox size="small" checked={all} indeterminate={!all && visible.some((r, i) => ticked.has(id(r, i)))} onChange={() => mark(visible, !all)} slotProps={{ input: { 'aria-label': 'Tick all lines of this page' } }} /></th>}{shown.map(c => <th key={c.label} scope="col" className={c.num ? 'num' : ''} aria-sort={sort?.label === c.label ? (sort.down ? 'descending' : 'ascending') : undefined}>
               {c.val ? <TableSortLabel active={sort?.label === c.label} direction={sort?.label === c.label && sort.down ? 'desc' : 'asc'} onClick={() => setSort({ label: c.label, down: sort?.label === c.label ? !sort.down : !!c.num })}>{c.label}</TableSortLabel> : c.label}
             </th>)}{action && <th><span className="sr">Action</span></th>}</tr></thead>
-            <tbody>{visible.map((r, i) => <tr key={id(r, i)}>
+            <tbody>{visible.map((r, i) => <tr key={id(r, i)} className={ticked.has(id(r, i)) ? 'on' : undefined}>
+              {withTicks && <td className="tick"><Checkbox size="small" checked={ticked.has(id(r, i))} onChange={e => mark([r], e.target.checked)} slotProps={{ input: { 'aria-label': `Tick line ${at * size + i + 1}` } }} /></td>}
               {shown.map((c, k) => {
                 const inside = c.cell ? c.cell(r) : text(c.val?.(r), c.date)
                 return <td key={c.label} data-label={c.label} className={`${c.num ? 'num' : ''}${bad?.(c, r) ? ' bad-text' : ''}`}><div>{k === 0 && onOpen ? <button className="open-record" onClick={() => onOpen(r)}>{inside}</button> : inside}</div></td>
               })}
               {action && <td className="row-action"><div className="actions">{action(r)}</div></td>}
             </tr>)}</tbody>
-            {withTotal && <tfoot><tr>{shown.map((c, i) => <td key={c.label} data-label={i ? c.label : ''} className={`${c.num ? 'num' : ''}${!c.sum && i > 0 ? ' blank' : ''}`}>{c.sum ? showNum(totals.get(c.label)!) : i === 0 ? 'Total' : ''}</td>)}{action && <td className="blank" />}</tr></tfoot>}
+            {withTotal && <tfoot><tr>{withTicks && <td className="tick blank" />}{shown.map((c, i) => <td key={c.label} data-label={i ? c.label : ''} className={`${c.num ? 'num' : ''}${!c.sum && i > 0 ? ' blank' : ''}`}>{c.sum ? showNum(totals.get(c.label)!) : i === 0 ? 'Total' : ''}</td>)}{action && <td className="blank" />}</tr></tfoot>}
           </table>
         </div>
       )}
@@ -151,7 +166,7 @@ export function DataTable<T>({ rows, cols, id, empty, name, action, onOpen, wide
 
 /** A small table inside a form or a record, without tools. */
 export function Table<T>({ rows, cols, id, empty }: { rows: T[]; cols: Col<T>[]; id: (row: T) => string; empty: string }) {
-  if (!rows.length) return <p className="empty">{empty}</p>
+  if (!rows.length) return <Empty>{empty}</Empty>
   return (
     <div className="table-wrap"><table>
       <thead><tr>{cols.map(c => <th key={c.label} scope="col" className={c.num ? 'num' : ''}>{c.label}</th>)}</tr></thead>

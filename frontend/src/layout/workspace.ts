@@ -2,25 +2,25 @@ import { useSyncExternalStore } from 'react'
 import { onSaved } from '../api/store'
 import { HOME, placeOf } from '../navigation/modules'
 
-/** Open pages, favourites and recent pages. Kept in this browser. */
+/** Open pages, favourites, recent pages, and how the menu at the left stands (`closed`: main tabs whose pages are folded). Kept in this browser. */
 export interface OpenPage { path: string; search: string }
-export interface Workspace { open: OpenPage[]; favourites: string[]; recent: string[]; dirty: string[]; active: string; sideMenu: boolean }
+export interface Workspace { open: OpenPage[]; favourites: string[]; recent: string[]; dirty: string[]; active: string; sideMenu: boolean; closed: string[] }
 
 const KEY = 'kalyani-workspace'
 const MAX_OPEN = 8
 const load = (): Workspace => {
-  const empty: Workspace = { open: [], favourites: [], recent: [], dirty: [], active: HOME, sideMenu: true }
+  const empty: Workspace = { open: [], favourites: [], recent: [], dirty: [], active: HOME, sideMenu: true, closed: [] }
   try {
     const known = (list: unknown): string[] => (Array.isArray(list) ? list.filter(p => typeof p === 'string' && !!placeOf(p)) : [])
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}')
-    return { ...empty, open: known(s.open).map(path => ({ path, search: '' })), favourites: known(s.favourites), recent: known(s.recent), sideMenu: s.sideMenu !== false }
+    return { ...empty, open: known(s.open).map(path => ({ path, search: '' })), favourites: known(s.favourites), recent: known(s.recent), sideMenu: s.sideMenu !== false, closed: Array.isArray(s.closed) ? s.closed : [] }
   } catch { return empty }
 }
 let state = load()
 const listeners = new Set<() => void>()
 const set = (change: Partial<Workspace>) => {
   state = { ...state, ...change }
-  try { localStorage.setItem(KEY, JSON.stringify({ open: state.open.map(o => o.path), favourites: state.favourites, recent: state.recent, sideMenu: state.sideMenu })) } catch { /* works for this visit only */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ open: state.open.map(o => o.path), favourites: state.favourites, recent: state.recent, sideMenu: state.sideMenu, closed: state.closed })) } catch { /* works for this visit only */ }
   listeners.forEach(fn => fn())
 }
 export const useWorkspace = (): Workspace => useSyncExternalStore(fn => { listeners.add(fn); return () => { listeners.delete(fn) } }, () => state)
@@ -60,6 +60,7 @@ export const setDirty = (path: string, dirty: boolean) => {
 export const isDirty = (path: string) => state.dirty.includes(path)
 export const toggleFavourite = (path: string) => set({ favourites: state.favourites.includes(path) ? state.favourites.filter(p => p !== path) : [...state.favourites, path] })
 export const setSideMenu = (sideMenu: boolean) => set({ sideMenu })
+export const toggleClosed = (main: string) => set({ closed: state.closed.includes(main) ? state.closed.filter(m => m !== main) : [...state.closed, main] })
 
 onSaved(() => setDirty(state.active, false))
 window.addEventListener('beforeunload', e => { if (state.dirty.length) e.preventDefault() })
