@@ -216,6 +216,13 @@ fieldset { border: 0; padding: 0; margin: 0 } legend { padding: 0 }
 .labels { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center } .label { border: 1px solid var(--line); padding: 1.5mm; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; font-size: 9px; line-height: 1.25; text-align: center; background: #fff; color: #000 } .label svg { max-width: 100%; flex: 0 1 auto; min-height: 0 }
 .print-sheet { display: none }
 
+/* Store */
+.roll-lines { max-width: 760px } .roll-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0 16px } .roll-end p { margin: 0 }
+.store-record { display: grid; gap: 16px; min-width: 0 } .store-record .table-wrap { margin-top: 16px } .store-record .panel > h2:first-child { margin: 0 } .store-record .po-lines td:not(.po-article):has(input) { min-width: 76px } .store-record .po-lines .po-article { min-width: 130px } .store-record .po-lines td:first-child b { color: var(--ink) } .store-record form > p { margin-bottom: 12px } .head-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px } .head-line h2 { margin: 0 }
+.trail ol { list-style: none; margin: 8px 0 0; padding: 0; max-height: 420px; overflow: auto } .trail li { position: relative; padding: 0 0 14px 16px; border-left: 1px solid var(--line-strong); margin-left: 4px } .trail li:last-child { border-color: transparent; padding-bottom: 0 } .trail li::before { content: ""; position: absolute; left: -4px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--mute) } .trail :is(b, small) { display: block; overflow-wrap: anywhere } .trail b { font-weight: 500 }
+.zero { color: var(--mute) } .gap { height: 16px } .month { width: 180px } .month .field { margin: 0 }
+.issue-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; margin-bottom: 16px } .issue-pick .scan { max-width: none } .by-item > b { display: block; margin-bottom: 8px } .qty-add { display: flex; gap: 8px; align-items: flex-end } .qty-add .field { flex: 1; margin: 0 }
+.material-part > div { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px } .material-part b { font-weight: 500 } .material-part dl { margin: 4px 0 0 } .material-part dl > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px } .material-part dd { margin: 0; font-variant-numeric: tabular-nums }
 @media (max-width: 1100px) { .dash { grid-template-columns: 1fr } .record { grid-template-columns: 1fr } .record > aside { position: static; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start } }
 @media (min-width: 801px) and (max-width: 1100px) { .toolbar .find { width: 190px } }
 @media screen and (max-width: 800px) {
@@ -232,6 +239,8 @@ fieldset { border: 0; padding: 0; margin: 0 } legend { padding: 0 }
   .toolbar .find { width: 100% } .toolbar .on-computer { display: none } .quick-tabs button { height: 44px }
   .vendor > main { padding: 16px 16px 48px } .vendor-bar { padding: 8px 16px; gap: 8px } .vendor-bar > img { height: 30px } .vendor-who { padding-left: 8px; min-width: 0 } .vendor-who b, .vendor-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block } .vendor-bar button { padding-inline: 10px; flex: none } .vendor-tabs { padding: 0 16px } .vendor-count li { padding: 10px 12px; display: block } .vendor-count li b { display: block } .vendor-count small { display: none } .vendor-card { padding: 16px } .price-line { grid-template-columns: 1fr } .price-colours li { padding-left: 0 }
   .record > .panel { padding: 16px } .pager label { width: 100% }
+  .po-lines td.num { text-align: left } .issue-pick .scan { padding: 12px } .issue-pick .scan > div { flex-wrap: wrap } .issue-pick .scan > div > :first-child { flex: 1 1 100% } .issue-pick .scan button { flex: 1 }
+  .store-record .panel { padding: 16px } .issue-pick { grid-template-columns: 1fr; gap: 16px } .month { width: 100% }
 
   /* Lists become cards, one below the other */
   .data { background: none; border: 0; box-shadow: none } .data .quick-tabs, .data .toolbar { padding-inline: 0 } .data .table-wrap { border: 0 } .data > .empty { border-width: 1px }

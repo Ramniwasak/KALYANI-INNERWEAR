@@ -16,6 +16,10 @@ PAGES = {f'/masters/{key}': ('Masters', sub_tab, name) for sub_tab, sheets in {
 }.items() for key, name in sheets.items()}
 PAGES['/po'] = ('Purchase', 'Orders', 'Purchase order')  # its admin is also the one who approves
 PAGES['/vendor-price'] = ('Purchase', 'Orders', 'Vendor prices')  # update: say yes or no to a price of a vendor
+for key, sub_tab, name in (('gate', 'Receiving', 'Gate entry'), ('mr', 'Receiving', 'Material receipt (MR)'), ('qc', 'Receiving', 'QC check'), ('rejected', 'Receiving', 'QC rejected'),
+                           ('stock', 'Stock', 'Stock'), ('ledger', 'Stock', 'Stock ledger'),
+                           ('issue', 'Issue', 'Material issue'), ('scan', 'Issue', 'Scan at cutting'), ('return', 'Issue', 'Production return')):
+    PAGES[f'/store/{key}'] = ('Store', sub_tab, name)  # admin: approves and undoes. Delete: cancels a document, nothing is deleted
 
 COLUMNS = {'view': 'can_view', 'add': 'can_add', 'update': 'can_update', 'delete': 'can_delete', 'admin': 'is_admin'}
 ALL = list(COLUMNS)

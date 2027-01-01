@@ -1,0 +1,75 @@
+"""The API of the store. Each page has its list, and steps that change something. How they work together is in README.md, "Store"."""
+from django.db import transaction
+from django.utils import timezone
+from rest_framework.response import Response
+
+from accounts.base import Base, Refused, unless_same
+from masters.models import Article, Bin, Item, Vendor
+from masters.views import ONE, stamp
+from purchase.models import PurchaseOrder, PurchaseOrderItem
+
+from . import giving, quality, receiving
+from .ledger import Work, need
+from .models import (Check, GateEntry, GateEntryItem, History, Issue, IssueItem, Movement, ProductionReturn, Receipt, Stock, SupplierReturn)
+
+ORDERS = [PurchaseOrder, PurchaseOrderItem]
+#: Page -> what makes its list, and the tables that the list is read from
+LISTS = {
+    'gate': (receiving.gate_list, [GateEntry, GateEntryItem, Receipt, Stock, Check, Item, *ORDERS]),
+    'mr': (receiving.mr_list, [GateEntry, GateEntryItem, Receipt, Stock, Check, Item, Bin, *ORDERS]),
+    'qc': (quality.qc_list, [Check, Stock, Receipt, Item]),
+    'rejected': (quality.rejected_list, [Stock, Receipt, Check, SupplierReturn, Item, *ORDERS]),
+    'stock': (giving.stock_list, [Stock, Receipt, Item, Bin]),
+    'issue': (giving.issue_list, [Issue, IssueItem, ProductionReturn, Stock, Receipt, Item, Bin, Vendor, Article]),
+    'scan': (giving.scan_list, [Issue, IssueItem, Item]),
+    'return': (giving.return_list, [Issue, IssueItem, ProductionReturn, Item]),
+}
+#: Page and step -> what does it, and the right it needs. `save` needs Add for something new, and Update for a change
+STEPS = {
+    ('gate', 'save'): (receiving.gate_save, None), ('gate', 'cancel'): (receiving.gate_cancel, 'delete'),
+    ('mr', 'save'): (receiving.mr_save, None), ('mr', 'cancel'): (receiving.mr_cancel, 'delete'),
+    ('qc', 'check'): (quality.qc_save, 'update'), ('qc', 'approve'): (quality.qc_approve, 'admin'),
+    ('qc', 'back'): (quality.qc_back, 'admin'), ('qc', 'undo'): (quality.qc_undo, 'admin'),
+    ('rejected', 'save'): (quality.rejected_save, 'add'), ('rejected', 'approve'): (quality.rejected_approve, 'admin'), ('rejected', 'cancel'): (quality.rejected_cancel, 'delete'),
+    ('stock', 'bin'): (giving.stock_bin, 'update'),
+    ('issue', 'save'): (giving.issue_save, 'add'), ('issue', 'cancel'): (giving.issue_cancel, 'delete'),
+    ('scan', 'scan'): (giving.scan, 'update'),
+    ('return', 'save'): (giving.return_save, 'add'), ('return', 'cancel'): (giving.return_cancel, 'delete'),
+}
+#: The first letters of a document number -> the page where it is
+OF = {'GE': 'gate', 'MR': 'mr', 'QC': 'qc', 'SR': 'rejected', 'MI': 'issue', 'PR': 'return'}
+
+
+class ListView(Base):
+    def get(self, request, page):
+        if page not in LISTS:
+            raise Refused('There is no such page', 404)
+        make, tables = LISTS[page]
+        mine = need(request.user, f'/store/{page}', 'view')
+        return unless_same(request, tables, ('store', page, mine, timezone.localdate()), lambda: make(mine))
+
+
+class LedgerView(Base):
+    def get(self, request, month):
+        need(request.user, '/store/ledger', 'view')
+        return unless_same(request, [Movement, Item], ('ledger', month), lambda: giving.ledger_list(month))
+
+
+class HistoryView(Base):
+    """Who did what with one document."""
+
+    def get(self, request):
+        code = request.GET.get('id', '')
+        need(request.user, f'/store/{OF.get(code[:2], "stock")}', 'view')
+        return Response({'history': [{'what': h.what, 'note': h.note, 'by': h.saved_by, 'on': stamp(h.saved_on)} for h in History.objects.filter(document=code).order_by('pk')]})
+
+
+class StepView(Base):
+    def post(self, request, page, step):
+        if (page, step) not in STEPS:
+            raise Refused('There is no such step', 404)
+        do, right = STEPS[page, step]
+        mine = need(request.user, f'/store/{page}', right or ('update' if request.data.get('id') else 'add'))
+        with ONE, transaction.atomic():  # all of it or nothing, and one save at a time
+            code = do(Work(request.user), request.data, mine)
+        return Response({'id': code})

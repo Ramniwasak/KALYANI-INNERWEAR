@@ -2,7 +2,7 @@
 
 Production software for Kalyani. A web app for phones and computers.
 
-**Working now:** login, and after it the Masters and the Purchase order (PO). Nobody can open the software without a user name and password. The main admin adds people, gives new passwords, turns logins off and gives rights in the tab Manage users. The other tabs are ready in the code but not shown for now: see `SHOWN` in `frontend/src/navigation/modules.ts`.
+**Working now:** login, and after it the Masters, the Purchase order (PO) and the Store (gate entry to production). Nobody can open the software without a user name and password. The main admin adds people, gives new passwords, turns logins off and gives rights in the tab Manage users. The other tabs are ready in the code but not shown for now: see `SHOWN` in `frontend/src/navigation/modules.ts`.
 
 **Live page:** https://ramniwasak.github.io/KALYANI-INNERWEAR/ . GitHub Pages only gives the screens. The login is checked by the server on the laptop (see below), so for now the page works only on that laptop, while the server runs there.
 
@@ -14,7 +14,7 @@ This repository is public. Never put real business data, passwords, keys or a da
 | --- | --- |
 | `frontend/` | Screens: React, TypeScript, Vite, Material UI. More in [its README](frontend/README.md) |
 | `backend/` | Server: Django REST, PostgreSQL. It also hands out the built screens |
-| `sql/tables.sql` | The 19 MySQL tables as SQL, only for reading. Make it again when a table changes |
+| `sql/tables.sql` | The 30 MySQL tables as SQL, only for reading. Make it again when a table changes |
 | `laptop/` | Makes a folder that runs on one Windows computer for testing, with nothing to install |
 | `Dockerfile`, `render.yaml` | For the cloud server |
 
@@ -42,7 +42,7 @@ For testing with other people, the main admin can press Manage users > Open for 
 
 After a change, raise `laptop/version.txt`, build again and commit. The build also writes `laptop/update/`, which the live page serves: from version 6 on, Start Kalyani looks there first and offers a newer version. It gets it only when the person types y. So whoever can push to this repository decides what runs on the laptops. A change of Python or `laptop/requirements.txt` still needs the two files copied by hand.
 
-The database has 19 tables and nothing else: `items`, `vendors`, `item_types`, `categories`, `sub_categories`, `colours`, `units`, `warehouses`, `bins`, `tables`, `cups`, `brands`, `articles`, `article_categories`, `users`, `user_rights`, `purchase_orders`, `purchase_order_items` and `vendor_prices`. One line of `articles` is one size, with its barcode, MRP, WSP and box MRP. All sizes of one article in one colour, cup and type have the same `item_code` and the same other details; `backend/masters/articles.py` keeps that true. A barcode left blank is made by the software: article code, cup code, colour code and size, such as 10010200432. The cup and colour codes are the `code` of `cups` and `colours`. How it looks is at the top of `articles.py`. Its `type` is Finished Good or Production. They show names in place of codes, and who saved a row last and when. The first start of version 6 writes a backup into `data/backup`, brings over the rows of versions 1 to 5 and takes their tables away (`one_database.py`). Version 8 also removes the made-up rows of the first versions, unless somebody changed them or uses them (`remove_samples.py`). Version 31 makes the masters Item Type and Sub Category from what the items had, also after a backup (`item_levels.py`).
+The database has 30 tables and nothing else: the 11 of the [Store](#store), and `items`, `vendors`, `item_types`, `categories`, `sub_categories`, `colours`, `units`, `warehouses`, `bins`, `tables`, `cups`, `brands`, `articles`, `article_categories`, `users`, `user_rights`, `purchase_orders`, `purchase_order_items` and `vendor_prices`. One line of `articles` is one size, with its barcode, MRP, WSP and box MRP. All sizes of one article in one colour, cup and type have the same `item_code` and the same other details; `backend/masters/articles.py` keeps that true. A barcode left blank is made by the software: article code, cup code, colour code and size, such as 10010200432. The cup and colour codes are the `code` of `cups` and `colours`. How it looks is at the top of `articles.py`. Its `type` is Finished Good or Production. They show names in place of codes, and who saved a row last and when. The first start of version 6 writes a backup into `data/backup`, brings over the rows of versions 1 to 5 and takes their tables away (`one_database.py`). Version 8 also removes the made-up rows of the first versions, unless somebody changed them or uses them (`remove_samples.py`). Version 31 makes the masters Item Type and Sub Category from what the items had, also after a backup (`item_levels.py`).
 
 Change data only in the software, not in Workbench, or its checks are skipped. The connection is one setting, `DATABASE_URL` (made in `laptop/start.py`), so another MySQL or PostgreSQL can take its place later.
 
@@ -97,7 +97,34 @@ An approved PO goes to the vendor by Gmail and on WhatsApp (`po-share.tsx`). Rig
 
 Vendors of raw material type their own prices in the vendor login (Your prices), so the office does not have to. `backend/purchase/prices.py` has the rules, and `vendor_prices` one line for each vendor and item. A new price waits as `new_price` until somebody with the right Update on Purchase > Vendor prices accepts or refuses it. Only the accepted `price` goes into a new PO line; without one, the rate of the last PO is used. A PO that is already made keeps its rate. The vendor sees all items of the item master, but only the fields named in `my_prices`, and never a price of another vendor.
 
-The other pages of the tab Purchase still use sample data and are hidden: see `LATER` in `modules.ts`.
+The other pages of the tab Purchase still use sample data and are hidden: see `LATER` in `modules.ts`. Gate entry and MR of raw material are in the tab Store.
+
+## Store
+
+PO > Gate entry > MR > QC check > Stock > Material issue > Scan at cutting > Production return. `backend/store/` has the server part, `frontend/src/modules/store/` the screens. Each step takes what the step before saved, so nothing is typed twice.
+
+| Table | What is in it |
+|---|---|
+| `gate_entries`, `gate_entry_items` | One delivery for one PO, with the quantity on the challan. One challan number only once for a PO |
+| `material_receipts` | The counted MR. Its rolls come into `stock` when it is confirmed |
+| `stock` | One line for each roll or lot, with its barcode: `qc_pending`, `available`, `hold`, `rejected` |
+| `stock_ledger` | Every movement. Nothing in it is changed or deleted |
+| `qc_checks` | One check of one roll. A hold gets a new line by itself, to be checked again |
+| `supplier_returns` | Rejected material: a debit note, or kept at a new price |
+| `material_issues`, `material_issue_items` | What went to cutting or to a vendor, and when cutting scanned it |
+| `production_returns` | What came back, into the same roll |
+| `store_history` | Who did what with a document, and the reason |
+
+Rules for changes here:
+
+- `Work.move` in `ledger.py` is the only way to change `stock`. It writes the ledger line in the same transaction and refuses a quantity below 0. The tests check after every test that the stock is what the ledger says.
+- Only `available` can be issued. It comes from an approved QC, or from the MR itself for an item whose "QC Req." is No.
+- Nothing is deleted. A cancelled document writes the opposite movements and needs a reason. It is refused when a later step already used the quantity.
+- Received, pending, accepted, rejected and hold of a PO are worked out (`progress`), never saved. A debit note does not make the PO pending again.
+- A form sends one `form` key, so a double click saves it once. `savedOn` refuses a change to a document that somebody else changed meanwhile.
+- Rights: Delete means cancel. Admin means approve, undo a QC approval, and receive more than the PO has pending.
+
+Not built yet: a way to enter the stock that was in the godown before this software.
 
 ## Login rules
 

@@ -20,6 +20,7 @@ from accounts.rights import my_rights
 from accounts.views import Base, Refused
 from masters.models import Article, Item, Vendor
 from masters.views import ONE, plain, read, stamp
+from store.models import CANCELLED, Check, GateEntry, Receipt, Stock
 
 from .models import APPROVED, DESTROYED, SENT, TABLES, WAITING, PurchaseOrder, PurchaseOrderItem, VendorPrice
 from .prices import PAGE as PRICES
@@ -165,6 +166,8 @@ def save(data, user):
 
 
 def orders_json(orders):
+    from store.ledger import progress  # the store is built on the PO, so it cannot be read before this file
+    came = progress()
     vendors = {name.lower(): code for code, name in Vendor.objects.values_list('code', 'name')}
     orders = orders.prefetch_related(Prefetch('lines', PurchaseOrderItem.objects.order_by('line')))
     return [{
@@ -176,7 +179,8 @@ def orders_json(orders):
         'savedBy': o.saved_by, 'savedOn': stamp(o.saved_on),
         'lines': [{'item': x.item_id,
                    **{k: getattr(x, k) for k in ('itemName', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit', 'article', 'remarks')},
-                   **{k: plain(getattr(x, k)) for k in ('qty', 'rate', 'gst', 'amount', 'dispatched')}} for x in o.lines.all()],
+                   **{k: plain(getattr(x, k)) for k in ('qty', 'rate', 'gst', 'amount', 'dispatched')},
+                   **{k: plain(n) for k, n in came[o.code, x.line].items()}} for x in o.lines.all()],
     } for o in orders]
 
 
@@ -212,7 +216,7 @@ class OrdersView(Base):
             orders.sort(key=lambda o: (o['date'], o['id']), reverse=True)
             waiting = VendorPrice.objects.filter(status=WAITS).count() if answers else 0
             return {'orders': orders, 'lists': lists() if writes else None, 'pricesWaiting': waiting}
-        return unless_same(request, [*TABLES, Vendor, Item, Article], ('orders', writes, answers), make)
+        return unless_same(request, [*TABLES, Vendor, Item, Article, Receipt, Stock, Check], ('orders', writes, answers), make)
 
     def post(self, request):
         with ONE, transaction.atomic():
@@ -230,6 +234,9 @@ class OrderStepView(Base):
             order = find(request.data)
             if order.status not in start:
                 raise Refused(f'{order.code} is {order.status}. This cannot be done now.')
+            entry = GateEntry.objects.filter(order=order).exclude(status=CANCELLED).first() if step in ('destroy', 'takeBack') else None
+            if entry:
+                raise Refused(f'Material of {order.code} came in with the Gate entry {entry.code}. First cancel that in the Store.')
             order.status, order.saved_by, order.saved_on = end, request.user.get_username(), timezone.now()
             if step == 'approve':
                 order.approved_by, order.approved_on = order.saved_by, order.saved_on

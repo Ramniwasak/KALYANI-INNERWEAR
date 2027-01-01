@@ -44,8 +44,9 @@ export const tabsOf = (at: Place | undefined): PageDef[] => (at?.page.tabs ? at.
  * Only these main tabs are shown for now. Their pages, links, search results and phone buttons all follow this list.
  * To bring a tab back, add its name here. An empty list shows every tab.
  */
-const SHOWN: string[] = ['Masters', 'Purchase', 'Manage users']
-/** Pages of those tabs that still work with sample data in the browser. Take one out when it saves in the database. */
+const SHOWN: string[] = ['Masters', 'Purchase', 'Store', 'Manage users']
+/** Pages of those tabs that still work with sample data in the browser. Take one out when it saves in the database.
+ * Gate entry, MR and stock in of raw material are real in the tab Store; these old pages also have job work and stitching. */
 const LATER = ['/fg-purchase', '/gate', '/mr', '/stock-in']
 
 /** Only for people who may give rights to others. It has no rights of its own. */
@@ -68,6 +69,11 @@ export const ALL_MODULES: MainTab[] = [
       page('/gate', 'Gate entry', { count: s => s.orders.reduce((n, o) => n + o.dispatches.filter(d => !d.entered).length, 0) }),
       page('/mr', 'MR', { count: inward('mr'), reports: ['step-pending'] }),
       page('/stock-in', 'Stock in', { count: inward('stock'), reports: ['step-pending', 'stock-in'] })),
+  ] },
+  { name: 'Store', subs: [
+    sub('Receiving', page('/store/gate', 'Gate entry'), page('/store/mr', 'Material receipt (MR)'), page('/store/qc', 'QC check'), page('/store/rejected', 'QC rejected')),
+    sub('Stock', page('/store/stock', 'Stock'), page('/store/ledger', 'Stock ledger')),
+    sub('Issue', page('/store/issue', 'Material issue'), page('/store/scan', 'Scan at cutting'), page('/store/return', 'Production return')),
   ] },
   { name: 'Fabric', subs: [
     sub('Fabric issue',

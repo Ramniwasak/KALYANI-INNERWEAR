@@ -134,7 +134,7 @@ const RightsForm = ({ user, pages, main, onClose, onDone }: { user: User; pages:
           <thead><tr><th scope="col">Tab, sub tab, sheet</th>{COLUMNS.filter(([r]) => main || r !== 'admin').map(([r, label]) => <th key={r} scope="col">{label}</th>)}</tr></thead>
           <tbody>{tree(pages).flatMap(m => [line(m.name, m.subs.flatMap(s => s.pages.map(p => p.path)), 0), ...m.subs.flatMap(s => [line(s.name, s.pages.map(p => p.path), 1), ...s.pages.map(p => line(p.name, [p.path], 2))])])}</tbody>
         </table></div>
-        {main ? <p className="hint">Admin: may do everything on that sheet, and may give View, Add, Update and Delete on it to other users. Only you, the main admin, can make an admin, add a user or give a new password.</p>
+        {main ? <p className="hint">Admin: may do everything on that sheet, and may give View, Add, Update and Delete on it to other users. In Store nothing is deleted: Delete means cancel a document, and Admin means approve. Only you, the main admin, can make an admin, add a user or give a new password.</p>
           : <p className="hint">You see only the sheets where you are the admin.</p>}
       </Form>
     </FormView>

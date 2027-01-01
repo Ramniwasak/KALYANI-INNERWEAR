@@ -1,7 +1,7 @@
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Tooltip from '@mui/material/Tooltip'
-import { ChartColumn, ChevronDown, Database, Factory, Folder, Gauge, Layers, ShieldCheck, ShoppingCart, Truck, Users, Warehouse, type LucideIcon } from 'lucide-react'
+import { ChartColumn, ChevronDown, Database, Factory, Folder, Gauge, Layers, ShieldCheck, ShoppingCart, Store, Truck, Users, Warehouse, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useData } from '../api/store'
@@ -11,7 +11,7 @@ import { toggleClosed, useWorkspace } from './workspace'
 
 /** The icon of each main tab. A new tab gets a folder until it has a line here. */
 const ICONS: Record<string, LucideIcon> = {
-  Dashboard: Gauge, Masters: Database, Purchase: ShoppingCart, Fabric: Layers, Production: Factory, Quality: ShieldCheck, Inventory: Warehouse, Dispatch: Truck, Reports: ChartColumn, 'Manage users': Users,
+  Dashboard: Gauge, Masters: Database, Purchase: ShoppingCart, Store, Fabric: Layers, Production: Factory, Quality: ShieldCheck, Inventory: Warehouse, Dispatch: Truck, Reports: ChartColumn, 'Manage users': Users,
 }
 const isNow = (page: PageDef, now?: Place) => page === now?.page || (!!page.tabs && page.tabs === now?.page.tabs)
 const Count = ({ n }: { n: number | undefined }) => (n ? <b className="badge">{n}</b> : null)

@@ -189,12 +189,12 @@ export const ToastBox = () => {
 }
 
 /** `data-keep` marks what the user types here as unsaved work until it is saved. */
-export const Form = ({ onSubmit, submit, children, disabled, busy }: { onSubmit: () => void; submit: string; children: ReactNode; disabled?: boolean; busy?: boolean }) => {
+export const Form = ({ onSubmit, submit, children, disabled, busy, more }: { onSubmit: () => void; submit: string; children: ReactNode; disabled?: boolean; busy?: boolean; /** A second button, such as Save draft. */ more?: ReactNode }) => {
   const cancel = useContext(Closer)
   return (
     <form noValidate data-keep="" onSubmit={(e: FormEvent) => { e.preventDefault(); e.stopPropagation(); if (!busy) onSubmit() }}>
       {children}
-      <div className="form-end">{cancel && <Btn onClick={cancel}>Cancel</Btn>}<Btn type="submit" kind="primary" disabled={disabled} busy={busy}>{submit}</Btn></div>
+      <div className="form-end">{cancel && <Btn onClick={cancel}>Cancel</Btn>}{more}<Btn type="submit" kind="primary" disabled={disabled} busy={busy}>{submit}</Btn></div>
     </form>
   )
 }

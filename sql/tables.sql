@@ -1,8 +1,8 @@
--- The 19 tables of the Kalyani software, as MySQL 8.0 shows them (version 33 of Start Kalyani).
+-- The 30 tables of the Kalyani software, as MySQL 8.0 shows them (version 37 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
--- backend/accounts/models.py and backend/purchase/models.py, so a change in this file changes nothing in the software.
+-- backend/accounts/models.py, backend/purchase/models.py and backend/store/models.py, so a change in this file changes nothing in the software.
 
 create database if not exists kalyani_test character set utf8mb4;
 use kalyani_test;
@@ -371,4 +371,256 @@ CREATE TABLE IF NOT EXISTS `vendor_prices` (
   KEY `vendor_prices_item_code_d320a6c7` (`item_code`),
   CONSTRAINT `vendor_prices_item_code` FOREIGN KEY (`item_code`) REFERENCES `items` (`item_code`) ON UPDATE CASCADE,
   CONSTRAINT `vendor_prices_vendor_name` FOREIGN KEY (`vendor_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Gate entry: one line for one delivery of a vendor for one PO
+CREATE TABLE IF NOT EXISTS `gate_entries` (
+  `gate_entry_no` varchar(20) NOT NULL,
+  `gate_date` date NOT NULL,
+  `order_no` varchar(20) NOT NULL,
+  `vendor_name` varchar(200) NOT NULL,
+  `vendor_challan_no` varchar(60) NOT NULL,
+  `vendor_challan_date` date DEFAULT NULL,
+  `vehicle_no` varchar(40) NOT NULL,
+  `packages` varchar(40) NOT NULL,
+  `remarks` varchar(1000) NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `made_by` varchar(150) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`gate_entry_no`),
+  KEY `gate_entries_order_no_42b2d8cd` (`order_no`),
+  KEY `gate_entries_vendor_name_1753c8f3` (`vendor_name`),
+  CONSTRAINT `gate_entries_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
+  CONSTRAINT `gate_entries_vendor_name` FOREIGN KEY (`vendor_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- The items on the challan of a gate entry
+CREATE TABLE IF NOT EXISTS `gate_entry_items` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `gate_entry_no` varchar(20) NOT NULL,
+  `order_line_no` int unsigned NOT NULL,
+  `item_code` varchar(60) NOT NULL,
+  `challan_qty` decimal(18,3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `gate_entry_items_once` (`gate_entry_no`,`order_line_no`),
+  KEY `gate_entry_items_gate_entry_no_33810b88` (`gate_entry_no`),
+  KEY `gate_entry_items_item_code_ee14ef01` (`item_code`),
+  CONSTRAINT `gate_entry_items_gate_entry_no` FOREIGN KEY (`gate_entry_no`) REFERENCES `gate_entries` (`gate_entry_no`) ON UPDATE CASCADE,
+  CONSTRAINT `gate_entry_items_item_code` FOREIGN KEY (`item_code`) REFERENCES `items` (`item_code`) ON UPDATE CASCADE,
+  CONSTRAINT `gate_entry_items_chk_1` CHECK ((`order_line_no` >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Material receipt (MR): what was really counted. A draft keeps its rolls in draft_rolls
+CREATE TABLE IF NOT EXISTS `material_receipts` (
+  `mr_no` varchar(20) NOT NULL,
+  `mr_date` date NOT NULL,
+  `gate_entry_no` varchar(20) NOT NULL,
+  `order_no` varchar(20) NOT NULL,
+  `vendor_name` varchar(200) NOT NULL,
+  `remarks` varchar(1000) NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `draft_rolls` json NOT NULL,
+  `made_by` varchar(150) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`mr_no`),
+  KEY `material_receipts_gate_entry_no_fbb61386` (`gate_entry_no`),
+  KEY `material_receipts_order_no_7b332458` (`order_no`),
+  KEY `material_receipts_vendor_name_09b66576` (`vendor_name`),
+  CONSTRAINT `material_receipts_gate_entry_no` FOREIGN KEY (`gate_entry_no`) REFERENCES `gate_entries` (`gate_entry_no`) ON UPDATE CASCADE,
+  CONSTRAINT `material_receipts_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
+  CONSTRAINT `material_receipts_vendor_name` FOREIGN KEY (`vendor_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Stock: one line for one roll or lot, with its barcode and where its quantity is now
+CREATE TABLE IF NOT EXISTS `stock` (
+  `stock_id` varchar(20) NOT NULL,
+  `item_code` varchar(60) NOT NULL,
+  `mr_no` varchar(20) NOT NULL,
+  `order_no` varchar(20) NOT NULL,
+  `order_line_no` int unsigned NOT NULL,
+  `vendor_roll_no` varchar(60) NOT NULL,
+  `warehouse` varchar(200) DEFAULT NULL,
+  `bin_code` varchar(60) DEFAULT NULL,
+  `received_qty` decimal(18,3) NOT NULL,
+  `qc_pending_qty` decimal(18,3) NOT NULL,
+  `available_qty` decimal(18,3) NOT NULL,
+  `hold_qty` decimal(18,3) NOT NULL,
+  `rejected_qty` decimal(18,3) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`stock_id`),
+  KEY `stock_item_code_ce08e0f9` (`item_code`),
+  KEY `stock_mr_no_a92f2a4d` (`mr_no`),
+  KEY `stock_order_no_d73840b7` (`order_no`),
+  KEY `stock_warehouse_2e01653b` (`warehouse`),
+  KEY `stock_bin_code_ea14815d` (`bin_code`),
+  CONSTRAINT `stock_bin_code` FOREIGN KEY (`bin_code`) REFERENCES `bins` (`code`) ON UPDATE CASCADE,
+  CONSTRAINT `stock_item_code` FOREIGN KEY (`item_code`) REFERENCES `items` (`item_code`) ON UPDATE CASCADE,
+  CONSTRAINT `stock_mr_no` FOREIGN KEY (`mr_no`) REFERENCES `material_receipts` (`mr_no`) ON UPDATE CASCADE,
+  CONSTRAINT `stock_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
+  CONSTRAINT `stock_warehouse` FOREIGN KEY (`warehouse`) REFERENCES `warehouses` (`name`) ON UPDATE CASCADE,
+  CONSTRAINT `stock_chk_1` CHECK ((`order_line_no` >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Every movement of the stock. Nothing here is ever changed or deleted
+CREATE TABLE IF NOT EXISTS `stock_ledger` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `moved_on` datetime(6) NOT NULL,
+  `stock_id` varchar(20) NOT NULL,
+  `item_code` varchar(60) NOT NULL,
+  `stock_type` varchar(20) NOT NULL,
+  `qty_in` decimal(18,3) NOT NULL,
+  `qty_out` decimal(18,3) NOT NULL,
+  `balance_qty` decimal(18,3) NOT NULL,
+  `movement` varchar(40) NOT NULL,
+  `document_no` varchar(20) NOT NULL,
+  `document_line` bigint unsigned NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `stock_ledger_once` (`document_no`,`document_line`,`stock_id`,`stock_type`,`movement`),
+  KEY `stock_ledger_moved_on_a8524eda` (`moved_on`),
+  KEY `stock_ledger_stock_id_a679adfb` (`stock_id`),
+  KEY `stock_ledger_item_code_737194ec` (`item_code`),
+  KEY `stock_ledger_document_no_1fb3f826` (`document_no`),
+  CONSTRAINT `stock_ledger_item_code` FOREIGN KEY (`item_code`) REFERENCES `items` (`item_code`) ON UPDATE CASCADE,
+  CONSTRAINT `stock_ledger_stock_id` FOREIGN KEY (`stock_id`) REFERENCES `stock` (`stock_id`) ON UPDATE CASCADE,
+  CONSTRAINT `stock_ledger_chk_1` CHECK ((`document_line` >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- QC: one line for one check of one roll. A hold gets a new line, to be checked again
+CREATE TABLE IF NOT EXISTS `qc_checks` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `qc_no` varchar(20) NOT NULL,
+  `source_no` varchar(20) NOT NULL,
+  `stock_id` varchar(20) NOT NULL,
+  `checked_from` varchar(20) NOT NULL,
+  `check_no` int unsigned NOT NULL,
+  `qty` decimal(18,3) NOT NULL,
+  `accepted_qty` decimal(18,3) NOT NULL,
+  `rejected_qty` decimal(18,3) NOT NULL,
+  `hold_qty` decimal(18,3) NOT NULL,
+  `reason` varchar(500) NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `checked_by` varchar(150) NOT NULL,
+  `checked_on` datetime(6) DEFAULT NULL,
+  `approved_by` varchar(150) NOT NULL,
+  `approved_on` datetime(6) DEFAULT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `qc_checks_qc_no_7732246f` (`qc_no`),
+  KEY `qc_checks_source_no_2372b27f` (`source_no`),
+  KEY `qc_checks_stock_id_a19d767a` (`stock_id`),
+  CONSTRAINT `qc_checks_stock_id` FOREIGN KEY (`stock_id`) REFERENCES `stock` (`stock_id`) ON UPDATE CASCADE,
+  CONSTRAINT `qc_checks_chk_1` CHECK ((`check_no` >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Rejected material: debit note to the vendor, or kept at a new price
+CREATE TABLE IF NOT EXISTS `supplier_returns` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `return_no` varchar(20) NOT NULL,
+  `return_date` date NOT NULL,
+  `type` varchar(20) NOT NULL,
+  `vendor_name` varchar(200) NOT NULL,
+  `order_no` varchar(20) NOT NULL,
+  `stock_id` varchar(20) NOT NULL,
+  `qty` decimal(18,3) NOT NULL,
+  `po_rate` decimal(18,4) NOT NULL,
+  `rate` decimal(18,4) NOT NULL,
+  `gst_percent` decimal(18,4) NOT NULL,
+  `amount` decimal(18,2) NOT NULL,
+  `remarks` varchar(1000) NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `made_by` varchar(150) NOT NULL,
+  `approved_by` varchar(150) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `supplier_returns_once` (`return_no`,`stock_id`),
+  KEY `supplier_returns_return_no_bcf44fa1` (`return_no`),
+  KEY `supplier_returns_vendor_name_4a06b99e` (`vendor_name`),
+  KEY `supplier_returns_order_no_81a5d30d` (`order_no`),
+  KEY `supplier_returns_stock_id_bab5b838` (`stock_id`),
+  CONSTRAINT `supplier_returns_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
+  CONSTRAINT `supplier_returns_stock_id` FOREIGN KEY (`stock_id`) REFERENCES `stock` (`stock_id`) ON UPDATE CASCADE,
+  CONSTRAINT `supplier_returns_vendor_name` FOREIGN KEY (`vendor_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Material issue to cutting or to a vendor
+CREATE TABLE IF NOT EXISTS `material_issues` (
+  `issue_no` varchar(20) NOT NULL,
+  `issue_date` date NOT NULL,
+  `issue_to` varchar(20) NOT NULL,
+  `vendor_name` varchar(200) DEFAULT NULL,
+  `for_article` varchar(200) NOT NULL,
+  `reference_no` varchar(60) NOT NULL,
+  `remarks` varchar(1000) NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `made_by` varchar(150) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`issue_no`),
+  KEY `material_issues_vendor_name_a5b4515e` (`vendor_name`),
+  CONSTRAINT `material_issues_vendor_name` FOREIGN KEY (`vendor_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- The rolls of an issue
+CREATE TABLE IF NOT EXISTS `material_issue_items` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `issue_no` varchar(20) NOT NULL,
+  `stock_id` varchar(20) NOT NULL,
+  `item_code` varchar(60) NOT NULL,
+  `qty` decimal(18,3) NOT NULL,
+  `scanned_by` varchar(150) NOT NULL,
+  `scanned_on` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `material_issue_items_once` (`issue_no`,`stock_id`),
+  KEY `material_issue_items_issue_no_5a1b722f` (`issue_no`),
+  KEY `material_issue_items_stock_id_de3c7b34` (`stock_id`),
+  KEY `material_issue_items_item_code_dd1a94fa` (`item_code`),
+  CONSTRAINT `material_issue_items_issue_no` FOREIGN KEY (`issue_no`) REFERENCES `material_issues` (`issue_no`) ON UPDATE CASCADE,
+  CONSTRAINT `material_issue_items_item_code` FOREIGN KEY (`item_code`) REFERENCES `items` (`item_code`) ON UPDATE CASCADE,
+  CONSTRAINT `material_issue_items_stock_id` FOREIGN KEY (`stock_id`) REFERENCES `stock` (`stock_id`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Material that came back from cutting or a vendor
+CREATE TABLE IF NOT EXISTS `production_returns` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `return_no` varchar(20) NOT NULL,
+  `return_date` date NOT NULL,
+  `issue_no` varchar(20) NOT NULL,
+  `issue_item_id` bigint NOT NULL,
+  `stock_id` varchar(20) NOT NULL,
+  `qty` decimal(18,3) NOT NULL,
+  `qc_needed` tinyint(1) NOT NULL,
+  `reason` varchar(500) NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `made_by` varchar(150) NOT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `production_returns_once` (`return_no`,`issue_item_id`),
+  KEY `production_returns_return_no_04f3a5cb` (`return_no`),
+  KEY `production_returns_issue_no_746c7579` (`issue_no`),
+  KEY `production_returns_issue_item_id_445891ce` (`issue_item_id`),
+  KEY `production_returns_stock_id_5ce89774` (`stock_id`),
+  CONSTRAINT `production_returns_issue_item_id` FOREIGN KEY (`issue_item_id`) REFERENCES `material_issue_items` (`id`) ON UPDATE CASCADE,
+  CONSTRAINT `production_returns_issue_no` FOREIGN KEY (`issue_no`) REFERENCES `material_issues` (`issue_no`) ON UPDATE CASCADE,
+  CONSTRAINT `production_returns_stock_id` FOREIGN KEY (`stock_id`) REFERENCES `stock` (`stock_id`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Who did what with a document of the store, and when
+CREATE TABLE IF NOT EXISTS `store_history` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `document_no` varchar(20) NOT NULL,
+  `action` varchar(60) NOT NULL,
+  `note` varchar(500) NOT NULL,
+  `form_key` varchar(40) DEFAULT NULL,
+  `saved_by` varchar(150) NOT NULL,
+  `saved_on` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `form_key` (`form_key`),
+  KEY `store_history_document_no_8ecb86af` (`document_no`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

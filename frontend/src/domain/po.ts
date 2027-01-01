@@ -2,6 +2,8 @@
 export interface PoLine {
   item: string; itemName: string; colour: string; technicalName: string; category: string; gsm: string; width: string; unit: string
   article: string; qty: string; rate: string; gst: string; amount: string; remarks: string; dispatched: string
+  /** What the store did with it. Only the pages of the office get these. */
+  received?: string; accepted?: string; rejected?: string; hold?: string; inQc?: string
 }
 export type PoStatus = 'Needs approval' | 'Approved' | 'Sent' | 'Destroyed'
 /** Blank: the vendor has not answered yet. */
