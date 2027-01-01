@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const api = vi.fn()
-vi.mock('../login/server', () => ({ api: (...a: unknown[]) => api(...a), openLine: vi.fn(), getFile: vi.fn(), why: String, ApiError: class extends Error { status = 0 } }))
+vi.mock('../login/server', () => ({ api: (...a: unknown[]) => api(...a), openLine: vi.fn(), getFile: vi.fn(), upload: vi.fn(), why: String, ApiError: class extends Error { constructor(m: string, readonly status = 0) { super(m) } } }))
 vi.stubGlobal('document', { hidden: false })
-const { closeRoom, cut, firstNew, forgetChat, join, loadList, now, openRoom, sendNow, take } = await import('./chat')
+const { ApiError } = await import('../login/server')
+const { closeRoom, react, cut, firstNew, forgetChat, join, loadList, now, openRoom, sendNow, take } = await import('./chat')
 
 const msg = (id: number, from = 'v:V1:c1', text = `m${id}`) => ({ id, from, name: from.slice(2), text, on: '2027-01-01T10:00:00Z', form: `f${id}`, kept: '', document: null })
 const chat = (id: number, title: string, last: number) => ({ id, title, order: title, vendor: 'Fabrics', last })
@@ -76,6 +77,41 @@ describe('chat', () => {
     await sendNow('hi'); delete answers['chat/send']
     expect(now().room!.messages.at(-1)!.text).toBe('hi')
     expect(now().room!.waiting).toHaveLength(1)
+  })
+  test('a changed message is another one everywhere: in the chat, in its answers, in the pins and in the list', async () => {
+    const answer = { ...msg(6), reply: { id: 5, from: 'v:V1:c1', name: 'x', text: 'm5', file: '' } }
+    answers['chat/open'] = { me: 'u:ram', more: false, messages: [msg(5), answer], chat: { ...chat(1, 'asha', 5), may: true, seen: 0, delivered: 0, lastRead: 6, online: true, pinned: [{ id: 5, from: 'v:V1:c1', name: 'x', text: 'm5', file: '' }] } }
+    await openRoom({ id: 1 })
+    take({ type: 'changed', chat: 1, message: { ...msg(5), text: '', deleted: true } })
+    const r = now().room!
+    expect([r.messages[0].deleted, r.messages[1].reply!.deleted, r.messages[1].reply!.text, r.head!.pinned![0].deleted, now().chats.find(c => c.id === 1)!.message!.deleted]).toEqual([true, true, '', true, true])
+    take({ type: 'delivered', chat: 1, person: 'v:V1:c1', last: 6 }); take({ type: 'delivered', chat: 2, person: 'v:V1:c1', last: 9 })
+    expect(now().room!.head!.delivered).toBe(6)
+  })
+  test('a reaction that the server refuses goes away again', async () => {
+    answers['chat/open'] = { me: 'u:ram', more: false, messages: [msg(5)], chat: { ...chat(1, 'asha', 5), may: true, seen: 0, lastRead: 5, online: true } }
+    await openRoom({ id: 1 })
+    const going = react(now().room!.messages[0], '👍')
+    expect(now().room!.messages[0].reactions).toEqual({ 'u:ram': ['👍', ''] })
+    await expect(going).rejects.toThrow()
+    expect(now().room!.messages[0].reactions).toBeUndefined()
+  })
+  test('what was written without a connection goes once by itself, with the same key', async () => {
+    answers['chat/open'] = { me: 'u:ram', more: false, messages: [msg(5)], chat: { ...chat(1, 'asha', 5), may: true, seen: 0, lastRead: 5, online: true } }
+    await openRoom({ id: 1 })
+    const sent: string[] = []
+    const old = api.getMockImplementation()!
+    api.mockImplementation(async (path: string, _how: string, body: { form: string }) => {
+      if (path !== 'chat/send') return old(path)
+      sent.push(body.form)
+      if (sent.length === 1) throw new ApiError('gone', 0)
+      return { chat: chat(1, 'asha', 8), message: { ...msg(8, 'u:ram', 'hi'), form: body.form } }
+    })
+    await sendNow('hi')
+    expect(now().room!.waiting[0].offline).toBe(true)
+    take({ type: 'hello' }); take({ type: 'hello' })
+    await vi.waitFor(() => expect(now().room!.waiting).toEqual([]))
+    expect([sent.length, sent[0] === sent[1], now().room!.messages.length]).toEqual([2, true, 2])
   })
   test('the other login starts with nothing of the one before', () => {
     forgetChat()

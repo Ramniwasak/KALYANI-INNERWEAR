@@ -161,8 +161,8 @@ const fadeOut = (box: HTMLElement | null) => () => {
   if (!box?.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const ghost = box.cloneNode(true) as HTMLElement
   ghost.inert = true; ghost.ariaHidden = 'true'; ghost.classList.add('ghost')
-  document.body.append(ghost)
-  setTimeout(() => ghost.remove(), 150)
+  // The box only changed hands and is still there, as it does when it opens: no picture then
+  queueMicrotask(() => { if (box.isConnected) return; document.body.append(ghost); setTimeout(() => ghost.remove(), 150) })
 }
 
 export const PopUp = ({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) => (

@@ -275,7 +275,7 @@ class LiveTests(ChatCase):
         office = Heard('u:boss', self.client.session.session_key)
         hub.add(office)
         line.close()
-        self.assertEqual(office.of('online'), [{'type': 'online', 'chat': chat, 'on': False}])
+        self.assertEqual([(e['chat'], e['on']) for e in office.of('online')], [(chat, False)])
 
     def test_the_line_ends_with_the_login(self):
         mine, hers = Heard('u:boss', self.client.session.session_key), Heard('u:meena')
@@ -299,6 +299,143 @@ class LiveTests(ChatCase):
             self.say(self.a, 'y')
         self.assertEqual(cost(), before)
         self.assertLess(before, 25)
+
+
+class ChangeTests(ChatCase):
+    """Edit, delete, reactions, pins, forwarding, ticks, pictures: version 45."""
+
+    def act(self, client, what, pk, code=200, **more):
+        return self.call(client, what, {'message': pk, **more}, code)
+
+    def test_edit_and_delete(self):
+        m = self.say(self.client, 'rate 10')['message']['id']
+        line = Heard(f'v:{self.raw}:vendor')
+        hub.add(line)
+        self.act(self.a, 'edit', m, 400, text='rate 5')
+        self.act(self.b, 'delete', m, 400)
+        self.act(self.client, 'edit', m, text='rate 12')
+        self.act(self.client, 'edit', m, text='rate 11')
+        self.assertEqual([(e['message']['text'], e['message']['edited']) for e in line.of('changed')], [('rate 12', True), ('rate 11', True)])
+        answer = self.say(self.a, 'ok', reply=m)['message']
+        self.act(self.a, 'pin', m, on=True)
+        self.act(self.client, 'delete', m)
+        got = self.po_chat(self.a)
+        self.assertEqual([got['messages'][0]['text'], got['messages'][0]['deleted'], got['chat']['pinned'], got['messages'][1]['reply']['text']], ['', True, [], ''])
+        self.assertNotIn('rate 1', str(got))  # the old words reach no screen
+        self.assertEqual(Message.objects.get(pk=m).first_text, 'rate 10')
+        for what in ('edit', 'delete', 'react', 'pin'):
+            self.act(self.client, what, m, 400, text='x', emoji='👍', on=True)
+        self.act(self.client, 'keep', m, 400, on=True)
+        self.call(self.client, 'forward', {'message': m, 'to': [got['chat']['id']], 'form': 'q'}, 400)
+        # Too late, kept as a decision, or a dispute
+        Message.objects.filter(pk=answer['id']).update(sent_on=timezone.now() - timedelta(minutes=20))
+        self.act(self.a, 'edit', answer['id'], 400, text='no')
+        self.act(self.client, 'keep', answer['id'], on=True)
+        self.act(self.a, 'delete', answer['id'], 400)
+        self.act(self.client, 'keep', answer['id'], on=False)
+        PurchaseOrder.objects.filter(code=self.po['id']).update(open_issue='Dispute pending')
+        self.act(self.a, 'delete', answer['id'], 400)
+        PurchaseOrder.objects.filter(code=self.po['id']).update(open_issue='')
+        self.act(self.a, 'delete', answer['id'])
+
+    def test_deleting_a_file(self):
+        chat = self.say(self.client, 'x')['chat']['id']
+        photo, bill = self.upload(self.a, kind='Chat file', chat={'id': chat})['message'], self.upload(self.a, PDF + b'2', chat={'id': chat})['message']
+        self.act(self.a, 'delete', photo['id']), self.act(self.a, 'delete', bill['id'])
+        self.assertEqual(self.client.get(f"/api/chat/documents/file?id={photo['document']['id']}").status_code, 400)
+        self.assertEqual([d['kind'] for d in self.call(self.client, f"documents?page=po&code={self.po['id']}")['documents']], ['Invoice'])
+
+    def test_reactions_and_pins(self):
+        ids = [self.say(self.client, str(i))['message']['id'] for i in range(6)]
+        self.act(self.a, 'react', ids[0], emoji='👍'), self.act(self.client, 'react', ids[0], emoji='🙏')
+        self.assertEqual(self.act(self.a, 'react', ids[0], emoji='❤️')['reactions'], {f'v:{self.raw}:vendor': ['❤️', self.raw_name()], 'u:boss': ['🙏', 'boss']})
+        self.assertEqual(list(self.act(self.client, 'react', ids[0], emoji='')['reactions']), [f'v:{self.raw}:vendor'])
+        self.act(self.a, 'react', ids[0], 400, emoji='<b>'), self.act(self.b, 'react', ids[0], 400, emoji='👍')
+        for i in ids[:5]:
+            self.act(self.client, 'pin', i, on=True)
+        self.act(self.a, 'pin', ids[5], 400, on=True), self.act(self.b, 'pin', ids[0], 400, on=False)
+        self.act(self.a, 'pin', ids[4], on=False)
+        self.assertEqual([p['id'] for p in self.po_chat(self.a)['chat']['pinned']], [ids[3], ids[2], ids[1], ids[0]])
+        self.rights(can_view=True)  # may look, and change nothing
+        self.act(self.meena, 'react', ids[0], 400, emoji='👍'), self.act(self.meena, 'pin', ids[4], 400, on=True)
+
+    def raw_name(self):
+        return people(Vendor.objects.get(code=self.raw))['vendor'].name
+
+    def other_po(self, vendor):
+        """A chat of another PO, which is a copy of the one that is there."""
+        first = PurchaseOrder.objects.get(code=self.po['id'])
+        code = f'X/{PurchaseOrder.objects.count()}'
+        PurchaseOrder.objects.filter(pk=first.pk).first()
+        first.pk, first.vendor = code, Vendor.objects.get(code=vendor)
+        first._state.adding = True
+        first.save()
+        return self.say(self.client, 'start', order=code, side='vendor')['chat']['id']
+
+    def test_forward_never_takes_one_vendor_to_another(self):
+        own = self.say(self.client, 'from the office')['message']['id']
+        theirs = self.say(self.a, 'our price is 7')['message']['id']
+        chat = self.po_chat(self.client)['chat']['id']
+        file = self.upload(self.client, kind='Quotation', chat={'id': chat})['message']['id']
+        same, other = self.other_po(self.raw), self.other_po(self.other)
+        send = lambda client, m, to, code=200, form='w': self.call(client, 'forward', {'message': m, 'to': to, 'form': form}, code)
+        send(self.client, theirs, [other], 400), send(self.client, file, [other], 400), send(self.client, file, [same, other], 400)
+        self.assertEqual(Message.objects.filter(chat__in=[same, other]).count(), 2)  # all or nothing
+        send(self.a, own, [other], 400), send(self.b, own, [other], 400), send(self.a, own, [], 400)
+        send(self.client, own, [same, other]), send(self.client, own, [same, other])  # a second try
+        send(self.client, file, [same], form='z'), send(self.a, theirs, [same], form='y')
+        self.assertEqual([m['text'] for m in self.call(self.b, f'open?id={other}')['messages']], ['start', 'from the office'])
+        got = self.call(self.a, f'open?id={same}')['messages']
+        self.assertEqual([(m['text'], m['forwarded']) for m in got], [('start', False), ('from the office', True), ('', True), ('our price is 7', True)])
+        self.assertEqual(got[2]['document']['kind'], 'Chat file')
+        self.assertEqual(self.a.get(f"/api/chat/documents/file?id={got[2]['document']['id']}").status_code, 200)
+        self.assertEqual(len({d.file for d in Document.objects.all()}), 1)
+
+    def test_ticks_and_last_seen(self):
+        sent = self.say(self.client, 'one')
+        chat = sent['chat']['id']
+        self.assertFalse(sent['message']['delivered'])
+        self.assertEqual([self.po_chat(self.client)['chat'][k] for k in ('delivered', 'seen', 'lastSeen')], [0, 0, ''])
+        office, line = Heard('u:boss'), Heard(f'v:{self.raw}:vendor')
+        hub.add(office), hub.add(line)
+        self.call(self.a, 'list')  # what a browser does when its line opens
+        self.assertEqual([e['last'] for e in office.of('delivered')], [sent['message']['id']])
+        self.call(self.a, 'list')
+        self.assertEqual(len(office.of('delivered')), 1)
+        two = self.say(self.client, 'two')['message']
+        self.assertTrue(two['delivered'])
+        got = self.po_chat(self.client)['chat']
+        self.assertEqual([got['delivered'], got['seen'], got['online'], got['lastSeen']], [two['id'], 0, True, ''])
+        line.close()
+        before = self.po_chat(self.client)['chat']['lastSeen']
+        self.assertTrue(before)
+        hub.save_gone()
+        self.assertEqual([self.po_chat(self.client)['chat']['lastSeen'], hub.gone], [before, {}])
+        self.call(self.b, f'open?id={chat}', code=400)
+
+    def test_search_in_a_chat_and_the_way_up_to_it(self):
+        first = self.say(self.client, 'needle')
+        chat = first['chat']['id']
+        for i in range(45):
+            last = self.say(self.client, f'n{i}')['message']['id']
+        hit, = self.call(self.a, f'find?id={chat}&q=NEEDLE')['found']
+        self.assertEqual(hit['id'], first['message']['id'])
+        got = self.call(self.a, f"messages?id={chat}&before={last}&to={hit['id']}")
+        self.assertEqual([got['messages'][0]['id'], len(got['messages']), got['more']], [hit['id'], 45, False])
+        self.call(self.b, f'find?id={chat}&q=needle', code=400)
+        self.assertEqual(self.call(self.a, f'find?id={chat}&q=n')['found'], [])
+
+    def test_pictures(self):
+        png = base64.b64encode(b'\x89PNG\r\n\x1a\n rest').decode()
+        self.say(self.client, 'hello')
+        self.call(self.client, 'picture', {'data': png}), self.call(self.b, 'picture', {'data': png})
+        self.call(self.client, 'picture', {'data': base64.b64encode(PDF).decode()}, 400)
+        self.assertEqual(self.a.get('/api/chat/picture?of=u:boss')['Content-Type'], 'image/png')
+        self.assertIn('u:boss', self.po_chat(self.a)['chat']['pictures'])
+        self.assertEqual(self.a.get(f'/api/chat/picture?of=v:{self.other}').status_code, 400)
+        self.assertEqual(self.b.get('/api/chat/picture?of=u:boss').status_code, 400)  # no chat with boss
+        self.assertEqual(self.client.get(f'/api/chat/picture?of=v:{self.other}').status_code, 200)
+        self.assertEqual(self.call(self.client, 'picture', {})['pictures'], {})
 
 
 class DocumentTests(ChatCase):

@@ -15,6 +15,7 @@ from django.conf import settings
 from django.contrib.auth import get_user
 from django.db import close_old_connections
 from django.http import StreamingHttpResponse
+from django.utils import timezone
 
 PING = 25  # seconds. Also shows that the other end is still there
 LOOK = 24  # every so many pings it is checked that the login is still good
@@ -59,6 +60,7 @@ class Hub:
         self.lock = threading.RLock()
         self.lines = {}  # person -> open lines
         self.looking = {}  # (session, chat) -> who looks, who is at the other side, until when
+        self.gone = {}  # person -> when the last line closed. Saved by `keep`, because a line can close where no question to the database may be asked
         self.pinger = None
         self.sent, self.late = 0, []  # for the speed report
 
@@ -84,12 +86,17 @@ class Hub:
             lines.remove(line)
             if not lines:
                 del self.lines[line.person]
+                self.gone[line.person] = timezone.now()
         if not lines:
             self.tell_online(line.person, False)
 
     def online(self, people):
         with self.lock:
             return any(p in self.lines for p in people)
+
+    def there(self, people):
+        with self.lock:
+            return {p for p in people if p in self.lines}
 
     def publish(self, people, event, since=None):
         data = pack(event)
@@ -120,7 +127,7 @@ class Hub:
             to = {(v.person, chat) for (_, chat), v in self.looking.items() if person in v.others}
             still = {(v.person, chat): any(p in self.lines for p in v.others) for (_, chat), v in self.looking.items()}
         for p, chat in to:
-            self.publish([p], {'type': 'online', 'chat': chat, 'on': on or still[p, chat]})
+            self.publish([p], {'type': 'online', 'chat': chat, 'on': on or still[p, chat], 'at': timezone.now().isoformat()})
 
     def end(self, person, but=None):
         """The logins of this person ended, all but one."""
@@ -142,6 +149,20 @@ class Hub:
         for line in lines:
             line.close()
 
+    def save_gone(self, everybody=False):
+        """`everybody`: also who is there now, for the day on which the laptop is switched off without a goodbye."""
+        from .models import ChatPerson
+        with self.lock:
+            gone, self.gone = self.gone, {}
+            if everybody:
+                gone = {**gone, **dict.fromkeys(self.lines, timezone.now())}
+        try:
+            for person, on in gone.items():
+                ChatPerson.objects.update_or_create(person=person, defaults={'last_online': on})
+        except Exception:  # the database is away for a moment. It is tried again
+            with self.lock:
+                self.gone = {**gone, **self.gone}
+
     def keep(self):
         n = 0
         while True:
@@ -157,6 +178,8 @@ class Hub:
                         line.close()
                 except Exception:  # such as a database that is away for a moment. The line is looked at again
                     continue
+            if self.gone or n % LOOK == 0:
+                self.save_gone(n % LOOK == 0)
             if n % LOOK == 0:
                 close_old_connections()
 

@@ -1,4 +1,4 @@
--- The 36 tables of the Kalyani software, as MySQL 8.0 shows them (version 42 of Start Kalyani).
+-- The 37 tables of the Kalyani software, as MySQL 8.0 shows them (version 45 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
@@ -638,6 +638,7 @@ CREATE TABLE IF NOT EXISTS `chats` (
   `order_no` varchar(20) DEFAULT NULL,
   `vendor_name` varchar(200) DEFAULT NULL,
   `last_message_id` bigint NOT NULL,
+  `pinned_message_ids` varchar(200) NOT NULL,
   `made_on` datetime(6) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `chat_key` (`chat_key`),
@@ -653,6 +654,7 @@ CREATE TABLE IF NOT EXISTS `chat_members` (
   `chat_id` bigint NOT NULL,
   `person` varchar(220) NOT NULL,
   `last_read_message_id` bigint NOT NULL,
+  `last_delivered_message_id` bigint NOT NULL,
   `unread_messages` int unsigned NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `chat_members_once` (`chat_id`,`person`),
@@ -707,12 +709,26 @@ CREATE TABLE IF NOT EXISTS `chat_messages` (
   `reply_to_message_id` bigint NOT NULL,
   `form_key` varchar(40) NOT NULL,
   `sent_on` datetime(6) NOT NULL,
+  `forwarded` tinyint(1) NOT NULL,
+  `reactions` longtext,
+  `edited_on` datetime(6) DEFAULT NULL,
+  `deleted_on` datetime(6) DEFAULT NULL,
+  `first_message` longtext,
   PRIMARY KEY (`id`),
   UNIQUE KEY `chat_messages_once` (`chat_id`,`form_key`),
   KEY `chat_messages_document_id_85b514da` (`document_id`),
   KEY `chat_messages_order` (`chat_id`,`id`),
   CONSTRAINT `chat_messages_chat_id` FOREIGN KEY (`chat_id`) REFERENCES `chats` (`id`) ON UPDATE CASCADE,
   CONSTRAINT `chat_messages_document_id` FOREIGN KEY (`document_id`) REFERENCES `documents` (`id`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- When a person was last there, and the picture: one of each user, and one of each vendor (v: and the vendor code)
+CREATE TABLE IF NOT EXISTS `chat_people` (
+  `person` varchar(220) NOT NULL,
+  `last_online` datetime(6) DEFAULT NULL,
+  `picture` longblob,
+  `picture_on` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`person`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Completed, opened again, deleted, held: what happened to a chat or a document, and when

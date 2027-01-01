@@ -76,7 +76,16 @@ class Room:
 
     @cached_property
     def members(self):
-        return list(Member.objects.filter(chat=self.chat).values_list('person', 'last_read')) if self.chat.pk else []
+        return [(p, last) for p, last, _ in self.places]
+
+    @cached_property
+    def places(self):
+        return list(Member.objects.filter(chat=self.chat).values_list('person', 'last_read', 'last_delivered')) if self.chat.pk else []
+
+    @property
+    def delivered(self):
+        """Up to which message it reached somebody at the other side."""
+        return max((max(read, came) for p, read, came in self.places if not same_side(p, self.me.key)), default=0)
 
     @cached_property
     def closed(self):
