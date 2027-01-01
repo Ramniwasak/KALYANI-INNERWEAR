@@ -92,9 +92,9 @@ class StoreCase(Orders):
 
 class FlowTests(StoreCase):
     def test_roll_ids(self):
-        """First letter of the item type, day of the MR, number. ram's example: 232202601."""
+        """First letter of the item type, day of the MR, number. ram's example: F2302260001."""
         day = timezone.localdate()
-        start = f'{day:%d%m%Y}'
+        start = f'{day:%d%m%y}'
         elastic, foam = (save_rows('itemType', [{'name': n}], self.boss)[0].code for n in ('Elastic', 'Foam'))
         cats = [save_rows('category', [{'name': n, 'itemType': t}], self.boss)[0].name for n, t in (('Tape', elastic), ('Cup foam', foam))]
         self.receive('10', '11')
@@ -164,7 +164,7 @@ class FlowTests(StoreCase):
         bin_, = save_rows('bin', [{'name': 'B1', 'warehouse': save_rows('warehouse', [{'name': 'Main'}], self.boss)[0].code}], self.boss)
         self.do('mr/save', id=draft, savedOn=self.row('mr', 'receipts', draft)['savedOn'], date=TODAY, confirm=True, rolls=[{'line': 1, 'qty': q, 'bin': bin_.code} for q in ('100', '120.5', '79.5')])
         rolls = self.row('mr', 'receipts', draft)['rolls']
-        self.assertEqual([(r['id'], r['qty'], r['binName'], r['warehouse']) for r in rolls], [(f'F{timezone.localdate():%d%m%Y}000{n}', q, 'B1', 'Main') for n, q in ((1, '100'), (2, '120.5'), (3, '79.5'))])
+        self.assertEqual([(r['id'], r['qty'], r['binName'], r['warehouse']) for r in rolls], [(f'F{timezone.localdate():%d%m%y}000{n}', q, 'B1', 'Main') for n, q in ((1, '100'), (2, '120.5'), (3, '79.5'))])
         self.check(('100', '0', '0'))
         self.assertEqual((self.row('mr', 'receipts', draft)['status'], self.row('gate', 'entries', entry)['status']), ('Partly checked', 'Received'))
         self.check(('120.5', '0', '0'), ('0', '79.5', '0'))

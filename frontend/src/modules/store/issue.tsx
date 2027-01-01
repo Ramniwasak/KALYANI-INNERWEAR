@@ -77,7 +77,7 @@ const IssueForm = ({ lists, act, busy, onClose, onDone }: { lists: IssueLists; a
   return (
     <FormView title="New Material issue" onClose={onClose} plain><div className="panel po-form issue-form">
       <Section title="Choose the material"><div className="issue-pick">
-        <ScanBox label="Scan or type a roll" hint="F010120270001" onScan={scan} />
+        <ScanBox label="Scan or type a roll" hint="F0101270001" onScan={scan} />
         <div className="by-item"><b>Or take a quantity of an item</b>
           <Field label="Item" hint={chosen && `Available ${showQty(chosen.available)} ${chosen.unit} in ${chosen.rolls} rolls. The ${newest ? 'newest' : 'oldest'} is taken first.`}>{id => <Autocomplete id={id} size="small" options={items} value={chosen ?? null} onChange={(_, x) => setItem(x?.item ?? '')} getOptionLabel={itemName} getOptionKey={x => x.item} isOptionEqualToValue={(a, b) => a.item === b.item} noOptionsText="Nothing is available"
             renderOption={({ key, ...x }, o) => <li key={key} {...x}><span>{itemName(o)}<small>{o.item}, {showQty(o.available)} {o.unit}</small></span></li>} renderInput={x => <TextField {...x} />} />}</Field>
@@ -109,7 +109,7 @@ export const ScanAtCutting = () => {
   return (
     <Page about="Scan each roll when it reaches cutting. An issue is completed when all its rolls were scanned.">
       <LoadError error={error} old={!!data} loading={loading} retry={reload} />
-      {may('update') && <ScanBox label="Scan the roll that came to cutting" hint="F010120270001" onScan={code => { act('scan', { code }, x => `${x} is at cutting`) }} />}
+      {may('update') && <ScanBox label="Scan the roll that came to cutting" hint="F0101270001" onScan={code => { act('scan', { code }, x => `${x} is at cutting`) }} />}
       <div className="gap" />
       {(data || !error) && <DataTable quick="Status" name="Scan at cutting" rows={lines} id={l => String(l.id)} empty="No roll is on the way to cutting." cols={cols} />}
     </Page>

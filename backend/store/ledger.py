@@ -76,14 +76,14 @@ def next_code(prefix, model, day):
 
 
 def stock_codes(found, day):
-    """A Roll ID for each of these items: F010120270001 is the first letter of the item type, the day of the MR and a number.
+    """A Roll ID for each of these items: F0101270001 is the first letter of the item type, the day of the MR and a number.
     Item types with the same letter share the numbers, so no ID comes twice. Rolls from before
     version 38 keep theirs (R2700001). X: an item without an item type."""
     last, out = {}, []
     for item in found:
-        start = f'{next((c for c in type_of(item).upper() if "A" <= c <= "Z"), "X")}{day:%d%m%Y}'
+        start = f'{next((c for c in type_of(item).upper() if "A" <= c <= "Z"), "X")}{day:%d%m%y}'
         if start not in last:
-            last[start] = max((int(c[9:]) for c in Stock.objects.filter(code__startswith=start).values_list('code', flat=True)), default=0)
+            last[start] = max((int(c[7:]) for c in Stock.objects.filter(code__startswith=start).values_list('code', flat=True)), default=0)
         last[start] += 1
         out.append(f'{start}{last[start]:04}')
     return out

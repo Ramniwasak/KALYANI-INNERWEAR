@@ -9,7 +9,7 @@ describe('store', () => {
     const rolls = [roll('R3', '50', '2027-01-03'), roll('R1', '20'), roll('R2', '30.5'), roll('R9', '9', '2026-01-01', 'other')]
     expect(takeFrom(rolls, 'i1', 40, false)).toEqual({ picks: [{ stock: 'R1', qty: '20' }, { stock: 'R2', qty: '20' }], short: 0 })
     expect(takeFrom(rolls, 'i1', 60, true).picks).toEqual([{ stock: 'R3', qty: '50' }, { stock: 'R2', qty: '10' }])
-    expect(takeFrom([roll('F0101202710000', '5'), roll('F010120279999', '5')], 'i1', 5, false).picks[0].stock).toBe('F010120279999')
+    expect(takeFrom([roll('F01012710000', '5'), roll('F0101279999', '5')], 'i1', 5, false).picks[0].stock).toBe('F0101279999')
     expect(takeFrom(rolls, 'i1', 200, false).short).toBe(99.5)
     expect(takeFrom(rolls, 'i1', 5, false, [{ stock: 'R1', qty: '18' }]).picks).toEqual([{ stock: 'R1', qty: '2' }, { stock: 'R2', qty: '3' }])
   })
