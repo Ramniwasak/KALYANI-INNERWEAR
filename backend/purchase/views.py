@@ -21,7 +21,9 @@ from accounts.views import Base, Refused
 from masters.models import Article, Item, Vendor
 from masters.views import ONE, plain, read, stamp
 
-from .models import APPROVED, DESTROYED, SENT, TABLES, WAITING, PurchaseOrder, PurchaseOrderItem
+from .models import APPROVED, DESTROYED, SENT, TABLES, WAITING, PurchaseOrder, PurchaseOrderItem, VendorPrice
+from .prices import PAGE as PRICES
+from .prices import WAITS
 
 PAGE = '/po'
 MONTHS = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split()
@@ -184,7 +186,13 @@ def lists():
     # Only the columns that are shown, because this is read each time somebody looks at the page
     vendors = Vendor.objects.only('code', 'name', 'phone', 'email').filter(type=RAW).order_by('name')
     items = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit', 'gst').order_by('name', 'colour_id')
+    prices = {}  # vendor -> item -> the accepted price
+    codes = {v.name.lower(): v.code for v in vendors}
+    for name, item, price in VendorPrice.objects.exclude(price=None).values_list('vendor_id', 'item_id', 'price'):
+        if name.lower() in codes:
+            prices.setdefault(codes[name.lower()], {})[item] = plain(price)
     return {
+        'prices': prices,
         'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else '', 'email': v.email} for v in vendors],
         'items': [{'id': i.code, 'name': i.name, 'colour': i.colour_id or '', 'technicalName': i.technicalName, 'category': i.category_id, 'gsm': i.gsm,
                    'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else ''}
@@ -197,12 +205,14 @@ class OrdersView(Base):
     def get(self, request):
         mine = need(request.user, 'view')
         writes = bool({'add', 'update'} & set(mine))
+        answers = 'update' in my_rights(request.user).get(PRICES, [])
 
         def make():
             orders = orders_json(PurchaseOrder.objects.all())
             orders.sort(key=lambda o: (o['date'], o['id']), reverse=True)
-            return {'orders': orders, 'lists': lists() if writes else None}
-        return unless_same(request, [*TABLES, Vendor, Item, Article], ('orders', writes), make)
+            waiting = VendorPrice.objects.filter(status=WAITS).count() if answers else 0
+            return {'orders': orders, 'lists': lists() if writes else None, 'pricesWaiting': waiting}
+        return unless_same(request, [*TABLES, Vendor, Item, Article], ('orders', writes, answers), make)
 
     def post(self, request):
         with ONE, transaction.atomic():

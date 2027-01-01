@@ -15,7 +15,9 @@ export interface PoItem { id: string; name: string; colour: string; technicalNam
 /** One item name can be there in many colours. An older name may have its colour inside already. */
 export const withColour = (name: string, colour: string | undefined): string => (colour && !name.toLowerCase().includes(colour.toLowerCase()) ? `${name}, ${colour}` : name)
 /** What the form can choose from. */
-export interface PoLists { vendors: { id: string; name: string; phone: string; email: string }[]; items: PoItem[]; articles: string[] }
+export interface PoLists { vendors: { id: string; name: string; phone: string; email: string }[]; items: PoItem[]; articles: string[]
+  /** Vendor, then item: the price the vendor typed and the office accepted. */
+  prices: Record<string, Record<string, string>> }
 /** A line while it is typed. */
 export interface TypedLine { key: number; item: string; article: string; qty: string; rate: string; gst: string; remarks: string }
 
@@ -62,6 +64,9 @@ export const lastRate = (orders: Po[], vendor: string, item: string): string => 
   }
   return ''
 }
+
+/** What a new line starts with: the accepted price of the vendor, or else the rate of the last PO. */
+export const startRate = (prices: PoLists['prices'], orders: Po[], vendor: string, item: string): string => prices[vendor]?.[item] ?? lastRate(orders, vendor, item)
 
 /** 15 Jan 2027 */
 const dayText = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })

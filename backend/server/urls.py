@@ -2,6 +2,7 @@ from django.urls import path
 
 from accounts import mail, outside, vendors, views
 from masters import views as masters
+from purchase import prices
 from purchase import vendor as orders
 from purchase import views as purchase
 
@@ -15,6 +16,9 @@ urlpatterns = [
     path('api/vendor/password', vendors.VendorPasswordView.as_view()),
     path('api/vendor/orders', orders.MyOrdersView.as_view()),
     path('api/vendor/orders/<str:step>', orders.MyOrderStepView.as_view()),
+    path('api/vendor/prices', prices.MyPricesView.as_view()),
+    path('api/vendor-prices', prices.PricesView.as_view()),
+    path('api/vendor-prices/<str:step>', prices.PriceStepView.as_view()),
     path('api/mail', mail.MailView.as_view()),
     path('api/mail/google', mail.GoogleView.as_view()),
     path('google', mail.signed_in),

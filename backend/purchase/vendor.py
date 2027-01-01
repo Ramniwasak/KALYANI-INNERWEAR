@@ -1,7 +1,7 @@
 """The orders of the vendor who is logged in (accounts/vendors.py).
 
-A vendor sees only the own POs, only after they were marked as sent, and without rates and amounts. What a vendor
-does here is information for the office. It never changes stock.
+A vendor sees only the own POs, only after the office approved them, with the same money as on the PO copy that
+the vendor gets. What a vendor does here is information for the office. It never changes stock.
 """
 from decimal import Decimal
 
@@ -16,7 +16,7 @@ from accounts.base import Base, Refused
 from accounts.vendors import IsVendor
 from masters.views import ONE, plain, read, stamp
 
-from .models import ACCEPT, DISPATCH, DONE, PROCESS, REJECT, SENT, PurchaseOrder, PurchaseOrderItem
+from .models import ACCEPT, APPROVED, DISPATCH, DONE, PROCESS, REJECT, SENT, PurchaseOrder, PurchaseOrderItem
 
 #: Step -> from which vendor status, to which. A dispatch can come in parts, so its end is worked out.
 STEPS = {'accept': ([''], ACCEPT), 'reject': ([''], REJECT), 'process': ([ACCEPT], PROCESS), 'done': ([PROCESS], DONE),
@@ -25,7 +25,7 @@ FIELDS = {f.name: f for m in (PurchaseOrder, PurchaseOrderItem) for f in m._meta
 
 
 def mine(vendor):
-    return PurchaseOrder.objects.filter(vendor_id=vendor.name, status=SENT)
+    return PurchaseOrder.objects.filter(vendor_id=vendor.name, status__in=(APPROVED, SENT))
 
 
 def to_json(orders):
@@ -35,8 +35,10 @@ def to_json(orders):
         'id': o.code, 'date': o.date.isoformat(), 'delivery': o.delivery.isoformat() if o.delivery else '', 'remarks': o.remarks,
         'terms': o.terms, 'vendorStatus': o.vendorStatus, 'vendorNote': o.vendorNote,
         'vendorStatusBy': o.vendorStatusBy, 'vendorStatusOn': stamp(o.vendorStatusOn) if o.vendorStatusOn else '', 'savedOn': stamp(o.saved_on),
+        **{k: plain(getattr(o, k)) for k in ('subTotal', 'gstAmt', 'freight', 'netTotal')},
         'lines': [{'line': x.line, 'itemName': x.itemName, 'colour': x.colour, 'technicalName': x.technicalName, 'gsm': x.gsm, 'width': x.width,
-                   'unit': x.unit, 'remarks': x.remarks, 'qty': plain(x.qty), 'dispatched': plain(x.dispatched)} for x in o.lines.all()],
+                   'unit': x.unit, 'remarks': x.remarks, 'qty': plain(x.qty), 'dispatched': plain(x.dispatched),
+                   'rate': plain(x.rate), 'gst': plain(x.gst), 'amount': plain(x.amount)} for x in o.lines.all()],
     } for o in sorted(orders, key=lambda o: (o.date, o.code), reverse=True)]
 
 

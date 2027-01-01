@@ -1,4 +1,4 @@
--- The 18 tables of the Kalyani software, as MySQL 8.0 shows them (version 31 of Start Kalyani).
+-- The 19 tables of the Kalyani software, as MySQL 8.0 shows them (version 33 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
@@ -350,4 +350,25 @@ CREATE TABLE IF NOT EXISTS `purchase_order_items` (
   CONSTRAINT `purchase_order_items_item_code` FOREIGN KEY (`item_code`) REFERENCES `items` (`item_code`) ON UPDATE CASCADE,
   CONSTRAINT `purchase_order_items_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
   CONSTRAINT `purchase_order_items_chk_1` CHECK ((`line_no` >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- The price of one item from one vendor. price: accepted by the office. new_price: waits for an answer, or was refused
+CREATE TABLE IF NOT EXISTS `vendor_prices` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `vendor_name` varchar(200) NOT NULL,
+  `item_code` varchar(60) NOT NULL,
+  `price` decimal(14,4) DEFAULT NULL,
+  `new_price` decimal(14,4) DEFAULT NULL,
+  `status` varchar(20) NOT NULL,
+  `reason` varchar(500) NOT NULL,
+  `sent_by` varchar(200) NOT NULL,
+  `sent_on` datetime(6) NOT NULL,
+  `answered_by` varchar(150) NOT NULL,
+  `answered_on` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `vendor_prices_once` (`vendor_name`,`item_code`),
+  KEY `vendor_prices_vendor_name_7329b183` (`vendor_name`),
+  KEY `vendor_prices_item_code_d320a6c7` (`item_code`),
+  CONSTRAINT `vendor_prices_item_code` FOREIGN KEY (`item_code`) REFERENCES `items` (`item_code`) ON UPDATE CASCADE,
+  CONSTRAINT `vendor_prices_vendor_name` FOREIGN KEY (`vendor_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -16,13 +16,13 @@ from accounts.base import Base, Refused, mobile, unless_same
 from accounts.rights import PAGES, my_rights
 from accounts.vendors import has_login, send_password
 from accounts.views import IsAdmin
-from purchase.models import PurchaseOrder, PurchaseOrderItem
+from purchase.models import PurchaseOrder, PurchaseOrderItem, VendorPrice
 
 from . import articles, levels, vendor_details, vendor_files
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 19
+LEVEL = 20
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category',
     'itemType': 'Item Type', 'gsm': 'GSM',
@@ -280,7 +280,7 @@ def save_rows(master, rows, user, copied=False):
 
 def links_to(model):
     """Page, table and field of everything that points to this master."""
-    tables = [(f'/masters/{k}', m) for k, m in MASTERS.items()] + [('/po', PurchaseOrder), ('/po', PurchaseOrderItem)]
+    tables = [(f'/masters/{k}', m) for k, m in MASTERS.items()] + [('/po', PurchaseOrder), ('/po', PurchaseOrderItem), ('/vendor-price', VendorPrice)]
     return [(page, m, f) for page, m in tables for f in m._meta.local_fields if isinstance(f, models.ForeignKey) and f.related_model is model]
 
 

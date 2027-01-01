@@ -15,6 +15,7 @@ PAGES = {f'/masters/{key}': ('Masters', sub_tab, name) for sub_tab, sheets in {
     'Finished goods': {'article': 'Article', 'fgCategory': 'Article category'},
 }.items() for key, name in sheets.items()}
 PAGES['/po'] = ('Purchase', 'Orders', 'Purchase order')  # its admin is also the one who approves
+PAGES['/vendor-price'] = ('Purchase', 'Orders', 'Vendor prices')  # update: say yes or no to a price of a vendor
 
 COLUMNS = {'view': 'can_view', 'add': 'can_add', 'update': 'can_update', 'delete': 'can_delete', 'admin': 'is_admin'}
 ALL = list(COLUMNS)
