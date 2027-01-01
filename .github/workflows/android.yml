@@ -56,23 +56,3 @@ jobs:
         with:
           name: pictures
           path: ${{ runner.temp }}/pictures
-      - name: Pictures in the log (only while looking)
-        if: ${{ !cancelled() }}
-        run: |
-          pip install -q pillow
-          python3 - <<'X'
-          import base64, glob, io, os
-          from PIL import Image
-          f = sorted(glob.glob(os.environ['RUNNER_TEMP'] + '/pictures/*.png'))
-          print(f)
-          I = [Image.open(x).convert('RGB') for x in f]
-          I = [i.resize((round(i.width * 560 / i.height), 560)) for i in I]
-          half = (len(I) + 1) // 2
-          for n, part in enumerate((I[:half], I[half:])):
-              M = Image.new('RGB', (sum(i.width + 8 for i in part), 560)); x = 0
-              for i in part: M.paste(i, (x, 0)); x += i.width + 8
-              b = io.BytesIO(); M.save(b, 'JPEG', quality=72)
-              t = base64.b64encode(b.getvalue()).decode()
-              for k in range(0, len(t), 4000): print(f'PIC{n}:' + t[k:k + 4000])
-          X
-          tail -40 "$RUNNER_TEMP/pictures/update.log"; grep -E "Kalyani|PackageInstaller" "$RUNNER_TEMP/pictures/logcat.txt" | tail -60
