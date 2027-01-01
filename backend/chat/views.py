@@ -32,9 +32,17 @@ def document_json(d):
     return {'id': d.pk, 'name': d.name, 'kind': d.kind, 'type': d.type, 'size': d.size, 'status': d.status, 'scanned': d.scanned}
 
 
-def message_json(m):
+def message_json(m, quoted=None):
     d = m.document
-    return {'id': m.pk, 'from': m.sender, 'name': m.name, 'text': m.text, 'on': stamp(m.sent_on), 'form': m.form, 'kept': m.kept_by, 'document': document_json(d) if d else None}
+    return {'id': m.pk, 'from': m.sender, 'name': m.name, 'text': m.text, 'on': stamp(m.sent_on), 'form': m.form, 'kept': m.kept_by, 'document': document_json(d) if d else None,
+            'reply': {'id': quoted.pk, 'from': quoted.sender, 'name': quoted.name, 'text': quoted.text[:200], 'file': quoted.document.name if quoted.document else ''} if quoted else None}
+
+
+def with_replies(chat, rows):
+    """The messages, each with the one it answers. One more question for the whole page, and only when there is an answer in it."""
+    wanted = {m.reply_to for m in rows if m.reply_to}
+    quoted = Message.objects.filter(chat=chat, pk__in=wanted).prefetch_related('document').in_bulk() if wanted else {}
+    return [message_json(m, quoted.get(m.reply_to)) for m in rows]
 
 
 def messages_of(chat, before=None, after=None):
@@ -44,9 +52,9 @@ def messages_of(chat, before=None, after=None):
     found = Message.objects.filter(chat=chat).prefetch_related('document')
     if after is not None:
         rows = list(found.filter(pk__gt=after).order_by('pk')[:PAGE + 1])
-        return [message_json(m) for m in rows[:PAGE]], len(rows) > PAGE
+        return with_replies(chat, rows[:PAGE]), len(rows) > PAGE
     rows = list((found.filter(pk__lt=before) if before else found).order_by('-pk')[:PAGE + 1])
-    return [message_json(m) for m in reversed(rows[:PAGE])], len(rows) > PAGE
+    return with_replies(chat, rows[:PAGE][::-1]), len(rows) > PAGE
 
 
 def title_for(key, chat):
@@ -143,7 +151,7 @@ class MessagesView(ChatBase):
         return Response({'messages': rows, 'more': more})
 
 
-def send(me, target, text, form, document=None, links=()):
+def send(me, target, text, form, document=None, reply=None):
     """Saves a message, and only then tells it to the others. The same `form` twice gives the first message again."""
     started = time.monotonic()
     form = str(form or '')[:40]
@@ -164,13 +172,16 @@ def send(me, target, text, form, document=None, links=()):
         if first:
             if first.sender != me.key:
                 raise Refused('Wrong data')
-            return room.chat, first
+            return room.chat, with_replies(room.chat, [first])[0]
+        reply = number(reply or 0)
+        if reply and not Message.objects.filter(chat=room.chat, pk=reply).exists():
+            raise Refused('The message you answer is not there any more.')
         if document:
             document.save()
             page, code = ('po', room.order.code) if room.order else ('chat', str(room.chat.pk))
             DocumentLink.objects.bulk_create([DocumentLink(document=document, page=page, code=code)])
             document.status = files.scan_soon(document.pk)
-        message = Message.objects.create(chat=room.chat, sender=me.key, name=me.name, text=text, document=document, form=form, sent_on=timezone.now())
+        message = Message.objects.create(chat=room.chat, sender=me.key, name=me.name, text=text, document=document, reply_to=reply, form=form, sent_on=timezone.now())
         Chat.objects.filter(pk=room.chat.pk).update(last_message=message.pk)
         room.chat.last_message = message.pk
         there = set(Member.objects.filter(chat=room.chat).values_list('person', flat=True))
@@ -178,13 +189,13 @@ def send(me, target, text, form, document=None, links=()):
         Member.objects.bulk_create([Member(chat=room.chat, person=p) for p in sorted(want - there)])
         Member.objects.filter(chat=room.chat, person=me.key).update(last_read=message.pk, unread=0)
         Member.objects.filter(chat=room.chat).exclude(person=me.key).update(unread=F('unread') + 1)
-        to, shown = who_gets(room, there | want), message_json(message)
+        to, shown = who_gets(room, there | want), with_replies(room.chat, [message])[0]
 
         def tell():
             for person in to:
                 hub.publish([person], {'type': 'message', 'chat': chat_json(person, room.chat), 'message': shown}, started)
         transaction.on_commit(tell)
-    return room.chat, message
+    return room.chat, shown
 
 
 def words(value, needed=True):
@@ -200,8 +211,8 @@ def words(value, needed=True):
 class SendView(ChatBase):
     def post(self, request):
         data = request.data
-        chat, message = send(request.me, data, words(data.get('text')), data.get('form'))
-        return Response({'chat': chat_json(request.me.key, chat), 'message': message_json(message)})
+        chat, message = send(request.me, data, words(data.get('text')), data.get('form'), reply=data.get('reply'))
+        return Response({'chat': chat_json(request.me.key, chat), 'message': message})
 
 
 @protected
@@ -326,8 +337,8 @@ class DocumentsView(ChatBase):
         with files.ONE_FILE:  # until it is saved, so that the file is not taken away in between
             document.file = files.store(data)
             if target is not None:
-                chat, message = send(me, target, words(given.get('text'), False), given.get('form'), document)
-                return Response({'chat': chat_json(me.key, chat), 'message': message_json(message)})
+                chat, message = send(me, target, words(given.get('text'), False), given.get('form'), document, given.get('reply'))
+                return Response({'chat': chat_json(me.key, chat), 'message': message})
             with transaction.atomic():
                 document.save()
                 links = {(page, code), *(('po', o) for o in orders if o)}

@@ -201,8 +201,10 @@ export const OFFICE: Topic[] = [
     steps: ['User se baat: **Chat**, phir pen wala button, phir user ka naam.', 'Vendor se baat: PO kholein aur **Chat with vendor** dabayein. Har PO ki apni alag chat hai.', 'Message likhkar **Enter** dabayein. Nayi line ke liye Shift + Enter. File ke liye clip dabayein.'],
     options: [
       ['With vendor', 'Ye chat vendor bhi padhta hai.'], ['Office only', 'Usi PO ki office wali chat. Vendor ko kabhi nahi dikhti.'],
-      ['Ek tick, do tick', 'Ek: message pahunch gaya. Do: saamne wale ne padh liya.'],
-      ['Nishaan (bookmark)', '**Keep as decision**: ye message chat delete hone par bhi rehta hai.'],
+      ['Ghadi, tick, neele tick', 'Ghadi: ja raha hai. Ek tick: pahunch gaya. Do neele tick: saamne wale ne padh liya.'],
+      ['Reply', 'Message ke kone wala arrow dabayein, phir **Reply**. Phone par message ko right me khiskayein.'],
+      ['Copy, Keep as decision', 'Wahi arrow. Phone par message ko daba kar rakhein. **Keep as decision** wala message chat delete hone par bhi rehta hai.'],
+      ['Photo', 'Clip se chunein, ya computer par photo ko chat me paste ya drag karein. Photo chhoti hokar jati hai. Invoice jaisi type chunein to poori jati hai.'],
       ['Dispute or hold', 'Jhagda ya replacement baaki ho to yahan likhein. Tab tak PO Completed nahi hota. **Legal hold** sirf PO ka Admin lagata hai: chat kabhi delete nahi hoti.'],
     ],
     know: ['Do logon ki private chat koi teesra nahi dekh sakta, main admin bhi nahi.', 'Chat se PO ki qty, price, date ya stock nahi badalta. Wo sirf apne page se badalta hai.', 'PO ki chat wo users dekhte hain jinke paas Purchase order ka View hai. Vendor ko likhne ke liye Add ya Update chahiye.'] },
