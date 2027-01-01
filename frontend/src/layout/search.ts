@@ -3,7 +3,7 @@ import { skuName } from '../domain/logic'
 import { codeOf, label } from '../domain/masters'
 import { FORMATS } from '../domain/formats'
 import type { State } from '../domain/types'
-import { PLACES, shown } from '../navigation/modules'
+import { GUIDE, PLACES, shown } from '../navigation/modules'
 
 export interface Hit { group: string; text: string; more: string; to: string }
 const EACH = 6
@@ -23,7 +23,7 @@ export const search = (s: State, files: Files, text: string): Hit[] => {
     }
   }
   const seen = new Set<string>()
-  add('Pages', PLACES.filter(p => !seen.has(p.page.path) && seen.add(p.page.path)), p => p.page.name, p => `${p.main.name} / ${p.sub.name}`, p => p.page.path)
+  add('Pages', [...PLACES, GUIDE].filter(p => !seen.has(p.page.path) && seen.add(p.page.path)), p => p.page.name, p => `${p.main.name} / ${p.sub.name}`, p => p.page.path)
   add('LOTs', s.lots, l => l.id, l => `${codeOf(s, l)} ${skuName(s, l)}`, l => `/lots?open=${l.id}`)
   add('Fabric challans', s.challans, c => c.id, c => c.lines.map(l => skuName(s, l)).join(', '), c => `/challan?open=${c.id}`)
   add('Cut plans', s.plans, p => p.id, p => p.lines.map(l => skuName(s, l)).join(', '), p => `/cut-plan?open=${p.id}`)
