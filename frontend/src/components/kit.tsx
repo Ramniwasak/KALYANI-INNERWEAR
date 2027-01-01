@@ -5,7 +5,7 @@ import IconButton from '@mui/material/IconButton'
 import OutlinedInput from '@mui/material/OutlinedInput'
 import NativeSelect from '@mui/material/NativeSelect'
 import Tooltip from '@mui/material/Tooltip'
-import { ArrowLeft, CircleAlert, CircleCheck, Inbox, Info, ScanBarcode, Star, X } from 'lucide-react'
+import { ArrowLeft, CircleAlert, CircleCheck, Inbox, Info, RefreshCw, ScanBarcode, Star, X } from 'lucide-react'
 import { createContext, lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEventHandler, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
@@ -16,6 +16,7 @@ import { label } from '../domain/masters'
 import { report } from '../domain/reports'
 import { NO_SIZE, type Qty, type Row, type Sku, type State } from '../domain/types'
 import { mayLeave, setDirty, toggleFavourite, useWorkspace } from '../layout/workspace'
+import { useReading } from '../login/server'
 import { placeOf, shown, tabsOf } from '../navigation/modules'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -41,8 +42,9 @@ export const base64 = (file: File) => new Promise<string>((ok, no) => {
 })
 
 type Kind = 'primary' | 'danger' | 'quiet'
-export const Btn = ({ kind, children, onClick, disabled, type = 'button', icon, pressed }: { kind?: Kind; children: ReactNode; onClick?: MouseEventHandler; disabled?: boolean; type?: 'button' | 'submit'; icon?: ReactNode; pressed?: boolean }) => (
-  <Button type={type} onClick={onClick} disabled={disabled} startIcon={icon} aria-pressed={pressed}
+/** `busy`: its work is running. A wheel turns in the button, which keeps its size and cannot be pressed again. */
+export const Btn = ({ kind, children, onClick, disabled, type = 'button', icon, pressed, busy }: { kind?: Kind; children: ReactNode; onClick?: MouseEventHandler; disabled?: boolean; type?: 'button' | 'submit'; icon?: ReactNode; pressed?: boolean; busy?: boolean }) => (
+  <Button type={type} onClick={onClick} disabled={disabled} loading={busy} aria-busy={busy || undefined} startIcon={icon} aria-pressed={pressed}
     variant={kind === 'primary' || pressed ? 'contained' : kind === 'quiet' ? 'text' : 'outlined'} color={kind === 'danger' ? 'error' : 'primary'}>{children}</Button>
 )
 
@@ -51,8 +53,23 @@ export const RowBtn = ({ label, icon, onClick, danger, short }: { label: string;
   <Tooltip title={short ? label : ''}><Button className={short ? 'short' : undefined} variant="text" color={danger ? 'error' : 'primary'} startIcon={icon} aria-label={label} onClick={onClick}><span>{label}</span></Button></Tooltip>
 )
 
-/** Lines in place of a list that is still being read. */
-export const Loading = () => <div className="loading" role="status" aria-label="Opening">{[0, 1, 2, 3, 4, 5].map(i => <i key={i} />)}</div>
+/** A thin line at the top while lists are read in the background. CSS lets it come only when that takes longer than a moment. */
+export const ReadLine = () => (useReading() ? <div className="read-line" aria-hidden="true"><i /></div> : null)
+
+/** Reads the list again. The wheel turns only while the server is really asked. */
+export const Refresh = ({ loading, at, onClick }: { loading: boolean; at: number; onClick: () => void }) => <>
+  {at > 0 && <small className="fresh-at">Updated {new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</small>}
+  <Btn icon={<RefreshCw size={16} className={loading ? 'turning' : undefined} />} onClick={onClick}>Refresh</Btn>
+</>
+
+/** A list could not be read. What was read before stays on the screen below it. */
+export const LoadError = ({ error, old, loading, retry }: { error: string; old: boolean; loading: boolean; retry: () => void }) => error ? (
+  <div className={old ? 'note bad load-error' : 'empty load-error'} role="alert">
+    {!old && <CircleAlert size={28} strokeWidth={1.5} aria-hidden="true" />}
+    <p>{old ? `This list could not be refreshed, so it may be old. ${error}` : error}</p>
+    <Btn busy={loading} onClick={retry}>Try again</Btn>
+  </div>
+) : null
 
 export const Empty = ({ children, action }: { children: ReactNode; action?: ReactNode }) => <div className="empty"><Inbox size={28} strokeWidth={1.5} aria-hidden="true" /><p>{children}</p>{action}</div>
 
@@ -110,6 +127,9 @@ export const Page = ({ title, about, action, children }: { title?: string; about
   )
 }
 
+/** Where the list stood when a form was opened over it. */
+const before = new WeakMap<HTMLElement, number>()
+
 /** A form or a record. Inside a page it takes the place of the page. Outside a page, as in the vendor login, it is a dialog.
  * `small` is for a form with a few fields: a box over the page, so the list behind it stays in sight. */
 export const FormView = ({ title, onClose, children, action, small, plain, mark }: { title: string; onClose: () => void; children: ReactNode; action?: ReactNode; small?: boolean; plain?: boolean; mark?: ReactNode }) => {
@@ -118,6 +138,12 @@ export const FormView = ({ title, onClose, children, action, small, plain, mark 
   const top = useRef<HTMLHeadingElement>(null)
   const inPage = !!slot && !small
   useEffect(() => { if (inPage) { top.current?.focus({ preventScroll: true }); window.scrollTo(0, 0) } }, [inPage, title])
+  // Back in the list, the page stands where it was. A form that follows another one keeps the place of the first.
+  useLayoutEffect(() => {
+    if (!inPage) return
+    if (!before.has(slot)) before.set(slot, window.scrollY)
+    return () => queueMicrotask(() => { if (!slot.childElementCount) { window.scrollTo(0, before.get(slot) ?? 0); before.delete(slot) } })
+  }, [inPage, slot])
   const close = async () => { if (await mayLeave(pathname)) { setDirty(pathname, false); onClose() } }
   if (!inPage) return <PopUp title={title} onClose={slot ? close : onClose}>{children}</PopUp>
   return createPortal(
@@ -130,8 +156,17 @@ export const FormView = ({ title, onClose, children, action, small, plain, mark 
     </section>, slot)
 }
 
+/** A box that closes is gone at once for the program. A dead picture of it fades out, so the eye can follow. */
+const fadeOut = (box: HTMLElement | null) => () => {
+  if (!box?.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const ghost = box.cloneNode(true) as HTMLElement
+  ghost.inert = true; ghost.ariaHidden = 'true'; ghost.classList.add('ghost')
+  document.body.append(ghost)
+  setTimeout(() => ghost.remove(), 150)
+}
+
 export const PopUp = ({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) => (
-  <Dialog open onClose={onClose} fullWidth maxWidth={wide ? 'md' : 'sm'} aria-label={title}>
+  <Dialog ref={fadeOut} open onClose={onClose} fullWidth maxWidth={wide ? 'md' : 'sm'} aria-label={title}>
     <header className="popup-head"><h2>{title}</h2><IconButton aria-label="Close" onClick={onClose}><X size={20} /></IconButton></header>
     <Closer.Provider value={onClose}><div className="popup-body">{children}</div></Closer.Provider>
   </Dialog>
@@ -141,17 +176,25 @@ export const PopUp = ({ title, onClose, children, wide }: { title: string; onClo
 export const Section = ({ title, children }: { title: string; children: ReactNode }) => <section className="form-section"><h2>{title}</h2><div>{children}</div></section>
 
 export const ToastBox = () => {
-  const toast = useToast()
-  return createPortal(<div className="toast-area" role="status" aria-live="polite">{toast && <p key={toast.id} className={toast.bad ? 'toast bad' : 'toast'}>{toast.bad ? <CircleAlert size={18} /> : <CircleCheck size={18} />}<span>{toast.text}</span></p>}</div>, document.body)
+  const now = useToast()
+  const [last, setLast] = useState(now) // stays a moment longer, to fade out
+  if (now && now !== last) setLast(now)
+  useEffect(() => {
+    if (now || !last) return
+    const t = setTimeout(() => setLast(null), 180)
+    return () => clearTimeout(t)
+  }, [now, last])
+  const toast = now ?? last
+  return createPortal(<div className="toast-area" role="status" aria-live="polite">{toast && <p key={toast.id} className={`toast${toast.bad ? ' bad' : ''}${now ? '' : ' out'}`}>{toast.bad ? <CircleAlert size={18} /> : <CircleCheck size={18} />}<span>{toast.text}</span></p>}</div>, document.body)
 }
 
 /** `data-keep` marks what the user types here as unsaved work until it is saved. */
-export const Form = ({ onSubmit, submit, children, disabled }: { onSubmit: () => void; submit: string; children: ReactNode; disabled?: boolean }) => {
+export const Form = ({ onSubmit, submit, children, disabled, busy }: { onSubmit: () => void; submit: string; children: ReactNode; disabled?: boolean; busy?: boolean }) => {
   const cancel = useContext(Closer)
   return (
-    <form noValidate data-keep="" onSubmit={(e: FormEvent) => { e.preventDefault(); e.stopPropagation(); onSubmit() }}>
+    <form noValidate data-keep="" onSubmit={(e: FormEvent) => { e.preventDefault(); e.stopPropagation(); if (!busy) onSubmit() }}>
       {children}
-      <div className="form-end">{cancel && <Btn onClick={cancel}>Cancel</Btn>}<Btn type="submit" kind="primary" disabled={disabled}>{submit}</Btn></div>
+      <div className="form-end">{cancel && <Btn onClick={cancel}>Cancel</Btn>}<Btn type="submit" kind="primary" disabled={disabled} busy={busy}>{submit}</Btn></div>
     </form>
   )
 }

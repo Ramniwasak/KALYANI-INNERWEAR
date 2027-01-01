@@ -24,7 +24,7 @@ export const Otp = ({ asked, again, done, back }: { asked: OtpAsked; again: (nex
       <p>We sent an OTP to <b>{asked.sentTo}</b>. It is valid for 10 minutes.</p>
       {error && <p className="note bad" role="alert">{error}</p>}
       <Field label="OTP" hint="Not there? Look in Spam too.">{id => <OutlinedInput id={id} fullWidth autoFocus autoComplete="one-time-code" slotProps={{ input: { inputMode: 'numeric' } }} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />}</Field>
-      <Btn type="submit" kind="primary" disabled={busy}>{busy ? 'Please wait…' : 'Login'}</Btn>
+      <Btn type="submit" kind="primary" busy={busy}>Login</Btn>
       <div className="otp-more"><Btn kind="quiet" onClick={back}>Back</Btn><Btn kind="quiet" onClick={another} disabled={busy}>Send a new OTP</Btn></div>
     </form>
   )

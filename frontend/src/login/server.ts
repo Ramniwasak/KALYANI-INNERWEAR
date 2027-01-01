@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import type { Rights } from '../navigation/modules'
 
 /**
@@ -37,7 +38,19 @@ export const forget = () => sessionStorage.removeItem(KEY)
 let problem: (e: ApiError) => void = () => {}
 export const onProblem = (fn: typeof problem) => { problem = fn }
 
+/** Lists that are being read now. The pages show a thin line at the top when that takes long. */
+let reading = 0
+const readers = new Set<() => void>()
+export const useReading = () => useSyncExternalStore(fn => { readers.add(fn); return () => { readers.delete(fn) } }, () => reading > 0)
+const count = (n: number) => { reading += n; readers.forEach(fn => fn()) }
+
 export const api = async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
+  if (method !== 'GET') return ask(path, method, body)
+  count(1)
+  try { return await ask<T>(path, method) } finally { count(-1) }
+}
+
+const ask = async <T>(path: string, method: string, body?: unknown): Promise<T> => {
   let res: Response
   try {
     res = await fetch(`${SERVER}/api/${path}`, {

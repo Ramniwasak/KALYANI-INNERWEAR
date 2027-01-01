@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { say } from '../api/store'
 import { Btn, PopUp, Text } from '../components/kit'
+import { TextWait } from '../components/wait'
 import { ApiError, api, why } from './server'
 
 interface Link { state: 'off' | 'starting' | 'on'; link: string; error: string; note: string; ready: boolean; domain: string }
@@ -38,6 +39,7 @@ export const OpenForOthers = ({ onClose }: { onClose: () => void }) => {
     <PopUp title="Open for others" onClose={onClose}>
       <p>Gives a link that opens this software on any phone or laptop. The link stays the same, also after an update. Everybody needs their own login: users from this page, vendors with their mobile number.</p>
       {problem && <p className="note bad" role="alert">{problem}</p>}
+      {!now && !problem && <TextWait lines={7} />}
       {setup ? (
         <form noValidate onSubmit={e => { e.preventDefault(); save() }}>
           <p>The link comes from the free service ngrok. You do this <b>only once</b>:</p>
@@ -48,10 +50,10 @@ export const OpenForOthers = ({ onClose }: { onClose: () => void }) => {
           </ol>
           <Text label="ngrok token" type="password" value={token} onChange={setToken} hint="It is like a password: do not send it to anybody. It is kept only on this laptop." />
           <Text label="ngrok domain (can stay blank)" value={domain} onChange={setDomain} hint="Fill it only when the software asks for it." />
-          <div className="form-end"><Btn onClick={change ? () => setChange(false) : onClose}>{change ? 'Back' : 'Close'}</Btn><Btn type="submit" kind="primary" disabled={busy || !token.trim()}>Save and turn on</Btn></div>
+          <div className="form-end"><Btn onClick={change ? () => setChange(false) : onClose}>{change ? 'Back' : 'Close'}</Btn><Btn type="submit" kind="primary" busy={busy} disabled={!token.trim()}>Save and turn on</Btn></div>
         </form>
       ) : now && <>
-        {now.state === 'starting' && <p className="note" role="status">Opening the link and checking that it works. This can take a minute…</p>}
+        {now.state === 'starting' && <p className="note working" role="status">Opening the link and checking that it works. This can take a minute…</p>}
         {now.state === 'on' && <p className="note" role="status"><a href={now.link} target="_blank" rel="noreferrer">{now.link}</a></p>}
         {now.state === 'off' && now.domain && <p>Your link is <b>{now.domain}</b>. It is off now, so nobody can open it.</p>}
         {now.note && <p className="note bad" role="alert">{now.note}</p>}
@@ -65,7 +67,7 @@ export const OpenForOthers = ({ onClose }: { onClose: () => void }) => {
         <div className="form-end">
           <Btn onClick={onClose}>Close</Btn>
           {now.state !== 'starting' && <Btn onClick={() => { setDomain(''); setChange(true) }}>Change token</Btn>}
-          {now.state === 'off' ? <Btn kind="primary" disabled={busy} onClick={() => put({ on: true })}>Turn on</Btn> : <Btn disabled={busy} onClick={() => put({ on: false })}>Turn off</Btn>}
+          {now.state === 'off' ? <Btn kind="primary" busy={busy} onClick={() => put({ on: true })}>Turn on</Btn> : <Btn busy={busy} onClick={() => put({ on: false })}>Turn off</Btn>}
           {now.state === 'on' && <Btn kind="primary" onClick={copy}>Copy link</Btn>}
         </div>
       </>}

@@ -63,7 +63,7 @@ export const NewArticle = ({ def, onClose }: { def: MasterDef; onClose: () => vo
   }
   return (
     <FormView title="Add to Article" onClose={onClose}>
-      <Form submit={busy ? 'Saving…' : 'Save'} disabled={busy} onSubmit={save}>
+      <Form submit="Save" busy={busy} onSubmit={save}>
         <Section title="Article">
           <div className="grid">
             <Select label="Type" need {...p('type')} options={choices('type')} />

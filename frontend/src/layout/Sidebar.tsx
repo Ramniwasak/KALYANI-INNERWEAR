@@ -33,10 +33,10 @@ export const ModuleTree = ({ now, onDone }: { now?: Place; onDone?: () => void }
     return (
       <div key={main.name} className="tree-main">
         <button aria-expanded={open} className={main === now?.main ? 'here' : ''} onClick={() => toggleClosed(main.name)}>{name}<ChevronDown size={16} className="turn" /></button>
-        {open && main.subs.map(sub => <div key={sub.name} role="group" aria-label={sub.name} className="tree-sub">
+        <div className={open ? 'fold open' : 'fold'} inert={!open}><div>{main.subs.map(sub => <div key={sub.name} role="group" aria-label={sub.name} className="tree-sub">
           {main.subs.length > 1 && <p>{sub.name}</p>}
           {linesOf(sub).map(page => <PageLink key={page.path} main={main} sub={sub} page={page} now={now} onDone={onDone} />)}
-        </div>)}
+        </div>)}</div></div>
       </div>
     )
   })}</nav>

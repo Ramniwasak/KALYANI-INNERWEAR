@@ -2,7 +2,8 @@ import type { ComponentType } from 'react'
 import { FromFg, ToConfirm } from '../components/notes'
 import { Page } from '../components/kit'
 import { part } from '../components/lazy'
-import { ALL_MODULES, placesOf } from '../navigation/modules'
+import { ListWait } from '../components/wait'
+import { ALL_MODULES, placesOf, shown } from '../navigation/modules'
 
 /** The browser gets each group of pages only when one of them is opened. */
 const dashboard = () => import('../modules/dashboard/dashboard')
@@ -21,7 +22,7 @@ const qc = () => import('../modules/quality/qc')
 const files = () => import('../modules/reports/files')
 const users = () => import('../login/Users')
 
-const SentOut = part(packing, m => m.SentOut)
+const SentOut = part(packing, m => m.SentOut, <ListWait />)
 const StockTransfer = () => <Page about="Goods scanned out from WIP, and what the main godown received."><SentOut /></Page>
 
 const SCREENS: Record<string, ComponentType> = {
@@ -33,5 +34,13 @@ const SCREENS: Record<string, ComponentType> = {
   '/wip-stock': part(stock, m => m.WipStock), '/main-stock': part(stock, m => m.MainStock), '/dispatch-stock': part(stock, m => m.DispatchStock), '/stock-transfer': StockTransfer,
   '/wip': part(packing, m => m.Wip), '/scan-out': part(packing, m => m.ScanOut), '/dispatched': FromFg, '/files': part(files, m => m.FilesPage), '/users': part(users, m => m.Users),
 }
+/** When the browser has nothing to do, it gets the pages of the menu, so that the first press on one does not wait. */
+export const prepare = () => {
+  const get = () => { for (const [path, load] of [['/po', po], ['/vendor-price', prices], ['/users', users]] as const) if (shown(path)) load().catch(() => { /* asked again when it is opened */ }) }
+  if (!('requestIdleCallback' in window)) { const t = setTimeout(get, 2000); return () => clearTimeout(t) }
+  const id = requestIdleCallback(get, { timeout: 5000 })
+  return () => cancelIdleCallback(id)
+}
+
 /** Screen of a page in the module list. Masters and reports have their own routes. */
 export const screenOf = (path: string): ComponentType | undefined => SCREENS[path] ?? (placesOf(ALL_MODULES).find(p => p.page.path === path)?.page.confirm ? ToConfirm : undefined)

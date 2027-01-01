@@ -10,6 +10,7 @@ export const theme = createTheme({
     primary: { main: t.act, dark: t['act-dark'] }, secondary: { main: t.ink }, error: { main: t.bad },
     text: { primary: t.ink, secondary: t.mute }, background: { default: t.bg, paper: t.surface }, divider: t.line,
   },
+  transitions: { duration: { shortest: 150, shorter: 150, short: 200, standard: 200, complex: 200, enteringScreen: 200, leavingScreen: 150 }, easing: { easeInOut: t.ease, easeOut: t.ease } },
   shape: { borderRadius: 6 },
   typography: { fontFamily: '"IBM Plex Sans Variable", system-ui, sans-serif', fontSize: 14, body1: { fontSize: 14 }, button: { textTransform: 'none', fontWeight: 500, fontSize: 14, lineHeight: '20px' } },
   components: {
@@ -17,7 +18,7 @@ export const theme = createTheme({
     MuiButton: {
       defaultProps: { disableElevation: true },
       styleOverrides: {
-        root: { minHeight: 36, minWidth: 0, padding: '7px 14px', whiteSpace: 'nowrap', '&.Mui-focusVisible': ring, [phone]: { minHeight: 44 } },
+        root: { minHeight: 36, minWidth: 0, padding: '7px 14px', whiteSpace: 'nowrap', transition: `background-color ${t.quick}, border-color ${t.quick}, color ${t.quick}, transform ${t.quick} ${t.ease}`, '&:active': { transform: 'scale(.98)' }, '&.Mui-focusVisible': ring, [phone]: { minHeight: 44 } },
         startIcon: { marginLeft: -2, marginRight: 7 },
       },
       variants: [
@@ -32,7 +33,7 @@ export const theme = createTheme({
       styleOverrides: {
         root: { background: t.surface, '&:hover:not(.Mui-error, .Mui-focused, .Mui-disabled) .MuiOutlinedInput-notchedOutline': { borderColor: t.ink }, '&.Mui-disabled': { background: t.soft } },
         input: { padding: '8px 10px', [phone]: { padding: '12px' }, '&.MuiInputBase-inputMultiline': { padding: 0 }, '&.MuiInputBase-inputSizeSmall': { padding: '8px 10px', [phone]: { padding: '12px' } } },
-        multiline: { padding: '8px 10px' },  notchedOutline: { borderColor: '#a79fab' }, adornedStart: { paddingLeft: 10 },
+        multiline: { padding: '8px 10px' },  notchedOutline: { borderColor: '#a79fab', transition: `border-color ${t.quick}` }, adornedStart: { paddingLeft: 10 },
       },
     },
     MuiNativeSelect: { styleOverrides: { icon: { right: 6 } } },

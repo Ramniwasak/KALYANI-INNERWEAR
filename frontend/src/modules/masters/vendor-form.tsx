@@ -66,7 +66,7 @@ export const GstCertificate = ({ row, file, onFile }: { row: Values; file: Certi
       <span className="cert-name">GST Certificate</span>
       {file ? <span><FileText size={16} /> {file.name} <small>Saved when you press Save</small></span> : saved ? <span><FileText size={16} /> Attached</span> : <span className="hint">{file === null ? 'Removed when you press Save' : 'Not attached'}</span>}
       <div className="actions">
-        {saved && <Btn disabled={busy} onClick={open}>{busy ? 'Opening…' : 'Open'}</Btn>}
+        {saved && <Btn busy={busy} onClick={open}>Open</Btn>}
         <Btn onClick={e => (e.currentTarget.parentElement!.querySelector('input') as HTMLInputElement).click()}>{file || saved ? 'Change' : 'Attach'}</Btn>
         <input type="file" hidden aria-label="GST Certificate" accept=".pdf,.jpg,.jpeg,.png" onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
         {(file || saved) && <Btn kind="quiet" onClick={() => onFile(file ? undefined : null)}>Remove</Btn>}
@@ -114,7 +114,7 @@ export const SendPassword = ({ row, onSent, onClose }: { row: Row; onSent: (sent
       <ShareWith row={row} off={off} onOff={setOff} />
       {again ? <p className="note">Somebody you ticked has a login already. That old password stops working.</p> : !to.length && <p className="note">Everybody has a login. Tick who needs a new password.</p>}
       {error && <p className="note bad" role="alert">{error}</p>}
-      <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy || !to.length} onClick={go}>{busy ? 'Sending…' : 'Send password'}</Btn></div>
+      <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={!to.length} busy={busy} onClick={go}>Send password</Btn></div>
     </PopUp>
   )
 }

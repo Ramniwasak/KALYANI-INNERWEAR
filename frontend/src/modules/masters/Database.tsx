@@ -39,7 +39,8 @@ export const Database = ({ children }: { children: ReactNode }) => {
     return () => document.removeEventListener('visibilitychange', maybe)
   }, [read, pathname])
 
-  if (state === 'ready') return children
+  // The pages stand there at once and show gray lines until the masters come.
+  if (state === 'ready' || state === 'reading') return children
   const copy = async () => {
     setBusy(true); setError('')
     try { await copyFromBrowser(); setState('ready') } catch (e) {
@@ -51,7 +52,6 @@ export const Database = ({ children }: { children: ReactNode }) => {
   const typed = state === 'empty' ? typedRows().typed : 0
   return (
     <main className="gate"><section className="gate-box" aria-live="polite">
-      {state === 'reading' && <p>Opening the masters…</p>}
       {state === 'old' && <>
         <h1>This laptop needs the new version</h1>
         <p>An older Start Kalyani is running. Your data is safe in MySQL.</p>
@@ -63,8 +63,8 @@ export const Database = ({ children }: { children: ReactNode }) => {
         <p>The database has no rows yet. This browser still has <b>{plural(typed, 'line')}</b> that you typed or changed before. You can start empty, or copy them. Sample data is not copied.</p>
         {error && <p className="note bad" role="alert">{error}</p>}
       </>}
-      {state === 'empty' ? <><Btn kind="primary" disabled={busy} onClick={() => { startEmpty = true; setState('ready') }}>Start empty</Btn><Btn kind="primary" disabled={busy} onClick={copy}>{busy ? 'Copying…' : 'Copy to MySQL'}</Btn></>
-        : state !== 'reading' && <Btn kind="primary" onClick={() => { setState('reading'); read() }}>Try again</Btn>}
+      {state === 'empty' ? <><Btn kind="primary" disabled={busy} onClick={() => { startEmpty = true; setState('ready') }}>Start empty</Btn><Btn kind="primary" busy={busy} onClick={copy}>Copy to MySQL</Btn></>
+        : <Btn kind="primary" onClick={() => { setState('reading'); read() }}>Try again</Btn>}
     </section></main>
   )
 }

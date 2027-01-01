@@ -68,7 +68,7 @@ export const ItemForm = ({ def, row, onClose }: { def: MasterDef; row: Row | 'ne
   const input = (key: string) => <FieldInput key={key} f={field(key)} master="item" value={v[key]} error={wrong[key]} onChange={x => { setV({ ...v, [key]: x }); setWrong(({ [key]: _, ...rest }) => rest) }} />
   return (
     <FormView title={fresh ? `Add to ${def.name}` : `Update ${row.name}`} onClose={onClose}>
-      <Form submit={busy ? 'Saving…' : fresh && lines.length > 1 ? `Save ${lines.length} items` : 'Save'} disabled={busy} onSubmit={save}>
+      <Form submit={fresh && lines.length > 1 ? `Save ${lines.length} items` : 'Save'} busy={busy} onSubmit={save}>
         <Section title="Item">
           <div className="grid">{LEVELS.map(k => pick(field(k)))}</div>
           <div className="pair">

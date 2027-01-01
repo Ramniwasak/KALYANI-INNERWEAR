@@ -4,7 +4,7 @@ import { masterDef } from '../domain/masters'
 import type { Row, State } from '../domain/types'
 import { api, ApiError, type Same } from '../login/server'
 import { sampleState } from '../sample/sample'
-import { browserState, saved, setMasters } from './store'
+import { browserState, onForget, saved, setMasters } from './store'
 
 /** The masters live in the database of the server. The screens work on the copy that was read last. */
 type Masters = State['masters']
@@ -16,6 +16,9 @@ let current: Masters | undefined
 /** Stands for `current` as the server sent it. Blank after a save here, because then the two are not the same any more. */
 let tag = ''
 let saves = 0
+
+/** The next person who logs in starts without the rows of this one. */
+onForget(() => { current = undefined; tag = ''; saves++ })
 
 /** Reads all masters. False: the database has none yet. */
 export const loadMasters = async (): Promise<boolean> => {

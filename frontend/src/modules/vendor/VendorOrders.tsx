@@ -1,7 +1,8 @@
-import { RefreshCw } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useLive } from '../../api/live'
 import { say } from '../../api/store'
-import { Btn, Empty, Form, Loading, Num, PopUp, showDate, showNum, Status, Text } from '../../components/kit'
+import { Btn, Empty, Form, LoadError, Num, PopUp, Refresh, showDate, showNum, Status, Text } from '../../components/kit'
+import { OrdersWait } from '../../components/wait'
 import { balanceOf, inParts, showMoney, withColour, type VendorStatus } from '../../domain/po'
 import { api, why, type Vendor } from '../../login/server'
 
@@ -25,29 +26,21 @@ const lateDays = (o: MyOrder) => {
 }
 
 export const VendorOrders = ({ vendor }: { vendor: Vendor }) => {
-  const [orders, setOrders] = useState<MyOrder[]>()
-  const [error, setError] = useState('')
-  const load = useCallback(async () => { try { setOrders((await api<{ orders: MyOrder[] }>('vendor/orders')).orders); setError('') } catch (e) { setError(why(e)) } }, [])
-  useEffect(() => {
-    load()
-    const again = () => { if (!document.hidden) load() }
-    // Others of the same vendor work on the same orders, so what they do shows within a minute
-    const timer = setInterval(again, 60_000)
-    document.addEventListener('visibilitychange', again)
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', again) }
-  }, [load])
+  // Others of the same vendor work on the same orders, so what they do shows within a minute
+  const { data, error, loading, at, reload, put } = useLive<{ orders: MyOrder[] }>('vendor/orders', 60_000)
+  const orders = data?.orders
   const step = async (o: MyOrder, what: string, text: string, more = {}) => {
     try {
       const next = await api<MyOrder>(`vendor/orders/${what}`, 'POST', { id: o.id, savedOn: o.savedOn, ...more })
-      setOrders(all => all?.map(x => (x.id === next.id ? next : x)))
+      put(all => ({ orders: all.orders.map(x => (x.id === next.id ? next : x)) }))
       say(text)
       return true
-    } catch (e) { say(why(e), true); load(); return false }
+    } catch (e) { say(why(e), true); reload(); return false }
   }
   return <>
-    <div className="vendor-head"><h1>Your orders</h1><Btn icon={<RefreshCw size={16} />} onClick={load}>Refresh</Btn></div>
-    {error && <p className="note bad" role="alert">{error}</p>}
-    {!orders && !error && <Loading />}
+    <div className="vendor-head"><h1>Your orders</h1><span className="actions"><Refresh loading={loading} at={at} onClick={reload} /></span></div>
+    <LoadError error={error} old={!!data} loading={loading} retry={reload} />
+    {!orders && !error && <OrdersWait />}
     {orders && <>
       <ul className="vendor-count">{GROUPS.slice(0, 3).map(g => <li key={g.name}><b>{showNum(orders.filter(g.has).length)}</b><span>{g.name}</span><small>{g.about}</small></li>)}</ul>
       {!orders.length && <Empty>{vendor.work === 'Raw material' ? 'You have no order now. A new order from Kalyani shows here.' : `Orders for ${vendor.work.toLowerCase()} do not come here yet. Kalyani will tell you.`}</Empty>}
@@ -86,16 +79,16 @@ const Card = ({ o, step }: { o: MyOrder; step: (o: MyOrder, what: string, text: 
       {o.remarks && <p className="vendor-line">Remarks: {o.remarks}</p>}
       {o.terms && <details><summary>Terms and conditions</summary><p className="po-terms">{o.terms}</p></details>}
       <div className="actions">
-        {o.vendorStatus === '' && <><Btn kind="danger" disabled={busy} onClick={() => setForm('reject')}>Reject</Btn><Btn kind="primary" disabled={busy} onClick={() => go('accept', `${o.id} is accepted`)}>Accept</Btn></>}
-        {o.vendorStatus === 'Accept' && <Btn kind="primary" disabled={busy} onClick={() => go('process', 'Status is now Process')}>Start process</Btn>}
-        {o.vendorStatus === 'Process' && <Btn disabled={busy} onClick={() => go('done', 'Status is now Done')}>Work done</Btn>}
+        {o.vendorStatus === '' && <><Btn kind="danger" disabled={busy} onClick={() => setForm('reject')}>Reject</Btn><Btn kind="primary" busy={busy} onClick={() => go('accept', `${o.id} is accepted`)}>Accept</Btn></>}
+        {o.vendorStatus === 'Accept' && <Btn kind="primary" busy={busy} onClick={() => go('process', 'Status is now Process')}>Start process</Btn>}
+        {o.vendorStatus === 'Process' && <Btn busy={busy} onClick={() => go('done', 'Status is now Done')}>Work done</Btn>}
         {(o.vendorStatus === 'Process' || o.vendorStatus === 'Done') && <Btn kind="primary" disabled={busy} onClick={() => { setQty({}); setForm('dispatch') }}>Dispatch</Btn>}
       </div>
       {form === 'reject' && <PopUp title={`Reject ${o.id}?`} onClose={() => setForm(undefined)}>
-        <Form submit="Reject order" disabled={busy} onSubmit={() => go('reject', `${o.id} is rejected`, { note })}><Text label="Why can you not do this order?" value={note} onChange={setNote} auto /></Form>
+        <Form submit="Reject order" busy={busy} onSubmit={() => go('reject', `${o.id} is rejected`, { note })}><Text label="Why can you not do this order?" value={note} onChange={setNote} auto /></Form>
       </PopUp>}
       {form === 'dispatch' && <PopUp title={`Dispatch ${o.id}`} onClose={() => setForm(undefined)}>
-        <Form submit="Save dispatch" disabled={busy} onSubmit={() => go('dispatch', 'Dispatch is saved', { lines: left.map(l => ({ line: l.line, dispatched: l.dispatched, qty: qty[l.line] ?? '' })) })}>
+        <Form submit="Save dispatch" busy={busy} onSubmit={() => go('dispatch', 'Dispatch is saved', { lines: left.map(l => ({ line: l.line, dispatched: l.dispatched, qty: qty[l.line] ?? '' })) })}>
           <p>Type what you send now. You can send the rest later.</p>
           {left.map(l => <Num key={l.line} label={withColour(l.itemName, l.colour)} unit={l.unit} value={qty[l.line] ?? ''} onChange={v => setQty({ ...qty, [l.line]: v })} hint={`Balance ${num(balanceOf(l))} ${l.unit}`} />)}
           <Btn onClick={() => setQty(Object.fromEntries(left.map(l => [l.line, balanceOf(l)])))}>Fill full balance</Btn>

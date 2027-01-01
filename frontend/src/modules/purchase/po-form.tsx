@@ -58,7 +58,7 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
   )
   return (
     <FormView title={order ? `Update ${order.id}` : 'New Purchase order'} onClose={onClose}>
-      <div className="po-form" onKeyDown={noEnter}><Form submit={busy ? 'Saving…' : 'Save'} disabled={busy} onSubmit={save}>
+      <div className="po-form" onKeyDown={noEnter}><Form submit="Save" busy={busy} onSubmit={save}>
         <Section title="Order"><div className="grid">
           <Text label="Order Date" need type="date" {...p('date')} />
           <Select label="Party Name" need value={v.vendor} onChange={pickVendor} options={vendors} hint={vendors.length ? undefined : 'No vendor with the work "Raw material" yet. Add one in Masters > Vendor.'} />
