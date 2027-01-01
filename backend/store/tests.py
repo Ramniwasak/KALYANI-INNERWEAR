@@ -91,6 +91,24 @@ class StoreCase(Orders):
 
 
 class FlowTests(StoreCase):
+    def test_roll_ids(self):
+        """First letter of the item type, day of the MR, number. ram's example: F2302260001."""
+        day = timezone.localdate()
+        start = f'{day:%d%m%y}'
+        elastic, foam = (save_rows('itemType', [{'name': n}], self.boss)[0].code for n in ('Elastic', 'Foam'))
+        cats = [save_rows('category', [{'name': n, 'itemType': t}], self.boss)[0].name for n, t in (('Tape', elastic), ('Cup foam', foam))]
+        self.receive('10', '11')
+        Item.objects.filter(code=self.hook).update(category=cats[0])
+        self.receive('5', line=2)
+        Item.objects.filter(code=self.hook).update(category=cats[1])
+        self.receive('6', line=2)  # Foam has the letter of Fabric too, so its number goes on
+        self.assertEqual(sorted(Stock.objects.values_list('code', flat=True)), [f'E{start}0001', f'F{start}0001', f'F{start}0002', f'F{start}0003'])
+        self.assertEqual({r['itemType'] for r in self.list('stock')['rolls']}, {'Fabric', 'Foam'})
+        self.receive(*['1'] * 97)
+        self.assertEqual([r['id'] for r in self.list('mr')['receipts'][0]['rolls']][-2:], [f'F{start}0099', f'F{start}0100'])
+        last = self.send('orders')[1]['orders'][0]['lines']
+        self.assertEqual([x['itemType'] for x in last], ['Fabric', 'Foam'])
+
     def test_the_example_of_ram(self):
         """1,000 ordered, 900 came, 850 good, 30 rejected, 20 on hold."""
         open_po, = self.list('gate')['orders']
@@ -146,7 +164,7 @@ class FlowTests(StoreCase):
         bin_, = save_rows('bin', [{'name': 'B1', 'warehouse': save_rows('warehouse', [{'name': 'Main'}], self.boss)[0].code}], self.boss)
         self.do('mr/save', id=draft, savedOn=self.row('mr', 'receipts', draft)['savedOn'], date=TODAY, confirm=True, rolls=[{'line': 1, 'qty': q, 'bin': bin_.code} for q in ('100', '120.5', '79.5')])
         rolls = self.row('mr', 'receipts', draft)['rolls']
-        self.assertEqual([(r['id'], r['qty'], r['binName'], r['warehouse']) for r in rolls], [(f'R{TODAY[2:4]}0000{n}', q, 'B1', 'Main') for n, q in ((1, '100'), (2, '120.5'), (3, '79.5'))])
+        self.assertEqual([(r['id'], r['qty'], r['binName'], r['warehouse']) for r in rolls], [(f'F{timezone.localdate():%d%m%y}000{n}', q, 'B1', 'Main') for n, q in ((1, '100'), (2, '120.5'), (3, '79.5'))])
         self.check(('100', '0', '0'))
         self.assertEqual((self.row('mr', 'receipts', draft)['status'], self.row('gate', 'entries', entry)['status']), ('Partly checked', 'Received'))
         self.check(('120.5', '0', '0'), ('0', '79.5', '0'))

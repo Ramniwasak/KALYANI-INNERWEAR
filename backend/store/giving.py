@@ -2,6 +2,7 @@
 from datetime import date, datetime
 
 from django.db.models import Q, Sum
+from django.db.models.functions import Length
 from django.utils import timezone
 
 from accounts.base import Refused
@@ -16,7 +17,7 @@ from .receiving import bins_json, new_check, place_json, read_bin, settle, stop_
 def rolls_json(rolls, known):
     bins = {b.code: b for b in Bin.objects.all()}
     return [{'id': s.code, 'vendorRoll': s.vendorRoll, **item_json(known[s.item_id]), 'order': s.order_id, 'mr': s.receipt_id, 'vendor': s.receipt.vendor_id, 'date': s.receipt.date.isoformat(),
-             **place_json(s, bins), 'received': plain(s.received), **{p: plain(getattr(s, p)) for p in PLACES}, 'savedOn': stamp(s.saved_on)} for s in rolls.select_related('receipt').order_by('code')]
+             **place_json(s, bins), 'received': plain(s.received), **{p: plain(getattr(s, p)) for p in PLACES}, 'savedOn': stamp(s.saved_on)} for s in rolls.select_related('receipt').order_by('receipt__date', Length('code'), 'code')]
 
 
 def stock_list(mine):

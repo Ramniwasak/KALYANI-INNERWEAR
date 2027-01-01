@@ -16,9 +16,9 @@ const isBlank = (l: TypedLine) => !l.item && !l.article && !l.qty && !l.rate && 
 const withEnd = (lines: TypedLine[]) => (lines.length && isBlank(lines[lines.length - 1]) ? lines : [...lines, blank()])
 
 // A long item master would make the list slow, so it shows the first ones and asks for more letters.
-const matchItem = createFilterOptions<PoItem>({ limit: 60, stringify: i => `${i.id} ${i.name} ${i.colour} ${i.technicalName} ${i.category}` })
+const matchItem = createFilterOptions<PoItem>({ limit: 60, stringify: i => `${i.id} ${i.name} ${i.colour} ${i.technicalName} ${i.itemType} ${i.category}` })
 const matchText = createFilterOptions<string>({ limit: 60 })
-const detail = (i: PoItem) => [i.id, i.technicalName, i.category, i.gsm && `GSM ${i.gsm}`, i.width && `Width ${i.width}`].filter(Boolean).join(' · ')
+const detail = (i: PoItem) => [i.id, i.technicalName, i.itemType, i.category, i.gsm && `GSM ${i.gsm}`, i.width && `Width ${i.width}`].filter(Boolean).join(' · ')
 
 /** Makes a new PO, or changes one that still needs approval. */
 export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; orders: Po[]; lists: PoLists; onClose: () => void; onDone: (o: Po) => void }) => {

@@ -18,7 +18,7 @@ from accounts.base import unless_same
 from accounts.mail import send as send_mail
 from accounts.rights import my_rights
 from accounts.views import Base, Refused
-from masters.models import Article, Item, Vendor
+from masters.models import Article, Category, Item, Vendor
 from masters.views import ONE, plain, read, stamp
 from store.models import CANCELLED, Check, GateEntry, Receipt, Stock
 
@@ -168,6 +168,7 @@ def save(data, user):
 def orders_json(orders):
     from store.ledger import progress  # the store is built on the PO, so it cannot be read before this file
     came = progress()
+    types = dict(Item.objects.values_list('code', 'category__itemType'))
     vendors = {name.lower(): code for code, name in Vendor.objects.values_list('code', 'name')}
     orders = orders.prefetch_related(Prefetch('lines', PurchaseOrderItem.objects.order_by('line')))
     return [{
@@ -177,7 +178,7 @@ def orders_json(orders):
         'madeBy': o.made_by, 'approvedBy': o.approved_by, 'approvedOn': stamp(o.approved_on) if o.approved_on else '',
         'vendorStatus': o.vendorStatus, 'vendorNote': o.vendorNote, 'vendorStatusBy': o.vendorStatusBy, 'vendorStatusOn': stamp(o.vendorStatusOn) if o.vendorStatusOn else '',
         'savedBy': o.saved_by, 'savedOn': stamp(o.saved_on),
-        'lines': [{'item': x.item_id,
+        'lines': [{'item': x.item_id, 'itemType': types.get(x.item_id) or '',
                    **{k: getattr(x, k) for k in ('itemName', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit', 'article', 'remarks')},
                    **{k: plain(getattr(x, k)) for k in ('qty', 'rate', 'gst', 'amount', 'dispatched')},
                    **{k: plain(n) for k, n in came[o.code, x.line].items()}} for x in o.lines.all()],
@@ -189,7 +190,7 @@ def lists():
     on the masters."""
     # Only the columns that are shown, because this is read each time somebody looks at the page
     vendors = Vendor.objects.only('code', 'name', 'phone', 'email').filter(type=RAW).order_by('name')
-    items = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit', 'gst').order_by('name', 'colour_id')
+    items = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit', 'gst', 'category__name', 'category__itemType').select_related('category').order_by('name', 'colour_id')
     prices = {}  # vendor -> item -> the accepted price
     codes = {v.name.lower(): v.code for v in vendors}
     for name, item, price in VendorPrice.objects.exclude(price=None).values_list('vendor_id', 'item_id', 'price'):
@@ -198,7 +199,7 @@ def lists():
     return {
         'prices': prices,
         'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else '', 'email': v.email} for v in vendors],
-        'items': [{'id': i.code, 'name': i.name, 'colour': i.colour_id or '', 'technicalName': i.technicalName, 'category': i.category_id, 'gsm': i.gsm,
+        'items': [{'id': i.code, 'name': i.name, 'colour': i.colour_id or '', 'technicalName': i.technicalName, 'itemType': i.category.itemType_id or '' if i.category_id else '', 'category': i.category_id, 'gsm': i.gsm,
                    'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else ''}
                   for i in items],
         'articles': list(Article.objects.exclude(active='Deactive').order_by('name').values_list('name', flat=True).distinct()),
@@ -216,7 +217,7 @@ class OrdersView(Base):
             orders.sort(key=lambda o: (o['date'], o['id']), reverse=True)
             waiting = VendorPrice.objects.filter(status=WAITS).count() if answers else 0
             return {'orders': orders, 'lists': lists() if writes else None, 'pricesWaiting': waiting}
-        return unless_same(request, [*TABLES, Vendor, Item, Article, Receipt, Stock, Check], ('orders', writes, answers), make)
+        return unless_same(request, [*TABLES, Vendor, Item, Category, Article, Receipt, Stock, Check], ('orders', writes, answers), make)
 
     def post(self, request):
         with ONE, transaction.atomic():

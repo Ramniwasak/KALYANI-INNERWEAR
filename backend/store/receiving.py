@@ -1,5 +1,6 @@
 """Gate entry and MR (material receipt). The vendor, the PO and the items come from the PO, the MR takes them from the gate."""
 from django.db.models import Prefetch
+from django.db.models.functions import Length
 
 from accounts.base import Refused
 from masters.models import Bin, Item
@@ -133,7 +134,7 @@ def read_bin(value):
 def mr_list(mine):
     known, writes = items(), bool({'add', 'update'} & set(mine))
     bins = {b.code: b for b in Bin.objects.all()}
-    receipts = Receipt.objects.select_related('entry').prefetch_related('entry__lines', Prefetch('rolls', Stock.objects.order_by('code')))
+    receipts = Receipt.objects.select_related('entry').prefetch_related('entry__lines', Prefetch('rolls', Stock.objects.order_by(Length('code'), 'code')))
     wait = entries_json(GateEntry.objects.filter(status=AT_GATE), known) if writes else []
     return {
         'receipts': [{'id': r.code, 'date': r.date.isoformat(), 'entry': r.entry_id, 'challanNo': r.entry.challanNo, 'order': r.order_id, 'vendor': r.vendor_id, 'remarks': r.remarks, 'status': r.status,
@@ -201,7 +202,7 @@ def confirm_receipt(work, receipt, may_more):
     if not open_orders().filter(code=receipt.order_id).exists():
         raise Refused(f'The PO {receipt.order_id} is not open any more')
     lines = {x.line: x for x in receipt.order.lines.all()}
-    came, known = progress([receipt.order_id]), {i.code: i for i in Item.objects.filter(code__in=[x.item_id for x in lines.values()])}
+    came, known = progress([receipt.order_id]), {i.code: i for i in Item.objects.select_related('category').filter(code__in=[x.item_id for x in lines.values()])}
     sums = {}
     for x in rolls:
         sums[x['line']] = sums.get(x['line'], ZERO) + quantity(x['qty'])
@@ -214,7 +215,7 @@ def confirm_receipt(work, receipt, may_more):
     receipt.draft, receipt.status = [], QC_PENDING
     work.save(receipt)
     qc_no = None
-    for x, code in zip(rolls, stock_codes(len(rolls), receipt.date)):
+    for x, code in zip(rolls, stock_codes([known[lines[x['line']].item_id] for x in rolls], receipt.date)):
         item, found = known[lines[x['line']].item_id], read_bin(x['bin'])
         stock = Stock(code=code, item=item, receipt=receipt, order_id=receipt.order_id, line=x['line'], vendorRoll=x['vendorRoll'],
                       warehouse_id=found.warehouse_id if found else item.warehouse_id, bin=found, received=quantity(x['qty']))

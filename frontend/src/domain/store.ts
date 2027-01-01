@@ -1,7 +1,7 @@
 import { withColour } from './po'
 
 /** The store: gate entry, MR, QC, stock, issue and return. The server works out every quantity; this only helps to type and to read. */
-export interface ItemInfo { item: string; name: string; colour: string; technicalName: string; category: string; unit: string; gsm: string; width: string }
+export interface ItemInfo { item: string; name: string; colour: string; technicalName: string; itemType: string; category: string; unit: string; gsm: string; width: string }
 export interface Line extends ItemInfo { line: number; qty: string }
 
 export type GateStatus = 'At gate' | 'Received' | 'Completed' | 'Cancelled'
@@ -63,7 +63,7 @@ export interface Pick { stock: string; qty: string }
 /** Spreads a quantity over the rolls of an item: the oldest first, or the newest first for a LIFO item. `short` is what was not found. */
 export const takeFrom = (rolls: Roll[], item: string, qty: number, newest: boolean, taken: Pick[] = []): { picks: Pick[]; short: number } => {
   const used = new Map(taken.map(p => [p.stock, Number(p.qty)]))
-  const order = rolls.filter(r => r.item === item).sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id) * (newest ? -1 : 1))
+  const order = rolls.filter(r => r.item === item).sort((a, b) => (a.date.localeCompare(b.date) || a.id.localeCompare(b.id, 'en', { numeric: true })) * (newest ? -1 : 1))
   const picks: Pick[] = []
   let left = qty
   for (const r of order) {
@@ -86,8 +86,8 @@ export interface ItemStock extends ItemInfo { rolls: number; qc: number; availab
 export const byItem = (rolls: Roll[]): ItemStock[] => {
   const out = new Map<string, ItemStock>()
   for (const r of rolls) {
-    const { item, name, colour, technicalName, category, unit, gsm, width } = r
-    const o = out.get(item) ?? { item, name, colour, technicalName, category, unit, gsm, width, rolls: 0, qc: 0, available: 0, hold: 0, rejected: 0 }
+    const { item, name, colour, technicalName, itemType, category, unit, gsm, width } = r
+    const o = out.get(item) ?? { item, name, colour, technicalName, itemType, category, unit, gsm, width, rolls: 0, qc: 0, available: 0, hold: 0, rejected: 0 }
     out.set(item, { ...o, rolls: o.rolls + 1, qc: add([o.qc, r.qc]), available: add([o.available, r.available]), hold: add([o.hold, r.hold]), rejected: add([o.rejected, r.rejected]) })
   }
   return [...out.values()].sort((a, b) => itemName(a).localeCompare(itemName(b), 'en', { numeric: true }))

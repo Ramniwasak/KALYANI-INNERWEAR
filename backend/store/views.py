@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework.response import Response
 
 from accounts.base import Base, Refused, unless_same
-from masters.models import Article, Bin, Item, Vendor
+from masters.models import Article, Bin, Category, Item, Vendor
 from masters.views import ONE, stamp
 from purchase.models import PurchaseOrder, PurchaseOrderItem
 
@@ -46,13 +46,13 @@ class ListView(Base):
             raise Refused('There is no such page', 404)
         make, tables = LISTS[page]
         mine = need(request.user, f'/store/{page}', 'view')
-        return unless_same(request, tables, ('store', page, mine, timezone.localdate()), lambda: make(mine))
+        return unless_same(request, [*tables, Category], ('store', page, mine, timezone.localdate()), lambda: make(mine))
 
 
 class LedgerView(Base):
     def get(self, request, month):
         need(request.user, '/store/ledger', 'view')
-        return unless_same(request, [Movement, Item], ('ledger', month), lambda: giving.ledger_list(month))
+        return unless_same(request, [Movement, Item, Category], ('ledger', month), lambda: giving.ledger_list(month))
 
 
 class HistoryView(Base):

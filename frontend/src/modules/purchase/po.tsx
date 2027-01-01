@@ -78,6 +78,7 @@ export const PurchaseOrders = () => {
         cols={[
           { label: 'Order No', val: o => o.id }, { label: 'Order Date', val: o => o.date, date: true }, { label: 'Party Name', val: o => o.vendorName, filter: true }, { label: 'Status', filter: true, order: Object.keys(TONE), val: o => o.status, cell: o => <Status tone={TONE[o.status]}>{o.status}</Status> },
           { label: 'Items', val: o => o.lines.map(l => withColour(l.itemName, l.colour)).join(', '), cell: o => <>{o.lines.slice(0, 3).map((l, i) => <div key={i}>{withColour(l.itemName, l.colour)}</div>)}{o.lines.length > 3 && <small>and {o.lines.length - 3} more</small>}</> },
+          { label: 'Item Type', filter: true, val: o => [...new Set(o.lines.map(l => l.itemType))].filter(Boolean).join(', ') },
           { label: 'Material', filter: true, order: ['Not received', 'Part received', 'Received'], val: o => (atVendor(o) ? cameOf(o.lines) : ''), cell: o => (atVendor(o) ? <Status tone={CAME_TONE[cameOf(o.lines)]}>{cameOf(o.lines)}</Status> : null) },
           { label: 'Total Qty', num: true, val: o => qtyByUnit(o.lines) }, { label: 'Net Total', num: true, val: o => Number(o.netTotal), cell: o => showMoney(o.netTotal) },
           { label: 'Delivery Date', val: o => o.delivery },
@@ -122,7 +123,7 @@ const MaterialPart = ({ o }: { o: Po }) => (
   <section className="panel material-part" aria-label="Material received">
     <h2>Material</h2>
     <p><Status tone={CAME_TONE[cameOf(o.lines)]}>{cameOf(o.lines)}</Status></p>
-    {o.lines.map((l, i) => <div key={i}><b>{withColour(l.itemName, l.colour)}</b><dl>
+    {o.lines.map((l, i) => <div key={i}><b>{withColour(l.itemName, l.colour)}</b>{l.itemType && <small>{l.itemType}</small>}<dl>
       {([['Ordered', l.qty], ['Received', l.received], ['Pending', pendingOf(l)], ['In QC', l.inQc], ['Accepted', l.accepted], ['Rejected', l.rejected], ['On hold', l.hold]] as const).filter(([name, n]) => Number(n) || name === 'Received' || name === 'Pending').map(([name, n]) => <div key={name}><dt>{name}</dt><dd>{showQty(n ?? 0)} {l.unit}</dd></div>)}
     </dl></div>)}
   </section>

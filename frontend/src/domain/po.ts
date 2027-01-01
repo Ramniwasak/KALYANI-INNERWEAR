@@ -3,7 +3,7 @@ export interface PoLine {
   item: string; itemName: string; colour: string; technicalName: string; category: string; gsm: string; width: string; unit: string
   article: string; qty: string; rate: string; gst: string; amount: string; remarks: string; dispatched: string
   /** What the store did with it. Only the pages of the office get these. */
-  received?: string; accepted?: string; rejected?: string; hold?: string; inQc?: string
+  itemType?: string; received?: string; accepted?: string; rejected?: string; hold?: string; inQc?: string
 }
 export type PoStatus = 'Needs approval' | 'Approved' | 'Sent' | 'Destroyed'
 /** Blank: the vendor has not answered yet. */
@@ -13,7 +13,7 @@ export interface Po {
   totalQty: string; subTotal: string; gstAmt: string; freight: string; netTotal: string
   status: PoStatus; madeBy: string; approvedBy: string; approvedOn: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusBy: string; vendorStatusOn: string; savedBy: string; savedOn: string; lines: PoLine[]
 }
-export interface PoItem { id: string; name: string; colour: string; technicalName: string; category: string; gsm: string; width: string; unit: string; gst: string }
+export interface PoItem { id: string; name: string; colour: string; technicalName: string; itemType: string; category: string; gsm: string; width: string; unit: string; gst: string }
 /** One item name can be there in many colours. An older name may have its colour inside already. */
 export const withColour = (name: string, colour: string | undefined): string => (colour && !name.toLowerCase().includes(colour.toLowerCase()) ? `${name}, ${colour}` : name)
 /** What the form can choose from. */
