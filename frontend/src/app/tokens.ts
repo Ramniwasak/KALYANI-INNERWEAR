@@ -12,6 +12,8 @@ export const tokens = {
   act: '#b3215e', 'act-dark': '#8c184a', 'act-soft': '#fbecf2', 'act-light': '#f27fae',
   // Messages and states
   bad: '#b3380f', 'bad-soft': '#fdeee8', good: '#1b6a45', 'good-soft': '#e6f3ec', wait: '#855300', 'wait-soft': '#fdf1d8', info: '#2c4f80', 'info-soft': '#e9eff8',
+  // Chats: the wall behind the messages, a message of one's own, and the ticks of a message that was read
+  wall: '#efebf0', own: '#fbdfea', read: '#1679b8',
   // Sizes. Spaces are steps of 4 and 8
   radius: '6px', 'radius-small': '4px', control: '36px', 'control-small': '28px', row: '42px',
   'side-width': '248px', 'rail-width': '64px', header: '56px',

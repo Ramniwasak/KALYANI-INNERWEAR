@@ -1,11 +1,12 @@
 import { FileSpreadsheet, FileText, Image, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { sendFile, useChat, type ChatKind, type Doc } from '../../api/chat'
+import { pictureOf, useChat, type ChatKind, type Doc, type Sending } from '../../api/chat'
 import { say } from '../../api/store'
 import { base64, Btn, Check, Form, LoadError, PopUp, Select, Text } from '../../components/kit'
 import { TextWait } from '../../components/wait'
 import { api, getFile, why } from '../../login/server'
 import { can } from '../../navigation/modules'
+import { smaller } from './photo'
 
 /** The same as KINDS in backend/chat/models.py. A chat file goes with its chat, all others stay. */
 export const KINDS = ['Invoice', 'Purchase order', 'Delivery challan', 'Gate entry', 'GRN', 'QC report', 'Material specification', 'Quotation', 'Photo', 'Other document']
@@ -14,55 +15,94 @@ const BIGGEST = 10 * 1024 * 1024
 const sizeOf = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 const IMAGES = ['jpg', 'png', 'webp']
 
+/** What can be chosen from the computer or the phone. The server looks inside the file again. */
+export const FILES = '.pdf,.xlsx,.xls,.jpg,.jpeg,.png,.webp'
+export const isPhoto = (d: { type: string }) => IMAGES.includes(d.type)
+
+const saveAs = (url: string, name: string) => { const a = document.createElement('a'); a.href = url; a.download = name; a.click() }
+const Viewer = ({ d, url, onClose }: { d: Doc; url: string; onClose: () => void }) => (
+  <PopUp wide title={d.name} onClose={onClose}><img className="doc-picture" src={url} alt={d.name} /><div className="form-end"><Btn kind="primary" onClick={() => saveAs(url, d.name)}>Download</Btn></div></PopUp>
+)
+const Checked = ({ d }: { d: Doc }) => d.status === 'Scanning' ? <small>Checking for viruses…</small> : d.status === 'Blocked' ? <small className="bad-text">A virus was found. It cannot be opened.</small> : d.scanned ? null : <small className="wait-text">Not virus checked</small>
+
 /** One file: its name opens it. It is asked for only then. */
 export const DocCard = ({ d, more }: { d: Doc; more?: string }) => {
   const [busy, setBusy] = useState(false)
   const [picture, setPicture] = useState('')
-  useEffect(() => () => { if (picture) URL.revokeObjectURL(picture) }, [picture])
   const open = async () => {
     setBusy(true)
     try {
-      const url = URL.createObjectURL(await getFile(`chat/documents/file?id=${d.id}`))
-      if (IMAGES.includes(d.type)) setPicture(url)
-      else save(url)
+      if (isPhoto(d)) setPicture(await pictureOf(d.id))
+      else { const url = URL.createObjectURL(await getFile(`chat/documents/file?id=${d.id}`)); saveAs(url, d.name); setTimeout(() => URL.revokeObjectURL(url), 60_000) }
     } catch (e) { say(why(e), true) }
     setBusy(false)
   }
-  const save = (url: string) => { const a = document.createElement('a'); a.href = url; a.download = d.name; a.click(); setTimeout(() => { if (url !== picture) URL.revokeObjectURL(url) }, 60_000) }
-  const Icon = IMAGES.includes(d.type) ? Image : d.type === 'pdf' ? FileText : FileSpreadsheet
+  const Icon = isPhoto(d) ? Image : d.type === 'pdf' ? FileText : FileSpreadsheet
   return <div className="doc">
     <Icon size={22} strokeWidth={1.5} aria-hidden="true" />
     <div>{d.status === 'Ready' ? <button className="link" disabled={busy} onClick={open}>{d.name}</button> : <span>{d.name}</span>}
-      <small>{[d.kind, sizeOf(d.size), more].filter(Boolean).join(' · ')}</small>
-      {d.status === 'Scanning' ? <small>Checking for viruses…</small> : d.status === 'Blocked' ? <small className="bad-text">A virus was found. It cannot be opened.</small> : !d.scanned && <small className="wait-text">Not virus checked</small>}</div>
-    {picture && <PopUp wide title={d.name} onClose={() => setPicture('')}><img className="doc-picture" src={picture} alt={d.name} /><div className="form-end"><Btn kind="primary" onClick={() => save(picture)}>Download</Btn></div></PopUp>}
+      <small>{[d.kind, sizeOf(d.size), more].filter(Boolean).join(' · ')}</small><Checked d={d} /></div>
+    {picture && <Viewer d={d} url={picture} onClose={() => setPicture('')} />}
   </div>
 }
 
-/** Asks what kind of document it is before it goes. */
-export const SendDoc = ({ file, inChat, page, code, share, onDone, onClose }: { file: File; inChat?: ChatKind; page?: string; code?: string; /** The vendor can get it too. */ share?: string; onDone?: () => void; onClose: () => void }) => {
+const BY_ITSELF = 1024 * 1024
+/** A photo in a chat. It comes when it is scrolled into sight; a big one only with a press, because the link for others has a limit each month. */
+export const Photo = ({ d }: { d: Doc }) => {
+  const box = useRef<HTMLButtonElement>(null)
+  const [url, setUrl] = useState('')
+  const [asked, setAsked] = useState(d.size <= BY_ITSELF)
+  const [near, setNear] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const watch = new IntersectionObserver(x => { if (x.some(y => y.isIntersecting)) { setNear(true); watch.disconnect() } }, { rootMargin: '300px' })
+    watch.observe(box.current!)
+    return () => watch.disconnect()
+  }, [])
+  useEffect(() => {
+    if (!asked || !near || d.status !== 'Ready') return
+    let here = true
+    pictureOf(d.id).then(x => { if (here) { setUrl(x); setError('') } }, e => { if (here) { setAsked(false); setError(why(e)) } })
+    return () => { here = false }
+  }, [asked, near, d.id, d.status])
+  return <>
+    <button ref={box} type="button" className={url ? 'photo' : 'photo empty'} aria-label={`Photo ${d.name}`} disabled={d.status !== 'Ready'} onClick={() => (url ? setOpen(true) : setAsked(true))}>
+      {url ? <img src={url} alt="" /> : <><Image size={28} strokeWidth={1.5} /><small>{d.status === 'Ready' && (error || !asked && `${sizeOf(d.size)}, press to see`)}</small></>}
+    </button>
+    {d.kind !== CHAT_FILE && <small>{d.kind}</small>}<Checked d={d} />
+    {open && <Viewer d={d} url={url} onClose={() => setOpen(false)} />}
+  </>
+}
+
+/** Shows what goes, and asks what kind of document it is. */
+export const SendDoc = ({ file, inChat, onSend, page, code, share, onDone, onClose }: { file: File; inChat?: ChatKind; /** Into a chat: it stands there at once. */ onSend?: (text: string, file: Sending) => void; page?: string; code?: string; /** The vendor can get it too. */ share?: string; onDone?: () => void; onClose: () => void }) => {
   const [kind, setKind] = useState(inChat ? CHAT_FILE : '')
   const [text, setText] = useState('')
   const [out, setOut] = useState(false)
-  const [error, setError] = useState(file.size > BIGGEST ? 'The file is too big. It can have 10 MB at most.' : '')
+  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [form] = useState(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
+  const photo = file.type.startsWith('image/')
+  const [picture, setPicture] = useState('')
+  useEffect(() => { if (!photo) return; const url = URL.createObjectURL(file); setPicture(url); return () => URL.revokeObjectURL(url) }, [file, photo])
   const go = async () => {
     if (!kind) return setError('Choose the type')
-    if (file.size > BIGGEST) return
     setBusy(true); setError('')
     try {
-      const body = { name: file.name, kind, data: await base64(file), text, form }
-      if (inChat) await sendFile(body)
-      else { await api('chat/documents', 'POST', { ...body, page, code, share: out }); say(`${file.name} is saved`) }
+      const sent = photo && inChat && [CHAT_FILE, 'Photo'].includes(kind) ? await smaller(file) : file
+      if (sent.size > BIGGEST) throw new Error('The file is too big. It can have 10 MB at most.')
+      const body = { name: sent.name, kind, data: await base64(sent) }
+      if (onSend) onSend(text.trim(), { ...body, size: sent.size, type: sent.type, url: photo ? URL.createObjectURL(sent) : '' })
+      else { await api('chat/documents', 'POST', { ...body, form, page, code, share: out }); say(`${file.name} is saved`) }
       onDone?.(); onClose()
     } catch (e) { setError(why(e)); setBusy(false) }
   }
-  return <PopUp title="Send a document" onClose={onClose}><Form submit={inChat ? 'Send' : 'Save'} busy={busy} disabled={file.size > BIGGEST} onSubmit={go}>
+  return <PopUp title={photo ? 'Send a photo' : 'Send a document'} onClose={onClose}><Form submit={inChat ? 'Send' : 'Save'} busy={busy} onSubmit={go}>
     {error && <p className="note bad" role="alert">{error}</p>}
-    <p><b>{file.name}</b>, {sizeOf(file.size)}</p>
+    {picture ? <img className="doc-before" src={picture} alt={file.name} /> : <p><b>{file.name}</b>, {sizeOf(file.size)}</p>}
+    {inChat && <Text label="Message" value={text} onChange={setText} auto />}
     <Select label="Type" need value={kind} onChange={setKind} options={[...(inChat ? [{ id: CHAT_FILE, name: inChat === 'Private' ? 'Chat file' : 'Chat file (deleted with the chat)' }] : []), ...KINDS.map(id => ({ id, name: id }))]} hint={inChat && inChat !== 'Private' ? 'An invoice, quotation and so on stays at the PO, also after the chat is deleted.' : undefined} />
-    {inChat && <Text label="Message" value={text} onChange={setText} />}
     {share && <Check checked={out} onChange={setOut}>{share} may see it too</Check>}
   </Form></PopUp>
 }
@@ -93,7 +133,7 @@ export const Documents = ({ page, code, vendor }: { page: string; code: string; 
       {list && !list.length && <p className="hint">No document yet.</p>}
       {!!list?.length && <ul>{list.map(d => <li key={d.id}><DocCard d={d} more={`${d.by}, ${new Date(d.on).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`} />
         {office && page === 'po' && <div className="doc-more"><small>{d.shared ? `${d.shared} sees it` : 'Office only'}{d.links?.filter(l => l.page !== 'po').map(l => `, ${l.code}`)}</small>{(can('/po', 'update') || can('/po', 'add') || can('/po', 'admin')) && <button className="link" onClick={() => setChange(d)}>Change</button>}</div>}</li>)}</ul>}
-      <input ref={pick} type="file" hidden aria-label="Document to add" accept=".pdf,.xlsx,.xls,.jpg,.jpeg,.png,.webp" onChange={e => { setFile(e.target.files?.[0]); e.target.value = '' }} />
+      <input ref={pick} type="file" hidden aria-label="Document to add" accept={FILES} onChange={e => { setFile(e.target.files?.[0]); e.target.value = '' }} />
       <Btn icon={<Plus size={16} />} onClick={() => pick.current?.click()}>Add document</Btn>
       {file && <SendDoc file={file} page={page} code={code} share={vendor} onDone={read} onClose={() => setFile(undefined)} />}
       {change && <ChangeDoc d={change} onDone={read} onClose={() => setChange(undefined)} />}

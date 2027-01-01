@@ -150,6 +150,16 @@ class PrivateTests(ChatCase):
         missed = self.call(self.meena, f'messages?id={chat}&after={first["messages"][-3]["id"]}')
         self.assertEqual([m['text'] for m in missed['messages']], ['m68', 'm69'])
 
+    def test_reply(self):
+        first = self.say(self.client, 'Is it packed?', to='meena')['message']
+        there = self.say(self.meena, 'Yes', to='boss', reply=first['id'])['message']
+        self.assertEqual((there['reply']['id'], there['reply']['text']), (first['id'], 'Is it packed?'))
+        shown = self.call(self.client, 'open?to=meena')['messages']
+        self.assertEqual([m['reply'] and m['reply']['id'] for m in shown], [None, first['id']])
+        # A message of another chat is never shown by answering it
+        other = self.say(self.client, 'secret', order=self.po['id'], side='team')['message']
+        self.say(self.meena, 'x', 400, to='boss', reply=other['id'])
+
     def test_a_second_try_is_not_a_second_message(self):
         line = Heard('u:meena')
         hub.add(line)

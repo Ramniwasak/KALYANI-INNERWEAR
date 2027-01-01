@@ -1,4 +1,4 @@
--- The 36 tables of the Kalyani software, as MySQL 8.0 shows them (version 40 of Start Kalyani).
+-- The 36 tables of the Kalyani software, as MySQL 8.0 shows them (version 41 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
@@ -704,6 +704,7 @@ CREATE TABLE IF NOT EXISTS `chat_messages` (
   `sender_name` varchar(200) NOT NULL,
   `message` longtext NOT NULL,
   `document_id` bigint DEFAULT NULL,
+  `reply_to_message_id` bigint NOT NULL,
   `form_key` varchar(40) NOT NULL,
   `sent_on` datetime(6) NOT NULL,
   PRIMARY KEY (`id`),

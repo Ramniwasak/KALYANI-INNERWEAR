@@ -86,6 +86,7 @@ class Message(models.Model):
     name = models.CharField(max_length=200, db_column='sender_name')
     text = models.TextField(blank=True, db_column='message')
     document = models.ForeignKey(Document, models.PROTECT, related_name='+', null=True, db_constraint=False, db_column='document_id')
+    reply_to = models.BigIntegerField(default=0, db_column='reply_to_message_id')  # a message of the same chat, or 0. Only its number, so nothing stays of a deleted one
     form = models.CharField(max_length=40, db_column='form_key')  # made by the screen once for each message, so a second try is not a second message
     sent_on = models.DateTimeField()
 

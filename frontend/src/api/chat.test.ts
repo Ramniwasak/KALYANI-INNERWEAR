@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const api = vi.fn()
-vi.mock('../login/server', () => ({ api: (...a: unknown[]) => api(...a), openLine: vi.fn(), why: String, ApiError: class extends Error { status = 0 } }))
+vi.mock('../login/server', () => ({ api: (...a: unknown[]) => api(...a), openLine: vi.fn(), getFile: vi.fn(), why: String, ApiError: class extends Error { status = 0 } }))
 vi.stubGlobal('document', { hidden: false })
-const { closeRoom, cut, forgetChat, join, loadList, now, openRoom, sendText, take } = await import('./chat')
+const { closeRoom, cut, firstNew, forgetChat, join, loadList, now, openRoom, sendNow, take } = await import('./chat')
 
 const msg = (id: number, from = 'u:asha', text = `m${id}`) => ({ id, from, name: from.slice(2), text, on: '2027-01-01T10:00:00Z', form: `f${id}`, kept: '', document: null })
 const chat = (id: number, title: string, last: number) => ({ id, kind: 'Private' as const, title, order: '', vendor: '', last })
@@ -17,6 +17,28 @@ beforeEach(async () => {
 })
 
 describe('chat', () => {
+  test('a chat that was open before stands there at once, and its unsent message too', async () => {
+    answers['chat/open'] = { me: 'u:ram', more: false, messages: [msg(5)], chat: { ...chat(1, 'asha', 5), may: true, seen: 0, lastRead: 5, online: true } }
+    await openRoom({ id: 1 })
+    await sendNow('hello')
+    answers['chat/open?to='] = { me: 'u:ram', more: false, messages: [msg(4, 'u:ravi')], chat: { ...chat(2, 'ravi', 4), may: true, seen: 0, lastRead: 4, online: false } }
+    const first = answers['chat/open']; delete answers['chat/open']
+    await openRoom({ to: 'ravi' })
+    answers['chat/open'] = first; delete answers['chat/open?to=']
+    const wait = openRoom({ id: 1 })
+    expect(now().room!.messages.map(m => m.id)).toEqual([5])
+    expect(now().room!.waiting[0].text).toBe('hello')
+    await wait
+    forgetChat()
+    openRoom({ id: 1 })
+    expect(now().room!.messages).toEqual([])
+  })
+  test('the line of new messages', () => {
+    const head = { ...chat(1, 'asha', 5), lastRead: 3 } as Parameters<typeof firstNew>[0]
+    expect(firstNew(head, [msg(3), msg(4, 'u:ram'), msg(5)], true, 'u:ram')).toBe(5)
+    expect(firstNew(head, [msg(4), msg(5)], true, 'u:ram')).toBe(0)
+    expect(firstNew({ ...head, lastRead: 5 }, [msg(5)], false, 'u:ram')).toBe(0)
+  })
   test('messages are joined in order and without doubles', () => {
     expect(join([msg(3), msg(4)], [msg(4), msg(1)]).map(m => m.id)).toEqual([1, 3, 4])
   })
@@ -46,12 +68,12 @@ describe('chat', () => {
   test('a message that was not saved stays as not sent', async () => {
     answers['chat/open'] = { me: 'u:ram', more: false, messages: [msg(5)], chat: { ...chat(1, 'asha', 5), may: true, seen: 0, lastRead: 5, online: true } }
     await openRoom({ id: 1 })
-    await sendText('hello')
+    await sendNow('hello')
     expect(now().room!.waiting[0]).toMatchObject({ text: 'hello' })
     expect(now().room!.waiting[0].error).not.toBe('')
     expect(now().room!.messages.map(m => m.id)).toEqual([5])
     answers['chat/send'] = { chat: chat(1, 'asha', 8), message: msg(8, 'u:ram', 'hi') }
-    await sendText('hi'); delete answers['chat/send']
+    await sendNow('hi'); delete answers['chat/send']
     expect(now().room!.messages.at(-1)!.text).toBe('hi')
     expect(now().room!.waiting).toHaveLength(1)
   })
