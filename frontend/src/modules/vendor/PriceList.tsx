@@ -1,9 +1,11 @@
 import InputAdornment from '@mui/material/InputAdornment'
 import OutlinedInput from '@mui/material/OutlinedInput'
-import { RefreshCw, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useLive } from '../../api/live'
 import { say } from '../../api/store'
-import { Btn, Empty, Loading, plural } from '../../components/kit'
+import { Btn, Empty, LoadError, plural, Refresh } from '../../components/kit'
+import { PricesWait } from '../../components/wait'
 import { changedPrices, findItems, groupItems, nowOf, rupees, type ItemGroup, type MyItem } from '../../domain/vendor-price'
 import { api, why } from '../../login/server'
 
@@ -18,15 +20,13 @@ const MANY = 30
 
 /** The vendor fills the own price of each raw material, so nobody at Kalyani has to type it. */
 export const PriceList = () => {
-  const [items, setItems] = useState<MyItem[]>()
+  const { data, error, loading, at, reload, put } = useLive<{ items: MyItem[] }>('vendor/prices')
+  const items = data?.items
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [find, setFind] = useState('')
   const [show, setShow] = useState('All')
   const [most, setMost] = useState(MANY)
-  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const load = useCallback(async () => { try { setItems((await api<{ items: MyItem[] }>('vendor/prices')).items); setError('') } catch (e) { setError(why(e)) } }, [])
-  useEffect(() => { load() }, [load])
   const late = useDeferredValue(find)
   const groups = useMemo(() => groupItems(findItems((items ?? []).filter(SHOW.find(s => s.name === show)!.has), late)), [items, late, show])
   const changed = useMemo(() => changedPrices(items ?? [], typed), [items, typed])
@@ -41,16 +41,16 @@ export const PriceList = () => {
     setBusy(true)
     try {
       const got = await api<{ items: MyItem[]; waiting: number }>('vendor/prices', 'POST', { prices: changed })
-      setItems(got.items); setTyped({}); setError('')
+      put(() => ({ items: got.items })); setTyped({})
       say(got.waiting ? `${plural(got.waiting, 'price is', 'prices are')} sent to Kalyani` : 'Your prices are saved')
     } catch (e) { say(why(e), true) }
     setBusy(false)
   }
   return <>
-    <div className="vendor-head"><h1>Your prices</h1><Btn icon={<RefreshCw size={16} />} onClick={load}>Refresh</Btn></div>
+    <div className="vendor-head"><h1>Your prices</h1><span className="actions"><Refresh loading={loading} at={at} onClick={reload} /></span></div>
     <p className="hint">Search the raw material, type your price for one unit, without GST. Kalyani checks a new price before it is used. Orders that are already made keep their price.</p>
-    {error && <p className="note bad" role="alert">{error}</p>}
-    {!items && !error && <Loading />}
+    <LoadError error={error} old={!!data} loading={loading} retry={reload} />
+    {!items && !error && <PricesWait />}
     {items && !items.length && <Empty>Kalyani has no raw material in the list yet.</Empty>}
     {!!items?.length && <>
       <div className="price-find">
@@ -61,7 +61,7 @@ export const PriceList = () => {
       {!groups.length && <Empty>{find ? 'No raw material matches. Try fewer letters, or press All.' : 'Nothing here now.'}</Empty>}
       {groups.length > 0 && <div className="price-list">{groups.slice(0, most).map(g => <Row key={g.key} g={g} typed={typed} type={type} />)}</div>}
       {groups.length > most && <p><Btn onClick={() => setMost(most + MANY)}>Show more ({groups.length - most} left)</Btn></p>}
-      {changed.length > 0 && <div className="price-send" role="status"><span>{plural(changed.length, 'new price')} not sent yet</span><span className="actions"><Btn disabled={busy} onClick={() => setTyped({})}>Clear</Btn><Btn kind="primary" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Send to Kalyani'}</Btn></span></div>}
+      {changed.length > 0 && <div className="price-send" role="status"><span>{plural(changed.length, 'new price')} not sent yet</span><span className="actions"><Btn disabled={busy} onClick={() => setTyped({})}>Clear</Btn><Btn kind="primary" busy={busy} onClick={send}>Send to Kalyani</Btn></span></div>}
     </>}
   </>
 }

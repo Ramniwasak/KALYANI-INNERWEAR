@@ -1,9 +1,10 @@
 import Checkbox from '@mui/material/Checkbox'
 import { KeyRound, Mail, Plus, Power, Share2, ShieldCheck } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useLive } from '../api/live'
 import { say, saved } from '../api/store'
 import { DataTable } from '../components/DataTable'
-import { Btn, Form, FormView, Loading, Page, PopUp, RowBtn, Status, Text } from '../components/kit'
+import { Btn, Form, FormView, LoadError, Page, PopUp, RowBtn, Status, Text } from '../components/kit'
 import { ALL_MODULES, type Right, type Rights } from '../navigation/modules'
 import { usePerson } from './Gate'
 import { OpenForOthers } from './OpenForOthers'
@@ -16,32 +17,34 @@ const when = (t: string | null) => (t ? new Date(t).toLocaleString('en-IN', { da
 /** For the main admin, and for the admin of a tab, sub tab or sheet. The server refuses these calls for everyone else. */
 export const Users = () => {
   const { user: me, admin: main } = usePerson()
-  const [users, setUsers] = useState<User[]>()
-  const [pages, setPages] = useState<string[]>([])
+  const { data, error, loading, reload, put } = useLive<{ users: User[]; pages: string[] }>('users')
+  const pages = data?.pages ?? []
   const [rightsOf, setRightsOf] = useState<User>()
   const [form, setForm] = useState<User | 'new'>()
   const [mail, setMail] = useState(false)
   const [others, setOthers] = useState(false)
-  const [error, setError] = useState('')
-  const load = useCallback(async () => { try { const got = await api<{ users: User[]; pages: string[] }>('users'); setUsers(got.users); setPages(got.pages); setError('') } catch (e) { setError(why(e)) } }, [])
-  useEffect(() => { load() }, [load])
+  /** Shows at once. When the server refuses it, the list goes back to what is true. */
   const turn = async (u: User) => {
-    try { await api(`users/${u.id}`, 'PATCH', { active: !u.active }); say(u.active ? `${u.name} cannot log in now` : `${u.name} can log in now`); await load() } catch (e) { say(why(e), true) }
+    put(d => ({ ...d, users: d.users.map(x => (x.id === u.id ? { ...x, active: !u.active } : x)) }))
+    try { await api(`users/${u.id}`, 'PATCH', { active: !u.active }); say(u.active ? `${u.name} cannot log in now` : `${u.name} can log in now`) } catch (e) {
+      put(d => ({ ...d, users: d.users.map(x => (x.id === u.id ? { ...x, active: u.active } : x)) }))
+      say(why(e), true)
+    }
+    reload()
   }
   return (
     <Page about={main ? 'People who can log in, and what each of them may do. A new user can do nothing until you give rights.' : 'What other users may do on the sheets where you are the admin.'} action={main && <><Btn icon={<Share2 size={16} />} onClick={() => setOthers(true)}>Open for others</Btn><Btn icon={<Mail size={16} />} onClick={() => setMail(true)}>Sending Gmail</Btn><Btn kind="primary" icon={<Plus size={18} />} onClick={() => setForm('new')}>Add user</Btn></>}>
-      {error && <p className="note bad" role="alert">{error}</p>}
-      {!users && !error && <Loading />}
-      {users && <DataTable name="Users" empty="No user yet." rows={users} id={u => String(u.id)} cols={[
+      <LoadError error={error} old={!!data} loading={loading} retry={reload} />
+      {(data || !error) && <DataTable name="Users" empty="No user yet." rows={data?.users} id={u => String(u.id)} cols={[
         { label: 'User name', val: u => u.name, cell: u => <b>{u.name}</b> },
         { label: 'Rights', cell: u => <Summary user={u} pages={pages} /> },
         ...(main ? [{ label: 'Login', val: (u: User) => (u.active ? 'On' : 'Off'), cell: (u: User) => <Status tone={u.active ? 'good' : 'bad'}>{u.active ? 'On' : 'Off'}</Status> },
         { label: 'Last login', val: (u: User) => when(u.lastLogin) }] : []),
       ]} action={u => <>{!u.admin && <RowBtn label="Rights" icon={<ShieldCheck size={16} />} onClick={() => setRightsOf(u)} />}{main && <RowBtn short label="New password" icon={<KeyRound size={16} />} onClick={() => setForm(u)} />}{main && u.name !== me && <RowBtn short label={u.active ? 'Turn login off' : 'Turn login on'} icon={<Power size={16} />} onClick={() => turn(u)} />}</>} />}
-      {rightsOf && <RightsForm user={rightsOf} pages={pages} main={main} onClose={() => setRightsOf(undefined)} onDone={load} />}
+      {rightsOf && <RightsForm user={rightsOf} pages={pages} main={main} onClose={() => setRightsOf(undefined)} onDone={reload} />}
       {others && <OpenForOthers onClose={() => setOthers(false)} />}
       {mail && <SendingGmail onClose={() => setMail(false)} />}
-      {form && <Edit user={form} onClose={() => setForm(undefined)} onDone={load} />}
+      {form && <Edit user={form} onClose={() => setForm(undefined)} onDone={reload} />}
     </Page>
   )
 }
@@ -66,7 +69,7 @@ const Edit = ({ user, onClose, onDone }: { user: User | 'new'; onClose: () => vo
         {error && <p className="note bad" role="alert">{error}</p>}
         {user === 'new' && <Text label="User name" value={name} onChange={setName} auto />}
         <Text label="Password" value={password} onChange={setPassword} auto={user !== 'new'} hint="8 letters or more, not only numbers. Tell it to the person yourself." />
-        <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" kind="primary" disabled={busy}>Save</Btn></div>
+        <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn type="submit" kind="primary" busy={busy}>Save</Btn></div>
       </form>
     </PopUp>
   )
@@ -125,7 +128,7 @@ const RightsForm = ({ user, pages, main, onClose, onDone }: { user: User; pages:
   )
   return (
     <FormView title={`Rights of ${user.name}`} onClose={onClose}>
-      <Form submit={busy ? 'Saving…' : 'Save rights'} disabled={busy} onSubmit={save}>
+      <Form submit="Save rights" busy={busy} onSubmit={save}>
         <p>Tick a tab or a sub tab to give the right on every sheet in it, or tick single sheets.</p>
         <div className="rights"><table>
           <thead><tr><th scope="col">Tab, sub tab, sheet</th>{COLUMNS.filter(([r]) => main || r !== 'admin').map(([r, label]) => <th key={r} scope="col">{label}</th>)}</tr></thead>

@@ -2,7 +2,7 @@ import { Download, KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { deleteRows, saveAndMail } from '../../api/masters'
-import { say, useData } from '../../api/store'
+import { say, useData, useMasters } from '../../api/store'
 import { DataTable } from '../../components/DataTable'
 import { downloadExcel } from '../../components/excel'
 import { can, HOME, shown } from '../../navigation/modules'
@@ -33,7 +33,9 @@ export const MasterPage = () => {
 const Master = ({ def }: { def: MasterDef }) => {
   const s = useData()
   const [open, setOpen] = useParam('open')
-  const editing = open === 'new' ? 'new' : s.masters[def.key].find(r => r.id === open)
+  const ready = useMasters()
+  const editing = !ready ? undefined : open === 'new' ? 'new' : s.masters[def.key].find(r => r.id === open)
+  const [making, setMaking] = useState(false)
   const [deleting, setDeleting] = useState<Row>()
   const [sending, setSending] = useState<Row>()
   const [sent, setSent] = useState<Sent>()
@@ -43,15 +45,15 @@ const Master = ({ def }: { def: MasterDef }) => {
   const rows = s.masters[def.key]
   const plain = (f: FieldDef, r: Row) => f.kind === 'number' && r[f.key] ? Number(r[f.key]) : fieldText(s, f, r)
   /** The Excel button of the list gives the columns of the list. This one also has the other pages of a vendor. */
-  const allDetails = () => downloadExcel(`${def.name} all details`, def.fields.map(f => ({ key: f.key, label: f.label })), rows.map(r => Object.fromEntries(def.fields.map(f => [f.key, fieldText(s, f, r)]))))
-    .then(() => say('The file has the bank and owner details of all vendors. Keep it safe.'), () => say('Excel file could not be made. Try again.', true))
+  const allDetails = () => { setMaking(true); downloadExcel(`${def.name} all details`, def.fields.map(f => ({ key: f.key, label: f.label })), rows.map(r => Object.fromEntries(def.fields.map(f => [f.key, fieldText(s, f, r)]))))
+    .then(() => say('The file has the bank and owner details of all vendors. Keep it safe.'), () => say('Excel file could not be made. Try again.', true)).finally(() => setMaking(false)) }
   return (
     <Page about={def.note ? `${def.no}. ${def.note}` : def.no} action={<>
-      {vendor && may('update') && <Btn icon={<Download size={16} />} onClick={allDetails}>Excel with all details</Btn>}
-      {may('add') && <Btn kind="primary" icon={<Plus size={18} />} onClick={() => setOpen('new')}>Add new</Btn>}
+      {vendor && may('update') && <Btn icon={<Download size={16} />} disabled={!ready} busy={making} onClick={allDetails}>Excel with all details</Btn>}
+      {may('add') && <Btn kind="primary" disabled={!ready} icon={<Plus size={18} />} onClick={() => setOpen('new')}>Add new</Btn>}
     </>}>
       {def.key === 'msl' && shown('/reports/msl-check') && <div className="report-links"><ReportLink id="msl-check" /><ReportLink id="all-godown" /></div>}
-      <DataTable tick quick={QUICK[def.key]} first={may('add') && <Btn kind="primary" icon={<Plus size={18} />} onClick={() => setOpen('new')}>Add new</Btn>} name={def.name} rows={rows} id={r => r.id} empty="This master is empty." onOpen={may('update') ? r => setOpen(r.id) : undefined}
+      <DataTable tick quick={QUICK[def.key]} first={may('add') && <Btn kind="primary" icon={<Plus size={18} />} onClick={() => setOpen('new')}>Add new</Btn>} name={def.name} rows={ready ? rows : undefined} id={r => r.id} empty="This master is empty." onOpen={may('update') ? r => setOpen(r.id) : undefined}
         action={may('update') || may('delete') ? r => <>
           {may('update') && <RowBtn label="Update" icon={<Pencil size={16} />} onClick={() => setOpen(r.id)} />}
           {vendor && may('update') && <RowBtn short label="Send password" icon={<KeyRound size={16} />} onClick={() => setSending(r)} />}
@@ -104,7 +106,7 @@ const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new';
   }
   return (
     <FormView small={def.fields.length < 4} title={row === 'new' ? `Add to ${def.name}` : `Update ${vendor ? row.name : article ? `${row.name}, size ${row.size}` : def.name}`} onClose={onClose}>
-      <Form submit={busy ? 'Saving…' : 'Save'} disabled={busy} onSubmit={save}>
+      <Form submit="Save" busy={busy} onSubmit={save}>
         {vendor ? <VendorPages fields={def.fields} v={v} onChange={change} wrong={wrong} page={page} onPage={setPage} bank={<GstCertificate row={v} file={file} onFile={setFile} />} />
           : <div className={def.fields.length > 7 ? 'grid' : undefined}>{def.fields.map((f, i) => <FieldInput key={f.key} f={f} auto={!i && def.fields.length < 4} master={def.key} value={v[f.key]} error={wrong[f.key]} onChange={x => change(f.key, x)} />)}</div>}
         {vendor && (row === 'new' ? <ShareWith row={v} off={off} onOff={setOff} /> : <p className="hint">Passwords stay as they are. For a new person, save first and then press Send password in the list. A new mobile number of a coordinator or the owner ends that person&apos;s old login.</p>)}
@@ -142,7 +144,7 @@ const Delete = ({ def, row, onClose }: { def: MasterDef; row: Row; onClose: () =
       <p>It is removed from the database and cannot be brought back.</p>
       {article && <p className="hint">Are its barcode labels printed already? Then use Update and make it Deactive. A deleted number can be given to another article later.</p>}
       {error && <p className="note bad" role="alert">{error}</p>}
-      <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="danger" disabled={busy} onClick={go}>{busy ? 'Deleting…' : `Delete ${article ? plural(rows.length, 'line') : ''}`}</Btn></div>
+      <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="danger" busy={busy} onClick={go}>{`Delete ${article ? plural(rows.length, 'line') : ''}`}</Btn></div>
     </PopUp>
   )
 }

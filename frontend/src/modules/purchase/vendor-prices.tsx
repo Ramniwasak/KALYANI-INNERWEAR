@@ -1,13 +1,15 @@
 import Checkbox from '@mui/material/Checkbox'
-import { RefreshCw, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { lastCount, useKeepCount, useLive } from '../../api/live'
 import { say } from '../../api/store'
 import { DataTable, type Col } from '../../components/DataTable'
-import { Btn, Form, Loading, Page, plural, PopUp, RowBtn, Status, Text } from '../../components/kit'
+import { Btn, Form, LoadError, Page, plural, PopUp, Refresh, RowBtn, Status, Text } from '../../components/kit'
+import { PriceAnswerWait } from '../../components/wait'
 import { withColour } from '../../domain/po'
 import { changeText, rupees, type PriceStatus, type VendorPrice } from '../../domain/vendor-price'
 import { usePerson } from '../../login/Gate'
-import { api, why, type Same } from '../../login/server'
+import { api, why } from '../../login/server'
 import { can } from '../../navigation/modules'
 
 const TONE: Record<PriceStatus, 'wait' | 'good' | 'bad' | 'plain'> = { '': 'plain', Waiting: 'wait', Accepted: 'good', Refused: 'bad' }
@@ -20,37 +22,30 @@ const WHAT: Col<VendorPrice>[] = [
 /** The vendors type the prices. Here the office only says yes or no. */
 export const VendorPrices = () => {
   usePerson() // the buttons follow the rights of the person
-  const [prices, setPrices] = useState<VendorPrice[]>()
-  const [error, setError] = useState('')
+  const { data, error, loading, at, reload, put } = useLive<{ prices: VendorPrice[] }>('vendor-prices')
+  const prices = data?.prices
   const [off, setOff] = useState<Set<string>>(new Set()) // waiting prices whose tick was taken away
   const [refusing, setRefusing] = useState(false)
   const [deleting, setDeleting] = useState<VendorPrice>()
   const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
-  const tag = useRef('')
-  const load = useCallback(async () => {
-    try {
-      const got = await api<{ prices: VendorPrice[]; tag?: string } | Same>(`vendor-prices${tag.current && `?have=${tag.current}`}`)
-      if (!('same' in got)) { tag.current = got.tag ?? ''; setPrices(got.prices) }
-      setError('')
-    } catch (e) { setError(why(e)) }
-  }, [])
-  useEffect(() => { load() }, [load])
+  const [busy, setBusy] = useState<'' | 'accept' | 'refuse' | 'delete'>('')
   const key = (p: VendorPrice) => `${p.id} ${p.sentOn}` // a price that the vendor changes again gets its tick back
   const waiting = (prices ?? []).filter(p => p.status === 'Waiting'), ticked = waiting.filter(p => !off.has(key(p)))
   const step = async (what: 'accept' | 'refuse' | 'delete', rows: VendorPrice[], done: string) => {
-    setBusy(true)
+    setBusy(what)
     try {
-      setPrices((await api<{ prices: VendorPrice[] }>(`vendor-prices/${what}`, 'POST', { rows: rows.map(p => ({ id: p.id, sentOn: p.sentOn, status: p.status })), note })).prices)
-      tag.current = ''
+      const { prices } = await api<{ prices: VendorPrice[] }>(`vendor-prices/${what}`, 'POST', { rows: rows.map(p => ({ id: p.id, sentOn: p.sentOn, status: p.status })), note })
+      put(() => ({ prices }))
       say(done); setRefusing(false); setDeleting(undefined); setNote('')
-    } catch (e) { say(why(e), true); load() }
-    setBusy(false)
+    } catch (e) { say(why(e), true); reload() }
+    setBusy('')
   }
+  useKeepCount('prices', prices && waiting.length)
   const tick = (rows: VendorPrice[], on: boolean) => setOff(old => { const next = new Set(old); rows.forEach(p => (on ? next.delete(key(p)) : next.add(key(p)))); return next })
   return (
-    <Page about="Vendors type the price of raw material in the vendor login. An accepted price goes into the next PO by itself. A PO that is already made keeps its rate." action={<Btn icon={<RefreshCw size={16} />} onClick={load}>Refresh</Btn>}>
-      {error && <p className="note bad" role="alert">{error}</p>}
+    <Page about="Vendors type the price of raw material in the vendor login. An accepted price goes into the next PO by itself. A PO that is already made keeps its rate." action={<Refresh loading={loading} at={at} onClick={reload} />}>
+      <LoadError error={error} old={!!data} loading={loading} retry={reload} />
+      {!prices && !error && lastCount('prices') > 0 && <PriceAnswerWait lines={lastCount('prices')} answer={may('update')} />}
       {waiting.length > 0 && <section className="panel price-wait">
         <h2>{plural(waiting.length, 'new price waits', 'new prices wait')} for an answer</h2>
         {may('update') ? <>
@@ -65,11 +60,10 @@ export const VendorPrices = () => {
               <td data-label="Sent by"><div>{p.sentBy}<small>{new Date(p.sentOn).toLocaleDateString('en-IN', { dateStyle: 'medium' })}</small></div></td>
             </tr>)}</tbody>
           </table></div>
-          <div className="form-end"><Btn kind="danger" disabled={busy || !ticked.length} onClick={() => setRefusing(true)}>Refuse ({ticked.length})</Btn><Btn kind="primary" disabled={busy || !ticked.length} onClick={() => step('accept', ticked, `${plural(ticked.length, 'price')} accepted`)}>Accept ({ticked.length})</Btn></div>
+          <div className="form-end"><Btn kind="danger" disabled={!!busy || !ticked.length} onClick={() => setRefusing(true)}>Refuse ({ticked.length})</Btn><Btn kind="primary" busy={busy === 'accept'} disabled={!!busy || !ticked.length} onClick={() => step('accept', ticked, `${plural(ticked.length, 'price')} accepted`)}>Accept ({ticked.length})</Btn></div>
         </> : <p className="hint">Somebody with the right Update on this page has to answer.</p>}
       </section>}
-      {!prices && !error && <Loading />}
-      {prices && <DataTable tick quick="Status" name="Vendor prices" rows={prices} id={p => String(p.id)} empty="No vendor has sent a price yet. Vendors of raw material find the page Your prices in the vendor login." cols={[
+      {(prices || !error) && <DataTable tick quick="Status" name="Vendor prices" rows={prices} id={p => String(p.id)} empty="No vendor has sent a price yet. Vendors of raw material find the page Your prices in the vendor login." cols={[
         ...WHAT,
         { label: 'Price now', num: true, val: p => (p.price ? Number(p.price) : null), cell: p => rupees(p.price) },
         { label: 'New price', num: true, val: p => (p.newPrice ? Number(p.newPrice) : null), cell: p => rupees(p.newPrice) },
@@ -77,11 +71,11 @@ export const VendorPrices = () => {
         { label: 'Sent on', date: true, val: p => new Date(p.sentOn).toLocaleDateString('sv-SE') }, { label: 'Answer by', val: p => p.answeredBy },
       ]} action={may('delete') ? p => <RowBtn short danger label="Delete" icon={<Trash2 size={16} />} onClick={() => setDeleting(p)} /> : undefined} />}
       {refusing && <PopUp title={`Refuse ${plural(ticked.length, 'price')}?`} onClose={() => setRefusing(false)}>
-        <Form submit="Refuse" disabled={busy} onSubmit={() => step('refuse', ticked, `${plural(ticked.length, 'price')} refused`)}><p>The price of before stays. The vendor sees your reason and can send another price.</p><Text label="Reason" value={note} onChange={setNote} auto /></Form>
+        <Form submit="Refuse" busy={!!busy} onSubmit={() => step('refuse', ticked, `${plural(ticked.length, 'price')} refused`)}><p>The price of before stays. The vendor sees your reason and can send another price.</p><Text label="Reason" value={note} onChange={setNote} auto /></Form>
       </PopUp>}
       {deleting && <PopUp title="Delete this price?" onClose={() => setDeleting(undefined)}>
         <p>{deleting.vendor}: {withColour(deleting.name, deleting.colour)}. The vendor can type it again. POs do not change.</p>
-        <div className="form-end"><Btn onClick={() => setDeleting(undefined)}>Cancel</Btn><Btn kind="danger" disabled={busy} onClick={() => step('delete', [deleting], 'The price is deleted')}>Delete</Btn></div>
+        <div className="form-end"><Btn onClick={() => setDeleting(undefined)}>Cancel</Btn><Btn kind="danger" busy={!!busy} onClick={() => step('delete', [deleting], 'The price is deleted')}>Delete</Btn></div>
       </PopUp>}
     </Page>
   )

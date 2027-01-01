@@ -22,6 +22,12 @@ export const setMasters = (next: State['masters']) => {
   state = { ...state, masters }
   listeners.forEach(fn => fn())
 }
+/** False until the masters of the database are there. Before that, the screens must not show the sample rows. */
+export const useMasters = (): boolean => useSyncExternalStore(subscribe, () => !!masters)
+const forgetters = new Set<() => void>()
+export const onForget = (fn: () => void) => { forgetters.add(fn) }
+/** Another person logs in, who may see less. */
+export const forgetMasters = () => { forgetters.forEach(fn => fn()); masters = undefined; state = load(); listeners.forEach(fn => fn()) }
 /** The data that this browser keeps itself. */
 export const browserState = load
 const listeners = new Set<() => void>()

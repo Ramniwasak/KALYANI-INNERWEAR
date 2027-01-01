@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { say } from '../api/store'
 import { Btn, PopUp, Text } from '../components/kit'
+import { TextWait } from '../components/wait'
 import { api, why } from './server'
 
 /** A server before version 24 sends only the address. */
@@ -22,6 +23,7 @@ export const SendingGmail = ({ onClose }: { onClose: () => void }) => {
     <PopUp title="Sending Gmail" onClose={onClose}>
       {now && <p>{now.address ? <>Passwords, OTPs and orders go to your vendors from <b>{now.address}</b>. To change it, press the button and choose another Gmail.</> : 'Choose the Gmail that sends the passwords, OTPs and orders to your vendors.'}</p>}
       {error && <p className="note bad" role="alert">{error}</p>}
+      {!now && !error && <TextWait lines={4} />}
       {old && <p className="note bad" role="alert">This needs version 24. Close the black window, start Kalyani again and type y.</p>}
       {now && !old && (part === 'password' ? <AppPassword address={now.address} onClose={onClose} onBack={() => go('google')} setError={setError} />
         : part === 'setup' ? <Setup onDone={m => { setNow(m); go('google') }} onBack={() => go('google')} setError={setError} />
@@ -57,7 +59,7 @@ const SignIn = ({ now, setNow, setError, onClose, onSetup, onPassword }: { now: 
     return () => clearInterval(t)
   }, [waiting])
   return <>
-    {waiting && <div className="note" role="status">
+    {waiting && <div className="note working" role="status">
       <p>Log in with your Gmail in the Google tab. This box closes by itself.</p>
       <p>Does Google say that the app is not verified? Press <b>Advanced</b>, then <b>Go to Kalyani</b>. Tick <b>Send email on your behalf</b> if you see it.</p>
       <p>Is no tab open? <Out to={link}>Open Google</Out></p>
@@ -120,7 +122,8 @@ const AppPassword = ({ address: start, onClose, onBack, setError }: { address: s
       </ol>
       <Text label="Gmail address" type="email" value={address} onChange={setAddress} />
       <Text label="App password" type="password" value={password} onChange={setPassword} hint="Not your normal Gmail password. It is kept only on this laptop." />
-      <div className="form-end"><Btn onClick={onBack}>Back</Btn><Btn type="submit" kind="primary" disabled={busy}>{busy ? 'Sending a test mail…' : 'Save and test'}</Btn></div>
+      <div className="form-end"><Btn onClick={onBack}>Back</Btn><Btn type="submit" kind="primary" busy={busy}>Save and test</Btn></div>
+      {busy && <p className="note working" role="status">Sending a test mail…</p>}
     </form>
   )
 }

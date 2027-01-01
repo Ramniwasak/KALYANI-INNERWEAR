@@ -80,7 +80,7 @@ export const SharePo = ({ o: given, phone, email, auto, onMailed, onSent, onClos
       {error && <p className="note bad" role="alert">{error}</p>}
       <h3 className="share-head">1. Gmail</h3>
       {mail.state === 'sent' ? <p className="note good" role="status">The PO was mailed to {mail.text}</p>
-        : mail.state === 'busy' || auto && email && !mail.state && !error ? <p className="note" role="status">Sending the PO to {email}…</p>
+        : mail.state === 'busy' || auto && email && !mail.state && !error ? <p className="note working" role="status">Sending the PO to {email}…</p>
           : <>{mail.state === 'bad' && <p className="note bad" role="alert">The mail did not go. {mail.text}</p>}
             <div className="share-mail"><span>{email ? <>To <b>{email}</b>, with the PO as a PDF.</> : <><b>{o.vendorName}</b> has no Gmail in the Vendor master.</>}</span>
               {email && <Btn icon={<Mail size={16} />} disabled={!copy} onClick={() => sendMail(copy!.pdf)}>{mail.state === 'bad' ? 'Try again' : 'Send on Gmail'}</Btn>}</div></>}
@@ -93,8 +93,9 @@ export const SharePo = ({ o: given, phone, email, auto, onMailed, onSent, onClos
         {copy && <Btn icon={<Download size={16} />} onClick={() => savePdf(copy.pdf)}>Save PDF</Btn>}
         {share && <Btn onClick={chat}>Only the message</Btn>}
         {share ? <Btn kind="primary" icon={<MessageCircle size={16} />} onClick={send}>Share PO</Btn>
-          : <Btn kind="primary" icon={<MessageCircle size={16} />} disabled={!copy && !error} onClick={open}>{copy || error ? 'Open WhatsApp' : 'Making the PO copy…'}</Btn>}
+          : <Btn kind="primary" icon={<MessageCircle size={16} />} busy={!copy && !error} onClick={open}>Open WhatsApp</Btn>}
       </div>
+      {!copy && !error && <p className="note working" role="status">Making the PO copy…</p>}
       {opened && onSent && <div className="share-done"><p>Did you send it? Then mark the PO as sent.</p><Btn onClick={onSent}>Mark as sent</Btn></div>}
       <CopyMaker o={o} onCopy={setCopy} onError={setError} />
     </PopUp>

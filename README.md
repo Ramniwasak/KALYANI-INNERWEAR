@@ -54,7 +54,9 @@ One design for every page, so that a new screen looks like the others. Use these
 - **Around the page** (`layout/`): the menu at the left (248 px, or 64 px with only icons; always icons below 1100 px), the top bar with the path, search (Ctrl + K), favourites, last pages and Profile, and the open pages as tabs. Below 800 px the menu moves to a bar at the bottom.
 - **A list** is always `components/DataTable.tsx`: search, sort, filter, columns, print, Excel, pages and a fixed head. `quick` gives buttons for one column above the list, `tick` lets the user choose lines to print or download. On a phone each line becomes a card.
 - **A form** is `FormView` with `Section` and `Field` from `components/kit.tsx`. `need` puts the red star; a check that returns the `key` of a field shows its message under that field. Cancel and Save stand at the bottom right, and a master with few fields opens in a small box.
-- **States**: `Status`, `Loading`, `Empty`, `Steps` and the short message at the bottom, all in `kit.tsx`. No button may be there without work behind it.
+- **States**: `Status`, `Empty`, `Steps`, `LoadError` (with Try again, and above the old list when only the refresh failed) and the short message at the bottom, all in `kit.tsx`. No button may be there without work behind it.
+- **Waiting**: no empty page and no "Loading" alone. `components/wait.tsx` has gray bars in the shape of what comes, and a `DataTable` whose `rows` are not there yet shows them by itself. A button that works gets `busy`. Nothing waits longer than the server needs.
+- **Movement**: only the two times and the one curve in `tokens.ts` (150 and 200 ms), only to show what came, went or was chosen, and by opacity and transform where it can be. Who asks the computer for less movement gets none.
 
 ## Masters
 
@@ -71,6 +73,7 @@ Open logins are kept in the memory of the server, so a restart asks everybody to
 ## Speed and protection
 
 - **Lists:** `api/masters` and `api/orders` send a `tag` with the list. The screens send it back as `?have=`, and get only `same` when nothing changed (`unless_same` in `backend/accounts/base.py`). MySQL adds up its tables for that, so a change in Workbench shows too. A list that uses one more table needs that table in its call.
+- **Lists stay in memory:** a page reads its list with `useLive` (`frontend/src/api/live.ts`). Opened again, it shows the list it had and asks the server in the background. What a save gives back goes in with `put`. Nothing of it is written on the disk of the browser, and it is forgotten at logout.
 - **Packed:** answers of the server go out as gzip. The files of the screens are packed once, in `laptop/build.sh` and the `Dockerfile`.
 - **Screens in parts:** a page is loaded when it is opened the first time (`part` in `frontend/src/components/lazy.tsx`). A new page goes into `frontend/src/app/pages.tsx` the same way.
 - **What the page may load:** only its own files, and it may send data only to its own server (`POLICY` in `frontend/vite.config.ts`). A library or picture from another address needs a line there.

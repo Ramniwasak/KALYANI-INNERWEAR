@@ -1,12 +1,14 @@
 import OutlinedInput from '@mui/material/OutlinedInput'
 import { Activity, createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
-import { onSaved } from '../api/store'
+import { forgetLive } from '../api/live'
+import { forgetMasters, onSaved } from '../api/store'
 import { Btn, Field } from '../components/kit'
+import { AppWait, TextWait } from '../components/wait'
 import { keepOnlyMine, leaveAll } from '../layout/workspace'
 import { setRights, type Rights } from '../navigation/modules'
 import { Brand } from './Brand'
-import { VendorHome } from './VendorHome'
+import { VendorHome, VendorWait } from './VendorHome'
 import { Otp } from './Otp'
 import { allowed, api, ApiError, forget, ON_WEB, onProblem, why, type Me, type OtpAsked, type Vendor } from './server'
 
@@ -19,6 +21,11 @@ export const usePerson = () => useContext(Who)!
 
 const CHECK_AGAIN = 60_000
 
+/** Who used this browser last, only as the kind of page, so that the right frame stands there while the server is asked. */
+const KIND = 'kalyani-frame'
+const kindOf = () => { try { return localStorage.getItem(KIND) } catch { return null } }
+const keepKind = (kind: 'office' | 'vendor' | '') => { try { if (kind) localStorage.setItem(KIND, kind); else localStorage.removeItem(KIND) } catch { /* then the login page stands there */ } }
+
 /**
  * The software opens only after the server has said who is logged in. There is no check in the browser itself:
  * when the server does not answer, nobody gets in. When a login ends, the pages are covered but kept, so typed work
@@ -30,13 +37,17 @@ export const Gate = ({ children }: { children: ReactNode }) => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const last = useRef(0)
+  const person = useRef('') // whose lists are in memory
+  const [kind] = useState(kindOf)
   const { pathname } = useLocation()
 
   const enter = useCallback((m: Me) => {
     last.current = Date.now()
     if (m.user) {
       const next = { user: m.user, admin: m.admin, rights: m.rights ?? {}, vendor: m.vendor }
+      if (person.current !== m.user) { person.current = m.user; forgetLive(); forgetMasters() }
       if (setRights(next)) keepOnlyMine()
+      keepKind(m.vendor ? 'vendor' : 'office')
       setMe(next); setState('in')
     } else { forget(); setState('login') }
   }, [])
@@ -67,16 +78,17 @@ export const Gate = ({ children }: { children: ReactNode }) => {
   const logout = async () => {
     if (!await leaveAll()) return
     try { await api('logout', 'POST', {}) } catch { /* the gate already shows why */ }
-    forget()
-    setMe(null)
+    forget(); keepKind('')
+    person.current = ''; setMe(null); forgetLive(); forgetMasters()
     setState(s => (s === 'in' ? 'login' : s))
   }
 
+  if (state === 'opening' && kind) return kind === 'vendor' ? <VendorWait /> : <AppWait />
   return <>
     {state !== 'in' && <main className="gate">
       <Brand />
       {state === 'login' ? <Login done={enter} /> : <section className="gate-box" aria-live="polite">
-        {state === 'opening' && <p>Opening…</p>}
+        {state === 'opening' && <TextWait lines={5} />}
         {state === 'connect' && <>
           <h1>Connect to this laptop</h1>
           <p>The login is checked on the laptop, so <b>Start Kalyani</b> must be running there.</p>
@@ -100,7 +112,7 @@ export const Gate = ({ children }: { children: ReactNode }) => {
           </ol>
         </>}
         {state === 'error' && <><h1>Something went wrong</h1><p>{error}</p></>}
-        {state !== 'opening' && <Btn kind="primary" onClick={again} disabled={busy}>{busy ? 'Connecting…' : state === 'connect' ? 'Connect' : 'Try again'}</Btn>}
+        {state !== 'opening' && <Btn kind="primary" onClick={again} busy={busy}>{state === 'connect' ? 'Connect' : 'Try again'}</Btn>}
       </section>}
     </main>}
     {me && <Activity key={me.user} mode={inside ? 'visible' : 'hidden'}><Who.Provider value={{ ...me, logout }}>{me.vendor ? <VendorHome vendor={me.vendor} logout={logout} /> : children}</Who.Provider></Activity>}
@@ -133,7 +145,7 @@ const Login = ({ done }: { done: (me: Me) => void }) => {
       <Field label="User name" hint="Vendor: your mobile number">{id => <OutlinedInput id={id} fullWidth autoFocus autoComplete="username" slotProps={{ input: plain }} value={user} onChange={e => setUser(e.target.value)} />}</Field>
       <Field label="Password">{id => <OutlinedInput id={id} fullWidth inputRef={secret} type={show ? 'text' : 'password'} autoComplete="current-password" slotProps={{ input: plain }} value={password} onChange={e => setPassword(e.target.value)}
         endAdornment={<button type="button" className="show-secret" aria-label="Show password" aria-pressed={show} onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button>} />}</Field>
-      <Btn type="submit" kind="primary" disabled={busy}>{busy ? 'Please wait…' : 'Login'}</Btn>
+      <Btn type="submit" kind="primary" busy={busy}>Login</Btn>
       <p className="hint">Forgot your password? Ask the admin for a new one. Vendor: ask Kalyani.</p>
     </form>
   )

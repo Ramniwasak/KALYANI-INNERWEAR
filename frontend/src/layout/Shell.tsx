@@ -12,9 +12,9 @@ import { Bell, ChevronDown, Clock, House, Layers, ListTodo, LogOut, Menu as Menu
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useFiles } from '../api/files'
-import { resetSample, useData } from '../api/store'
+import { resetSample, useData, useMasters } from '../api/store'
 import { WIDE } from '../app/tokens'
-import { Btn, PopUp, ToastBox } from '../components/kit'
+import { Btn, PopUp, ReadLine, ToastBox } from '../components/kit'
 import { usePerson } from '../login/Gate'
 import logo from '../login/logo.png'
 import { alertsOf } from '../modules/dashboard/alerts'
@@ -34,7 +34,8 @@ const GlobalSearch = ({ onDone, auto }: { onDone?: () => void; auto?: boolean })
   const go = useNavigate()
   const [text, setText] = useState('')
   const late = useDeferredValue(text)
-  const hits = useMemo(() => search(s, files, late), [s, files, late])
+  const ready = useMasters()
+  const hits = useMemo(() => search(s, files, late).filter(h => ready || h.group === 'Pages'), [s, files, late, ready])
   return (
     <Autocomplete<Hit, false, false, true> className="global-search" freeSolo clearOnBlur={false} options={hits} filterOptions={x => x} groupBy={h => h.group} getOptionLabel={h => (typeof h === 'string' ? h : h.text)} getOptionKey={h => (typeof h === 'string' ? h : h.group + h.to)}
       inputValue={text} value={null} autoHighlight onInputChange={(_, v, why) => { if (why !== 'reset') setText(v) }}
@@ -123,6 +124,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
 
   return (
     <div className="office">
+      <ReadLine />
       <button className="skip" onClick={() => main.current?.focus()}>Go to the page</button>
       <Sidebar now={now} wide={room && w.sideMenu} />
       <div className="work">

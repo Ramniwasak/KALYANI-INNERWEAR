@@ -16,6 +16,8 @@ export const tokens = {
   radius: '6px', 'radius-small': '4px', control: '36px', 'control-small': '28px', row: '42px',
   'side-width': '248px', 'rail-width': '64px', header: '56px',
   shadow: '0 1px 2px rgb(33 28 34 / .05)', 'shadow-up': '0 12px 32px rgb(33 28 34 / .18)',
+  // Motion: quick for a press or a tab, calm for what comes in or folds. Only opacity and transform move, where it can be.
+  quick: '150ms', calm: '200ms', ease: 'cubic-bezier(.2, 0, 0, 1)',
   // Type
   'text-small': '12.5px', text: '14px', 'text-section': '16px', 'text-title': '22px',
 } as const

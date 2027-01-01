@@ -1,12 +1,16 @@
 import OutlinedInput from '@mui/material/OutlinedInput'
 import { useEffect, useState, type FormEvent } from 'react'
 import { say } from '../api/store'
-import { Btn, Facts, Field, PopUp, ToastBox } from '../components/kit'
+import { Btn, Facts, Field, PopUp, ReadLine, ToastBox } from '../components/kit'
+import { OrdersWait } from '../components/wait'
 import { PriceList } from '../modules/vendor/PriceList'
 import { VendorOrders } from '../modules/vendor/VendorOrders'
 import { Brand } from './Brand'
 import logo from './logo.png'
 import { api, why, type Vendor } from './server'
+
+/** The frame of the vendor pages, until it is known that the login is still good. */
+export const VendorWait = () => <div className="vendor"><header className="vendor-bar"><img src={logo} width="442" height="198" alt="Kalyani" /></header><main><OrdersWait /></main></div>
 
 /** What a vendor sees after the login: the own orders. The own details and the password are behind a button. */
 export const VendorHome = ({ vendor, logout }: { vendor: Vendor; logout: () => void }) => {
@@ -20,14 +24,15 @@ export const VendorHome = ({ vendor, logout }: { vendor: Vendor; logout: () => v
   </main>
   return (
     <div className="vendor">
+      <ReadLine />
       <header className="vendor-bar"><img src={logo} width="442" height="198" alt="Kalyani" /><div className="vendor-who"><b>{vendor.name}</b>{vendor.person !== vendor.name && <small>{vendor.person}</small>}</div><Btn onClick={() => setOpen('details')}>My details</Btn><Btn onClick={logout}>Logout</Btn></header>
       {vendor.work === 'Raw material' && <nav className="vendor-tabs" aria-label="Pages">
           <button aria-current={tab === 'orders' ? 'page' : undefined} onClick={() => setTab('orders')}>Your orders</button>
           <button aria-current={tab === 'prices' ? 'page' : undefined} onClick={() => { setTab('prices'); setSeen(true) }}>Your prices</button>
         </nav>}
       <main>
-        <div hidden={tab !== 'orders'}><VendorOrders vendor={vendor} /></div>
-        {seen && <div hidden={tab !== 'prices'}><PriceList /></div>}
+        <div className="appear" hidden={tab !== 'orders'}><VendorOrders vendor={vendor} /></div>
+        {seen && <div className="appear" hidden={tab !== 'prices'}><PriceList /></div>}
       </main>
       {open === 'details' && <PopUp title="My details" onClose={() => setOpen(undefined)}>
         <Facts facts={[['Vendor', vendor.name], ['Vendor ID', vendor.id], ['You are', `${vendor.person} (${vendor.who})`], ['Work', vendor.work], ['Phone', vendor.phone], ['OTP goes to', vendor.email]]} />
@@ -63,7 +68,7 @@ const ChangePassword = ({ phone, onClose }: { phone: string; onClose: (saved: bo
       {box('old', 'Present password')}
       {box('new', 'New password', '8 letters or more, not only numbers.')}
       {box('same', 'New password again')}
-      <Btn type="submit" kind="primary" disabled={busy}>{busy ? 'Please wait…' : 'Save new password'}</Btn>
+      <Btn type="submit" kind="primary" busy={busy}>Save new password</Btn>
       <div className="otp-more"><Btn kind="quiet" onClick={() => onClose(false)}>Cancel</Btn><Btn kind="quiet" onClick={() => setShow(!show)}>{show ? 'Hide passwords' : 'Show passwords'}</Btn></div>
     </form>
   )

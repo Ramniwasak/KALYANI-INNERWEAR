@@ -1,12 +1,14 @@
 import { MessageCircle, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { lastCount, useKeepCount, useLive } from '../../api/live'
 import { say } from '../../api/store'
 import { DataTable } from '../../components/DataTable'
-import { Btn, FormView, Loading, Page, plural, PopUp, RowBtn, showNum, Status, Steps, useParam, type StepDef } from '../../components/kit'
+import { Btn, FormView, LoadError, Page, plural, PopUp, RowBtn, showNum, Status, Steps, useParam, type StepDef } from '../../components/kit'
 import { balanceOf, inParts, qtyByUnit, showMoney, withColour, type Po, type PoLists, type PoStatus, type VendorStatus } from '../../domain/po'
 import { usePerson } from '../../login/Gate'
-import { api, why, type Same } from '../../login/server'
+import { api, why } from '../../login/server'
+import { Bar, RecordWait, Waiting } from '../../components/wait'
 import { can } from '../../navigation/modules'
 import { PoForm } from './po-form'
 import { SharePo } from './po-share'
@@ -35,27 +37,12 @@ const DONE: Record<Step, string> = { approve: 'is approved', send: 'is marked as
 export const PurchaseOrders = () => {
   usePerson() // the buttons follow the rights of the person
   const [open, setOpen] = useParam('open')
-  const [data, setData] = useState<{ orders: Po[]; lists: PoLists | null; pricesWaiting: number }>()
-  const [error, setError] = useState('')
+  // A vendor answers at any time, so the status shows within a minute. Without a change only a few letters are sent
+  const { data, error, loading, reload, put } = useLive<{ orders: Po[]; lists: PoLists | null; pricesWaiting: number }>('orders', 60_000)
+  useKeepCount('prices', data?.pricesWaiting)
+  const [approving, setApproving] = useState(false)
   const [asking, setAsking] = useState<{ step: Step; o: Po }>()
   const [sharing, setSharing] = useState<'' | 'button' | 'approved'>('')
-  const tag = useRef('') // of the list on the screen
-  const load = useCallback(async () => {
-    try {
-      const got = await api<{ orders: Po[]; lists: PoLists | null; pricesWaiting: number; tag?: string } | Same>(`orders${tag.current && `?have=${tag.current}`}`)
-      if (!('same' in got)) { tag.current = got.tag ?? ''; setData(got) }
-      setError('')
-    } catch (e) { setError(why(e)) }
-  }, [])
-  // Runs again each time the page is looked at, so what others saved is there.
-  useEffect(() => {
-    load()
-    // A vendor answers at any time, so the status shows within a minute. Without a change only a few letters are sent
-    const again = () => { if (!document.hidden) load() }
-    const timer = setInterval(again, 60_000)
-    document.addEventListener('visibilitychange', again)
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', again) }
-  }, [load])
 
   const orders = data?.orders ?? [], lists = data?.lists
   const editing = open.startsWith('edit:') ? orders.find(o => o.id === open.slice(5)) : undefined
@@ -65,18 +52,23 @@ export const PurchaseOrders = () => {
     await api(`orders/${what}`, 'POST', { id: o.id, savedOn: o.savedOn })
     say(`${o.id} ${DONE[what]}`)
     if (what === 'delete') setOpen('')
-    await load()
+    await reload()
     if (what === 'approve') setSharing('approved') // the PO goes to the vendor at once
   }
-  const go = (o: Po, what: Step) => { if (ASK[what]) setAsking({ step: what, o }); else step(o, what).catch(e => { say(why(e), true); load() }) }
+  const go = async (o: Po, what: Step) => {
+    if (ASK[what]) return setAsking({ step: what, o })
+    setApproving(true)
+    try { await step(o, what) } catch (e) { say(why(e), true); reload() }
+    setApproving(false)
+  }
 
-  const newPo = <Btn kind="primary" icon={<Plus size={18} />} onClick={() => setOpen('new')}>New PO</Btn>
+  const newPo = <Btn kind="primary" disabled={!data} icon={<Plus size={18} />} onClick={() => setOpen('new')}>New PO</Btn>
   return (
-    <Page about="Make the PO here. An admin approves it, then it is sent to the vendor." action={may('add') && lists && newPo}>
-      {error && <p className="note bad" role="alert">{error}</p>}
+    <Page about="Make the PO here. An admin approves it, then it is sent to the vendor." action={may('add') && (!data || lists) && newPo}>
+      <LoadError error={error} old={!!data} loading={loading} retry={reload} />
+      {!data && !error && lastCount('prices') > 0 && <Waiting className="note"><Bar w="min(420px, 80%)" h={19} /></Waiting>}
       {!!data?.pricesWaiting && <p className="note">{plural(data.pricesWaiting, 'new vendor price waits', 'new vendor prices wait')} for your answer. <Link to="/vendor-price">Open Vendor prices</Link></p>}
-      {!data && !error && <Loading />}
-      {data && <DataTable tick quick="Status" first={may('add') && lists && newPo} name="Purchase order" rows={orders} id={o => o.id} empty="No PO yet." onOpen={o => setOpen(o.id)}
+      {(data || !error) && <DataTable tick quick="Status" first={may('add') && lists && newPo} name="Purchase order" rows={data?.orders} id={o => o.id} empty="No PO yet." onOpen={o => setOpen(o.id)}
         action={orders.some(o => mayUpdate(o) || mayDelete(o)) ? o => <>
           {mayUpdate(o) && <RowBtn label="Update" icon={<Pencil size={16} />} onClick={() => setOpen(`edit:${o.id}`)} />}
           {mayDelete(o) && <RowBtn short danger label="Delete" icon={<Trash2 size={16} />} onClick={() => go(o, 'delete')} />}
@@ -89,11 +81,12 @@ export const PurchaseOrders = () => {
           { label: 'Vendor status', filter: true, val: vendorText, cell: o => (vendorText(o) ? <Status tone={VENDOR_TONE[o.vendorStatus]}>{vendorText(o)}</Status> : null) },
           { label: 'User Name', filter: true, val: o => o.madeBy },
         ]} />}
-      {lists && (open === 'new' && may('add') || editing && mayUpdate(editing)) && <PoForm key={open} order={editing} orders={orders} lists={lists} onClose={() => setOpen('')} onDone={o => { tag.current = ''; setData(d => d && { ...d, orders: [o, ...d.orders.filter(x => x.id !== o.id)] }); setOpen(o.id); load() }} />}
+      {lists && (open === 'new' && may('add') || editing && mayUpdate(editing)) && <PoForm key={open} order={editing} orders={orders} lists={lists} onClose={() => setOpen('')} onDone={o => { put(d => ({ ...d, orders: [o, ...d.orders.filter(x => x.id !== o.id)] })); setOpen(o.id); reload() }} />}
+      {open && !data && !error && <FormView plain title={open === 'new' ? 'New Purchase order' : open.replace('edit:', '')} onClose={() => setOpen('')}><RecordWait /></FormView>}
       {current && <FormView plain title={current.id} onClose={() => setOpen('')} mark={<Status tone={TONE[current.status]}>{current.status}</Status>} action={<>
         <PrintPo o={current} />
         {mayUpdate(current) && <Btn icon={<Pencil size={16} />} onClick={() => setOpen(`edit:${current.id}`)}>Update</Btn>}
-        {may('admin') && current.status === 'Needs approval' && <Btn kind="primary" onClick={() => go(current, 'approve')}>Approve and send</Btn>}
+        {may('admin') && current.status === 'Needs approval' && <Btn kind="primary" busy={approving} onClick={() => go(current, 'approve')}>Approve and send</Btn>}
         {mayShare(current) && <Btn kind="primary" icon={<MessageCircle size={16} />} onClick={() => setSharing('button')}>Send to vendor</Btn>}
       </>}>
         <div className="record">
@@ -105,7 +98,7 @@ export const PurchaseOrders = () => {
             </section>
             {atVendor(current) && <VendorPart o={current} />}
             {(mayDelete(current) || may('update') && current.status === 'Approved' || may('admin')) && <section className="panel other-steps"><h2>Other steps</h2>
-              {may('update') && current.status === 'Approved' && <Btn onClick={() => go(current, 'send')}>Mark as sent</Btn>}
+              {may('update') && current.status === 'Approved' && <Btn busy={approving} onClick={() => go(current, 'send')}>Mark as sent</Btn>}
               {may('admin') && current.status !== 'Needs approval' && <Btn onClick={() => go(current, 'takeBack')}>Take back</Btn>}
               {may('admin') && (current.status === 'Needs approval' || current.status === 'Approved') && <Btn kind="danger" onClick={() => go(current, 'destroy')}>Destroy</Btn>}
               {mayDelete(current) && <Btn kind="danger" onClick={() => go(current, 'delete')}>Delete</Btn>}
@@ -113,7 +106,7 @@ export const PurchaseOrders = () => {
           </aside>
         </div>
       </FormView>}
-      {current && sharing && mayShare(current) && <SharePo o={current} phone={vendor?.phone ?? ''} email={vendor?.email ?? ''} auto={sharing === 'approved'} onMailed={load} onClose={() => setSharing('')}
+      {current && sharing && mayShare(current) && <SharePo o={current} phone={vendor?.phone ?? ''} email={vendor?.email ?? ''} auto={sharing === 'approved'} onMailed={reload} onClose={() => setSharing('')}
         onSent={may('update') && current.status === 'Approved' ? () => { setSharing(''); go(current, 'send') } : undefined} />}
       {asking && <Ask {...ASK[asking.step]!} id={asking.o.id} onClose={() => setAsking(undefined)} onYes={() => step(asking.o, asking.step)} />}
     </Page>
@@ -153,7 +146,7 @@ const Ask = ({ title, text, yes, id, onYes, onClose }: { title: string; text: st
     <PopUp title={`${title} ${id}?`} onClose={onClose}>
       <p>{text}</p>
       {error && <p className="note bad" role="alert">{error}</p>}
-      <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="danger" disabled={busy} onClick={go}>{busy ? 'Please wait…' : yes}</Btn></div>
+      <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="danger" busy={busy} onClick={go}>{yes}</Btn></div>
     </PopUp>
   )
 }
