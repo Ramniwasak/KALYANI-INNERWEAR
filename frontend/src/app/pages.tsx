@@ -22,6 +22,7 @@ const qc = () => import('../modules/quality/qc')
 const store = () => import('../modules/store')
 const files = () => import('../modules/reports/files')
 const users = () => import('../login/Users')
+const guide = () => import('../modules/guide/guide')
 
 const SentOut = part(packing, m => m.SentOut, <ListWait />)
 const StockTransfer = () => <Page about="Goods scanned out from WIP, and what the main godown received."><SentOut /></Page>
@@ -34,7 +35,7 @@ const SCREENS: Record<string, ComponentType> = {
   '/qc': part(qc, m => m.QC), '/approval': part(qc, m => m.Approval), '/rejected': part(qc, m => m.Rejected),
   '/store/gate': part(store, m => m.GateEntry), '/store/mr': part(store, m => m.MaterialReceipt), '/store/qc': part(store, m => m.QcCheck), '/store/rejected': part(store, m => m.QcRejected), '/store/stock': part(store, m => m.StockPage), '/store/ledger': part(store, m => m.StockLedger), '/store/issue': part(store, m => m.MaterialIssue), '/store/scan': part(store, m => m.ScanAtCutting), '/store/return': part(store, m => m.ProductionReturns),
   '/wip-stock': part(stock, m => m.WipStock), '/main-stock': part(stock, m => m.MainStock), '/dispatch-stock': part(stock, m => m.DispatchStock), '/stock-transfer': StockTransfer,
-  '/wip': part(packing, m => m.Wip), '/scan-out': part(packing, m => m.ScanOut), '/dispatched': FromFg, '/files': part(files, m => m.FilesPage), '/users': part(users, m => m.Users),
+  '/wip': part(packing, m => m.Wip), '/scan-out': part(packing, m => m.ScanOut), '/dispatched': FromFg, '/files': part(files, m => m.FilesPage), '/users': part(users, m => m.Users), '/guide': part(guide, m => m.GuidePage),
 }
 /** When the browser has nothing to do, it gets the pages of the menu, so that the first press on one does not wait. */
 export const prepare = () => {

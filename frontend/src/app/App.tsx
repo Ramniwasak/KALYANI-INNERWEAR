@@ -6,7 +6,7 @@ import { Shell } from '../layout/Shell'
 import { setDirty, useWorkspace } from '../layout/workspace'
 import { usePerson } from '../login/Gate'
 import { MasterPage } from '../modules/masters/masters'
-import { HOME, placeOf, PLACES, shown } from '../navigation/modules'
+import { GUIDE, HOME, placeOf, PLACES, shown } from '../navigation/modules'
 import { screenOf } from './pages'
 
 const ReportPage = part(() => import('../modules/reports/reports'), m => m.ReportPage)
@@ -18,7 +18,7 @@ const ReportOrHome = () => (placeOf(useLocation().pathname) ? <ReportPage /> : <
 
 const Screen = ({ location }: { location: Partial<Location> & { pathname: string } }) => {
   usePerson() // the pages follow the rights of the person
-  const paths = [...new Set(PLACES.map(p => p.page.path))].filter(p => !p.startsWith('/masters/') && !p.startsWith('/reports/'))
+  const paths = [...new Set([...PLACES, GUIDE].map(p => p.page.path))].filter(p => !p.startsWith('/masters/') && !p.startsWith('/reports/'))
   return <Routes location={location}>
     {paths.map(p => { const S = screenOf(p) ?? ToHome; return <Route key={p} path={p} element={<S />} /> })}
     <Route path="/masters/:key" element={<MasterPage />} />

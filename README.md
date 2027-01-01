@@ -57,6 +57,7 @@ One design for every page, so that a new screen looks like the others. Use these
 - **States**: `Status`, `Empty`, `Steps`, `LoadError` (with Try again, and above the old list when only the refresh failed) and the short message at the bottom, all in `kit.tsx`. No button may be there without work behind it.
 - **Waiting**: no empty page and no "Loading" alone. `components/wait.tsx` has gray bars in the shape of what comes, and a `DataTable` whose `rows` are not there yet shows them by itself. A button that works gets `busy`. Nothing waits longer than the server needs.
 - **Movement**: only the two times and the one curve in `tokens.ts` (150 and 200 ms), only to show what came, went or was chosen, and by opacity and transform where it can be. Who asks the computer for less movement gets none.
+- **Guide** (Profile > Guide, and a button in the vendor login): what each page does, in Hinglish, in `frontend/src/modules/guide/`. `office.ts` is for the office and `vendor.ts` for the vendors, who must not read anything about the office. A page that changes needs its topic changed too; a new page without a topic fails a test. No passwords and no real names in it.
 
 ## Masters
 

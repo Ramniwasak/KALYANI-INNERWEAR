@@ -148,10 +148,14 @@ export interface Place { main: MainTab; sub: SubTab; page: PageDef }
 export const placesOf = (modules: MainTab[]): Place[] => modules.flatMap(main => main.subs.flatMap(s => s.pages.map(p => ({ main, sub: s, page: p }))))
 export let PLACES = placesOf(MODULES)
 
+/** The guide opens from Profile. It is not in the menu and needs no right, so it is not in ALL_MODULES. */
+const guide: PageDef = { path: '/guide', name: 'Guide' }, guideTab: SubTab = { name: 'Guide', pages: [guide] }
+export const GUIDE: Place = { main: { name: 'Guide', subs: [guideTab] }, sub: guideTab, page: guide }
+
 /** A page can be listed under two tabs. The place it was last opened from is remembered here. */
 const chosen = new Map<string, Place>()
 export const choose = (place: Place) => { chosen.set(place.page.path, place) }
-export const placeOf = (path: string): Place | undefined => chosen.get(path) ?? PLACES.find(p => p.page.path === path)
+export const placeOf = (path: string): Place | undefined => chosen.get(path) ?? [...PLACES, GUIDE].find(p => p.page.path === path)
 /** Is this address, such as /lots?open=NK-1, one of the pages shown now? */
 export const shown = (to: string): boolean => !!placeOf(to.split('?')[0])
 /** The first page after login. */

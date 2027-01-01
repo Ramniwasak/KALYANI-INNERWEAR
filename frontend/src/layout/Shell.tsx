@@ -8,7 +8,7 @@ import MenuItem from '@mui/material/MenuItem'
 import OutlinedInput from '@mui/material/OutlinedInput'
 import Tooltip from '@mui/material/Tooltip'
 import useMediaQuery from '@mui/material/useMediaQuery'
-import { Bell, ChevronDown, Clock, House, Layers, ListTodo, LogOut, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, ScanBarcode, Search, Star, Users, X } from 'lucide-react'
+import { Bell, BookOpen, ChevronDown, Clock, House, Layers, ListTodo, LogOut, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, ScanBarcode, Search, Star, Users, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useFiles } from '../api/files'
@@ -66,6 +66,7 @@ const Profile = () => {
     </button>
     <Menu anchorEl={at} open={!!at} onClose={close} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }} slotProps={{ paper: { sx: { minWidth: 220 } } }}>
       <li className="profile-name" role="presentation"><b>{person.user}</b><small>{person.admin ? 'Main admin' : 'User'}</small></li>
+      <MenuItem component={Link} to="/guide" onClick={close}><BookOpen size={18} />Guide</MenuItem>
       {shown('/users') && <MenuItem component={Link} to="/users" onClick={close}><Users size={18} />Manage users</MenuItem>}
       {install && <MenuItem onClick={() => { install!.prompt(); install = null; close() }}>Install as an app</MenuItem>}
       {shown('/stitching') && <MenuItem component={Link} to="/vendor" onClick={close}>Vendor login</MenuItem>}
