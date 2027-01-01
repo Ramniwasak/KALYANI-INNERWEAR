@@ -80,7 +80,7 @@ export const OFFICE: Topic[] = [
       ['Warehouse', 'MR me bin na chunein to roll is warehouse me dikhta hai.'],
       ['Gst(%)', 'PO me apne aap aata hai. Wahan badal sakte hain.'],
     ],
-    know: ['Ek item dusre colour me pehle se ho to form batata hai. Sirf naye colour tick karein.', 'Update karte waqt wahi badlav baaki colour me bhi karne ka tick milta hai.'] },
+    know: ['Jo item kisi PO ya vendor price me hai uska **Unit** nahi badalta, warna 100 KG ban jayega 100 PCS. Dusre unit ke liye naya item banayein.', 'Ek item dusre colour me pehle se ho to form batata hai. Sirf naye colour tick karein.', 'Update karte waqt wahi badlav baaki colour me bhi karne ka tick milta hai.'] },
   { id: 'vendor', group: MASTERS, name: 'Vendor', path: '/masters/vendor', about: 'Vendor ki poori details, aur vendor ko login dene ki jagah.',
     steps: [
       '**Add new** dabayein. Pehla page: Name, Work, Phone, Gmail. Sab zaroori hain.',
@@ -140,6 +140,7 @@ export const OFFICE: Topic[] = [
       ['Update', 'Sirf jab tak PO Needs approval hai.'],
       ['Chat with vendor', 'Us PO ki apni chat, vendor ke saath.'],
       ['Documents', 'Us PO ke invoice, challan, photo wagairah.'],
+      ['History', 'Kisne kya kiya aur kya badla: purani aur nayi value, vendor ke jawab bhi.'],
       ['Send to vendor', 'Approved PO dobara Gmail ya WhatsApp par bhejna.'],
       ['Mark as sent', 'PO kisi aur tarah bheja ho to khud Sent karna.'],
       ['Take back', 'Sirf Admin. PO phir Needs approval ho jata hai aur badal sakta hai. Vendor ka jawab hat jata hai.'],
@@ -160,7 +161,7 @@ export const OFFICE: Topic[] = [
 
   { id: 'gate', group: STORE, name: 'Gate entry', path: '/store/gate', about: 'Maal gate par aate hi yahan likhein. Har delivery ki ek entry, jaise **GE/JAN27/0001**.',
     steps: ['**New Gate entry** dabayein aur PO chunein. Vendor aur item apne aap aate hain.', 'Vendor Challan No zaroori hai. Challan date, Vehicle No, Packages bhi likh sakte hain.', 'Har item ki **Challan Qty** likhein. Jo item nahi aaya use khali chhodein.', '**Save**, phir **Make MR**.'],
-    know: ['Vendor ne login me Dispatch likha ho to wo qty apne aap aati hai.', 'Sirf approved PO dikhte hain jinka maal pending hai. Jise vendor ne Reject kiya wo nahi dikhta.', 'Ek PO me ek challan number do baar nahi chalta.', 'MR banne ke baad entry nahi badalti. Pehle MR cancel karna hoga.'],
+    know: ['List me pichhle 12 mahine aur adhura kaam dikhta hai. Purana dekhne ke liye neeche **Show older**. Store ke baaki pages me bhi yahi hai.', 'Vendor ne login me Dispatch likha ho to wo qty apne aap aati hai.', 'Sirf approved PO dikhte hain jinka maal pending hai. Jise vendor ne Reject kiya wo nahi dikhta.', 'Ek PO me ek challan number do baar nahi chalta.', 'MR banne ke baad entry nahi badalti. Pehle MR cancel karna hoga.'],
     states: [['At gate', 'wait', 'Maal aaya, MR baaki.'], ['Received', 'plain', 'MR ho gaya, QC chal raha hai.'], ['Completed', 'good', 'QC bhi poora.'], ['Cancelled', 'bad', 'Radd, reason History me.']] },
   { id: 'mr', group: STORE, name: 'Material receipt (MR)', path: '/store/mr', about: 'Asli ginti. Yahin har roll ko apna **Roll ID** aur barcode milta hai.',
     steps: ['Upar gate par ruki delivery ke saamne **Make MR** dabayein.', 'Har roll alag line me likhein: Qty, Vendor Roll No, Bin. Naya roll: **Add roll**. Khula maal ek line me.', 'Ginti adhuri ho to **Save draft**. Draft se stock nahi badalta. Baad me **Go on counting**.', 'Poora hone par **Confirm receipt**. Maal QC me chala jata hai.', '**Print barcodes** se label nikalein aur roll par lagayein.'],

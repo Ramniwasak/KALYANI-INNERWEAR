@@ -25,6 +25,7 @@ from store.models import CANCELLED, Check, GateEntry, Receipt, Stock
 from .models import APPROVED, DESTROYED, SENT, TABLES, WAITING, PurchaseOrder, PurchaseOrderItem, VendorPrice
 from .prices import PAGE as PRICES
 from .prices import WAITS
+from .trail import changes, log, picture
 
 PAGE = '/po'
 MONTHS = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split()
@@ -40,6 +41,8 @@ STEPS = {
     'destroy': ([WAITING, APPROVED], DESTROYED, 'admin'),
     'takeBack': ([APPROVED, SENT, DESTROYED], WAITING, 'admin'),
 }
+#: Step -> how the history of the PO calls it
+WORDS = {'approve': 'Approved', 'send': 'Marked as sent', 'destroy': 'Destroyed', 'takeBack': 'Taken back'}
 
 
 def need(user, right):
@@ -132,6 +135,7 @@ def save(data, user):
     order = PurchaseOrder(made_by=user.get_username()) if fresh else find(data)
     if order.status != WAITING:
         raise Refused(f'{order.code} is {order.status}, so it cannot be changed. An admin can take it back first.')
+    before = None if fresh else picture(order)
     order.date = read_date(data.get('date'), 'Order Date', True)
     order.delivery = read_date(data.get('delivery'), 'Delivery Date')
     if order.delivery and order.delivery < order.date:
@@ -162,6 +166,7 @@ def save(data, user):
     for x in lines:
         x.order_id = order.code
     PurchaseOrderItem.objects.bulk_create(lines)
+    log(order.code, 'Made' if fresh else 'Changed', order.saved_by, f'Net Total {plain(order.netTotal)}' if fresh else changes(before, picture(order)), data.get('form') if fresh else None)
     return order.code
 
 
@@ -246,6 +251,7 @@ class OrderStepView(Base):
                 order.vendorStatus, order.vendorNote, order.vendorStatusBy, order.vendorStatusOn = '', '', '', None
                 order.lines.update(dispatched=0)
             order.save(force_update=True)
+            log(order.code, WORDS[step], order.saved_by)
             lifecycle.update(order.code, order.saved_by)
         return Response(orders_json(PurchaseOrder.objects.filter(code=order.code))[0])
 
@@ -289,6 +295,7 @@ Kalyani
             # Not when somebody changed the PO meanwhile, such as took it back
             PurchaseOrder.objects.filter(code=order.code, status=APPROVED, saved_on=order.saved_on).update(
                 status=SENT, saved_by=request.user.get_username(), saved_on=timezone.now())
+            log(order.code, 'Mailed to the vendor', request.user.get_username(), vendor.email)
         return Response({'sent': vendor.email})
 
 
@@ -301,5 +308,6 @@ class OrderDeleteView(Base):
             if order.status != WAITING or order.approved_on:
                 raise Refused(f'{order.code} was approved or destroyed, so its number must stay. It cannot be deleted.')
             forget_order(order.code)
+            log(order.code, 'Deleted', request.user.get_username(), f'{order.vendor_id}, Net Total {plain(order.netTotal)}')
             order.delete()
         return Response({})

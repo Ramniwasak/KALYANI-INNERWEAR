@@ -1,9 +1,10 @@
 """What all pages of the store share: the one place where stock changes, numbers, history and small checks."""
 import re
 from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from accounts.base import Refused
@@ -101,6 +102,25 @@ def past(value, name):
     if day > timezone.localdate():
         raise Refused(f'{name} is in the future')
     return day
+
+
+def after_receipt(day, stock):
+    """Nothing can be given out or back before it came."""
+    if day < stock.receipt.date:
+        raise Refused(f'{stock.code} came in with {stock.receipt_id} on {stock.receipt.date:%d-%m-%Y}. The date cannot be before that.')
+
+
+def since():
+    """The lists show one year, and what is not finished however old it is. So they stay fast when the years go by."""
+    return timezone.localdate() - timedelta(days=365)
+
+
+def newest(rows, first, recent, unfinished):
+    """The rows to show, and whether older ones are left out. `first` None: all rows."""
+    if first is None:
+        return rows, False
+    wanted = Q(**{f'{recent}__gte': first}) | unfinished
+    return rows.filter(wanted), rows.exclude(wanted).exists()
 
 
 def quantity(value, blank=False):

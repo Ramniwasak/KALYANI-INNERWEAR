@@ -9,7 +9,7 @@ from accounts.base import Refused
 from masters.models import Article, Bin, Vendor
 from masters.views import plain, stamp
 
-from .ledger import ZERO, find, find_all, item_json, items, next_code, past, quantity, reason_of, rows_of, words
+from .ledger import ZERO, after_receipt, find, find_all, item_json, items, newest, next_code, past, quantity, reason_of, rows_of, words
 from .models import (APPROVED, CANCELLED, COMPLETED, CUTTING, ISSUED, PLACES, QC_PENDING, REVERSED, TO_VENDOR, Check, Issue, IssueItem, Movement, ProductionReturn, Stock)
 from .receiving import bins_json, new_check, place_json, read_bin, settle, stop_checks
 
@@ -20,7 +20,7 @@ def rolls_json(rolls, known):
              **place_json(s, bins), 'received': plain(s.received), **{p: plain(getattr(s, p)) for p in PLACES}, 'savedOn': stamp(s.saved_on)} for s in rolls.select_related('receipt').order_by('receipt__date', Length('code'), 'code')]
 
 
-def stock_list(mine):
+def stock_list(mine, first=None):
     there = Q()
     for place in PLACES:
         there |= Q(**{f'{place}__gt': 0})
@@ -67,13 +67,14 @@ def issues_json(issues, known):
             for i in issues.prefetch_related('lines').order_by('-date', '-code')]
 
 
-def issue_list(mine):
+def issue_list(mine, first=None):
     known, lists = items(), None
     if 'add' in mine:
         lists = {'rolls': rolls_json(Stock.objects.filter(available__gt=0), known), 'newestFirst': [i.code for i in known.values() if i.lifoFifo == 'LIFO'],
                  'vendors': [{'id': name, 'name': name} for name in Vendor.objects.order_by('name').values_list('name', flat=True)],
                  'articles': list(Article.objects.exclude(active='Deactive').order_by('name').values_list('name', flat=True).distinct())}
-    return {'issues': issues_json(Issue.objects.all(), known), 'lists': lists}
+    issues, older = newest(Issue.objects.all(), first, 'date', Q(status=ISSUED))
+    return {'issues': issues_json(issues, known), 'lists': lists, 'older': older}
 
 
 def issue_what(issue):
@@ -99,7 +100,7 @@ def issue_save(work, data, mine):
     asked = {str(x.get('stock') or ''): x for x in given}
     if len(asked) != len(given):
         raise Refused('A roll is there two times')
-    stocks = {s.code: s for s in Stock.objects.filter(code__in=asked).select_related('item')}
+    stocks = {s.code: s for s in Stock.objects.filter(code__in=asked).select_related('item', 'receipt')}
     issue.code = next_code('MI', Issue, issue.date)
     issue.status = ISSUED if issue.to == CUTTING else COMPLETED  # a vendor does not scan here
     work.save(issue)
@@ -110,6 +111,7 @@ def issue_save(work, data, mine):
         qty = quantity(x.get('qty'))
         if not qty:
             raise Refused(f'{code}: the quantity must be more than 0')
+        after_receipt(issue.date, stock)
         line = IssueItem.objects.create(issue=issue, stock=stock, item=stock.item, qty=qty)
         work.move(stock, {'available': -qty}, issue_what(issue), issue.code, line.pk)
     work.log(issue.code, 'Issued', form=data.get('form'))
@@ -133,7 +135,7 @@ def issue_cancel(work, data, mine):
 
 # Scan at cutting
 
-def scan_list(mine):
+def scan_list(mine, first=None):
     known = items()
     lines = IssueItem.objects.filter(issue__to=CUTTING).exclude(issue__status=CANCELLED).select_related('issue')
     start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -163,15 +165,17 @@ def scan(work, data, mine):
 
 # Production return
 
-def return_list(mine):
+def return_list(mine, first=None):
     known = items()
-    issues = issues_json(Issue.objects.exclude(status=CANCELLED), known) if 'add' in mine else []
+    given, older = newest(Issue.objects.exclude(status=CANCELLED), first, 'date', Q(status=ISSUED))
+    issues = issues_json(given, known) if 'add' in mine else []
+    returns, more = newest(ProductionReturn.objects.select_related('issue', 'sent'), first, 'date', Q(status=QC_PENDING))
     for i in issues:  # only what production has, and did not give back yet
         i['lines'] = [x for x in i['lines'] if (i['to'] == TO_VENDOR or x['scannedOn']) and x['qty'] != x['returned']]
-    return {'issues': [i for i in issues if i['lines']],
+    return {'issues': [i for i in issues if i['lines']], 'older': older or more,
             'returns': [{'id': r.pk, 'code': r.code, 'date': r.date.isoformat(), 'issue': r.issue_id, 'from': r.issue.vendor_id or CUTTING, 'stock': r.stock_id, **item_json(known[r.sent.item_id]),
                          'qty': plain(r.qty), 'check': r.needsQc, 'reason': r.reason, 'status': r.status, 'madeBy': r.made_by, 'savedOn': stamp(r.saved_on)}
-                        for r in ProductionReturn.objects.select_related('issue', 'sent').order_by('-pk')]}
+                        for r in returns.order_by('-pk')]}
 
 
 WHAT = 'Production return'

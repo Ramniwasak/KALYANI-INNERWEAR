@@ -11,7 +11,7 @@ import { Documents } from '../chat/documents'
 import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, Trail, useFormKey, useStorePage, type Act } from './common'
 
 export const ProductionReturns = () => {
-  const { data, error, loading, reload, act, busy, may } = useStorePage<{ issues: Issue[]; returns: ProductionReturn[] }>('return')
+  const { data, error, loading, reload, act, busy, may, older } = useStorePage<{ issues: Issue[]; returns: ProductionReturn[] }>('return')
   const [open, setOpen] = useParam('open')
   const [cancelling, setCancelling] = useState(false)
   const groups = useMemo(() => data && grouped(data.returns), [data])
@@ -24,6 +24,7 @@ export const ProductionReturns = () => {
         { label: 'Return No', val: g => g.id }, { label: 'Date', val: g => g.rows[0].date, date: true }, { label: 'From', val: g => g.rows[0].from, filter: true }, { label: 'Issue No', val: g => g.rows[0].issue }, { label: 'Items', val: g => [...new Set(g.rows.map(itemName))].join(', ') },
         { label: 'Qty', num: true, val: g => qtyByUnit(g.rows) }, { label: 'Reason', val: g => g.rows[0].reason }, { label: 'Status', filter: true, order: ['QC pending', 'Completed', 'Cancelled'], val: g => g.rows[0].status, cell: g => <Mark status={g.rows[0].status} /> }, { label: 'Made by', val: g => g.rows[0].madeBy, filter: true },
       ]} />}
+      {older}
       {open === 'new' && data && may('add') && <ReturnForm issues={data.issues} act={act} busy={!!busy} onClose={() => setOpen('')} onDone={setOpen} />}
       {open && !data && !error && <FormView plain title="Production return" onClose={() => setOpen('')}><RecordWait /></FormView>}
       {current && first && <FormView plain title={current.id} mark={<Mark status={first.status} />} onClose={() => setOpen('')}>

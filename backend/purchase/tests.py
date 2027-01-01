@@ -196,3 +196,33 @@ class OrderTests(Orders):
             self.assertEqual(status, 200, answer)
         o = self.send('orders')[1]['orders'][0]
         self.assertEqual((o['vendor'], o['vendorName'], o['lines'][0]['itemName'], o['lines'][0]['article']), (self.raw, 'Fabrics New', 'Net new', 'KRISTEN 2'))
+
+    def test_history_says_who_changed_what(self):
+        o = self.make()
+        lines = self.order()['lines']
+        lines[1]['qty'] = '400'
+        o = self.send('orders', self.order(id=o['id'], savedOn=o['savedOn'], lines=lines))[1]
+        for step in ('approve', 'send', 'takeBack', 'destroy'):
+            o = self.step(o, step)[1]
+        history = self.send(f'store/history?id={o["id"]}')[1]['history']
+        self.assertEqual([h['what'] for h in history], ['Made', 'Changed', 'Approved', 'Marked as sent', 'Taken back', 'Destroyed'])
+        self.assertIn('Hook 333 PCS at 0.335, GST 12% to Hook 400 PCS at 0.335, GST 12%', history[1]['note'])
+        self.assertNotIn('Power net', history[1]['note'])
+        self.assertEqual({h['by'] for h in history}, {'boss'})
+
+    def test_a_form_that_is_sent_twice_makes_one_po(self):
+        o = self.make(form='one-form')
+        self.refused(f'saved already as {o["id"]}', self.send('orders', self.order(form='one-form')))
+        self.assertEqual(PurchaseOrder.objects.count(), 1)
+
+    def test_the_unit_of_a_bought_item_stays(self):
+        from masters.models import Item
+        o = self.make()
+        units = {u['name']: u['id'] for u in self.send('masters')[1]['masters']['unit']}
+        item = next(i for i in self.send('masters')[1]['masters']['item'] if i['id'] == self.net)
+        self.refused(f'the PO {o["id"]} has this item in KG', self.send('masters/item', {'rows': [item | {'unit': units['PCS']}]}))
+        self.assertEqual(self.send('masters/item', {'rows': [item | {'gsm': '200'}]})[0], 200)
+        self.assertEqual(Item.objects.get(code=self.net).unit_id, 'KG')
+        self.step(o, 'destroy')
+        item = next(i for i in self.send('masters')[1]['masters']['item'] if i['id'] == self.net)
+        self.assertEqual(self.send('masters/item', {'rows': [item | {'unit': units['PCS']}]})[0], 200)

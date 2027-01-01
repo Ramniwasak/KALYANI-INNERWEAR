@@ -17,7 +17,7 @@ import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, showWhen, Tra
 const goesTo = (i: Issue) => i.vendor || i.to
 
 export const MaterialIssue = () => {
-  const { data, error, loading, reload, act, busy, may } = useStorePage<{ issues: Issue[]; lists: IssueLists | null }>('issue')
+  const { data, error, loading, reload, act, busy, may, older } = useStorePage<{ issues: Issue[]; lists: IssueLists | null }>('issue')
   const [open, setOpen] = useParam('open')
   const [cancelling, setCancelling] = useState(false)
   const current = data?.issues.find(i => i.id === open), scanned = current?.lines.filter(l => l.scannedOn).length ?? 0
@@ -29,6 +29,7 @@ export const MaterialIssue = () => {
         { label: 'Issue No', val: i => i.id }, { label: 'Date', val: i => i.date, date: true }, { label: 'To', val: goesTo, filter: true }, { label: 'For Article', val: i => i.article, filter: true }, { label: 'Lot or order no', val: i => i.reference },
         { label: 'Items', val: i => [...new Set(i.lines.map(itemName))].join(', ') }, { label: 'Qty', num: true, val: i => qtyByUnit(i.lines) }, { label: 'Status', filter: true, order: ['Issued', 'Completed', 'Cancelled'], val: i => i.status, cell: i => <Mark status={i.status} /> }, { label: 'Made by', val: i => i.madeBy, filter: true },
       ]} />}
+      {older}
       {open === 'new' && data?.lists && may('add') && <IssueForm lists={data.lists} act={act} busy={!!busy} onClose={() => setOpen('')} onDone={setOpen} />}
       {open && !data && !error && <FormView plain title="Material issue" onClose={() => setOpen('')}><RecordWait /></FormView>}
       {current && <FormView plain title={current.id} mark={<Mark status={current.status} />} onClose={() => setOpen('')} action={<Btn icon={<Printer size={16} />} onClick={() => window.print()}>Print</Btn>}>

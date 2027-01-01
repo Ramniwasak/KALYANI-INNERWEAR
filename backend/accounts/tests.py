@@ -52,6 +52,13 @@ class LoginTests(TestCase):
         self.assertEqual(self.login('meena')[0], 429)
         self.assertEqual(self.login('boss')[0], 200)
 
+    def test_another_way_to_write_a_name_gives_no_new_tries(self):
+        """MySQL finds the same user for both names."""
+        for _ in range(8):
+            self.assertEqual(self.login('boss', 'wrong')[0], 400)
+        if User.objects.filter(username='böss').exists():
+            self.assertEqual(self.login('böss', 'wrong')[0], 429)
+
     def test_login_needs_csrf(self):
         strict = Client(enforce_csrf_checks=True)
         self.assertEqual(strict.post('/api/login', {'user': 'boss', 'password': GOOD}, content_type='application/json').status_code, 403)

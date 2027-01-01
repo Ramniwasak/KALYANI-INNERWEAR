@@ -13,6 +13,7 @@ import { Bar, RecordWait, Waiting } from '../../components/wait'
 import { can } from '../../navigation/modules'
 import { PoChatBtn } from '../chat/ChatPanel'
 import { Documents } from '../chat/documents'
+import { Trail } from '../store/common'
 import { PoForm } from './po-form'
 import { SharePo } from './po-share'
 import { PoSheet, PrintPo } from './po-sheet'
@@ -112,6 +113,7 @@ export const PurchaseOrders = () => {
               {may('admin') && (current.status === 'Needs approval' || current.status === 'Approved') && <Btn kind="danger" onClick={() => go(current, 'destroy')}>Destroy</Btn>}
               {mayDelete(current) && <Btn kind="danger" onClick={() => go(current, 'delete')}>Delete</Btn>}
             </section>}
+            <Trail id={current.id} at={`${current.savedOn} ${current.vendorStatusOn}`} />
           </aside>
         </div>
       </FormView>}

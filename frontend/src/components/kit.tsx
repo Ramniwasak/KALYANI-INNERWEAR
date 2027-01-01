@@ -25,7 +25,7 @@ export const showDate = (iso: string | undefined | null): string => {
   const [y, m, d] = iso.split('-')
   return `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`
 }
-export const showNum = (n: number): string => n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+export const showNum = (n: number): string => n.toLocaleString('en-IN', { maximumFractionDigits: 3 })
 export const plural = (n: number, one: string, many = `${one}s`): string => `${showNum(n)} ${n === 1 ? one : many}`
 
 /** One word in the page address, such as ?open=NK-00001. */

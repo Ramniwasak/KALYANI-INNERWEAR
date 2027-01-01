@@ -90,7 +90,7 @@ A row that another master uses cannot be deleted. A deleted number can be given 
 
 ## Purchase order
 
-`backend/purchase/` has the server part, `frontend/src/modules/purchase/po*.tsx` the screens. `purchase_orders` has one line for each PO, `purchase_order_items` one for each item on it. Numbers look like DEC26/0001 and start again each month. Needs approval, Approved, Sent or Destroyed: a PO can be changed only while it needs approval, and only an admin of the page approves, destroys or takes back. An approved PO is in the vendor login at once. "Mark as sent" sends no mail. Vendor and item follow a new name in their master; the other details of the item are copied into the PO and stay as they were. Money is counted in whole paisa, the same way in `purchase/views.py` and `domain/po.ts`; both tests use the same numbers.
+`backend/purchase/` has the server part, `frontend/src/modules/purchase/po*.tsx` the screens. `purchase_orders` has one line for each PO, `purchase_order_items` one for each item on it. Numbers look like DEC26/0001 and start again each month. Needs approval, Approved, Sent or Destroyed: a PO can be changed only while it needs approval, and only an admin of the page approves, destroys or takes back. An approved PO is in the vendor login at once. "Mark as sent" sends no mail. Vendor and item follow a new name in their master; the other details of the item are copied into the PO and stay as they were. Each step, each change with its old and new values, and each answer of the vendor goes into `store_history`. A vendor cannot reject a PO after its material came to the gate. The unit of an item stays as it is while a PO or a vendor price uses it, or 100 KG would become 100 PCS. Money is counted in whole paisa, the same way in `purchase/views.py` and `domain/po.ts`; both tests use the same numbers.
 
 An approved PO goes to the vendor by Gmail and on WhatsApp (`po-share.tsx`). Right after the approval the box opens and the mail goes by itself, from the Gmail set in Manage users, with the PO as a PDF. A mail that went out marks the PO as Sent. Later, Send to vendor opens the same box. WhatsApp is the one of the person who uses the software. A `wa.me` link opens the vendor's chat and can carry only text, so the copy goes along in another way: on a phone the share menu gets a PDF, on a computer a picture of the PO is copied, to paste with Ctrl + V. A PO longer than a page is saved as a PDF to attach. `po-copy.ts` draws both in the browser from the sheet that is also printed. The software cannot see whether it was sent.
 
@@ -114,7 +114,7 @@ PO > Gate entry > MR > QC check > Stock > Material issue > Scan at cutting > Pro
 | `supplier_returns` | Rejected material: a debit note, or kept at a new price |
 | `material_issues`, `material_issue_items` | What went to cutting or to a vendor, and when cutting scanned it |
 | `production_returns` | What came back, into the same roll |
-| `store_history` | Who did what with a document, and the reason |
+| `store_history` | Who did what with a document, and the reason. The history of the POs is here too (`purchase/trail.py`) |
 
 Rules for changes here:
 
@@ -122,7 +122,9 @@ Rules for changes here:
 - Only `available` can be issued. It comes from an approved QC, or from the MR itself for an item whose "QC Req." is No.
 - Nothing is deleted. A cancelled document writes the opposite movements and needs a reason. It is refused when a later step already used the quantity.
 - Received, pending, accepted, rejected and hold of a PO are worked out (`progress`), never saved. A debit note does not make the PO pending again.
-- A form sends one `form` key, so a double click saves it once. `savedOn` refuses a change to a document that somebody else changed meanwhile.
+- A form sends one `form` key, so a double click saves it once, also when the answer got lost on the way. A new PO does the same.
+- The lists show one year and all that is not finished (`newest` in `ledger.py`). `?all=1`, the button Show older, gives the rest. With 30,000 rolls this keeps a page near one second.
+- Nothing is given out or sent back with a date before its MR. `savedOn` refuses a change to a document that somebody else changed meanwhile.
 - Rights: Delete means cancel. Admin means approve, undo a QC approval, and receive more than the PO has pending.
 
 Not built yet: a way to enter the stock that was in the godown before this software.

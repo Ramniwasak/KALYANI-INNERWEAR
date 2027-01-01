@@ -18,7 +18,8 @@ export const Mark = ({ status }: { status: string }) => <Status tone={TONES[stat
 /** The list of one page of the store, and its steps. Somebody else may work at the same time, so it is asked again every 20 seconds. */
 export const useStorePage = <T,>(page: string) => {
   usePerson() // the buttons follow the rights of the person
-  const live = useLive<T>(`store/${page}`, 20_000)
+  const [all, setAll] = useState(false)
+  const live = useLive<T & { older?: boolean }>(`store/${page}${all ? '?all=1' : ''}`, 20_000)
   const [busy, setBusy] = useState('')
   const running = useRef(false)
   /** Gives the number of the document, or nothing when the server refused it. */
@@ -32,7 +33,9 @@ export const useStorePage = <T,>(page: string) => {
       return id
     } catch (e) { say(why(e), true); live.reload(); return '' } finally { running.current = false; setBusy('') }
   }
-  return { ...live, busy, act, may: (right: Right) => can(`/store/${page}`, right) }
+  /** The server leaves out what was finished more than a year ago, so the list opens fast. */
+  const older = live.data?.older ? <p className="hint">Only the last 12 months, and all that is not finished. <Btn kind="quiet" onClick={() => setAll(true)}>Show older</Btn></p> : null
+  return { ...live, older, busy, act, may: (right: Right) => can(`/store/${page}`, right) }
 }
 export type Act = ReturnType<typeof useStorePage>['act']
 
@@ -55,7 +58,7 @@ export const Trail = ({ id, at }: { id: string; at: string }) => {
     return () => { here = false }
   }, [id, at])
   return <section className="panel trail"><h2>History</h2>
-    {error ? <p className="bad-text">{error}</p> : !list ? <TextWait lines={2} /> : !list.length ? <p className="hint">Nothing was done yet.</p> : <ol>{list.map((h, n) => <li key={n}><b>{h.what}</b><small>{h.by}, {when(h.on)}</small>{h.note && <small>{h.note}</small>}</li>)}</ol>}
+    {error ? <p className="bad-text">{error}</p> : !list ? <TextWait lines={2} /> : !list.length ? <p className="hint">No history was kept yet.</p> : <ol>{list.map((h, n) => <li key={n}><b>{h.what}</b><small>{h.by}, {when(h.on)}</small>{h.note && <small>{h.note}</small>}</li>)}</ol>}
   </section>
 }
 

@@ -1,5 +1,5 @@
 """Gate entry and MR (material receipt). The vendor, the PO and the items come from the PO, the MR takes them from the gate."""
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.db.models.functions import Length
 
 from accounts.base import Refused
@@ -7,7 +7,7 @@ from masters.models import Bin, Item
 from masters.views import plain, stamp
 from purchase.models import PurchaseOrderItem
 
-from .ledger import ZERO, find, item_json, items, next_code, open_orders, past, progress, quantity, read_date, reason_of, rows_of, stock_codes, words
+from .ledger import ZERO, find, item_json, items, newest, next_code, open_orders, past, progress, quantity, read_date, reason_of, rows_of, stock_codes, words
 from .models import (APPROVED, AT_GATE, CANCELLED, COMPLETED, DRAFT, PARTLY, PENDING, QC_PENDING, RECEIVED, REVERSED, SUBMITTED, Check, GateEntry, GateEntryItem,
                      ProductionReturn, Receipt, Stock)
 
@@ -22,7 +22,8 @@ def live(model):
 
 def orders_json():
     """POs that still wait for material, with what each line waits for."""
-    orders = list(open_orders().prefetch_related(Prefetch('lines', PurchaseOrderItem.objects.order_by('line'))))
+    # One that is completed waits for nothing. Without them the list stays short when the years go by
+    orders = list(open_orders().filter(completed_on=None).prefetch_related(Prefetch('lines', PurchaseOrderItem.objects.order_by('line'))))
     codes = [o.code for o in orders]
     came, known = progress(codes), items()
     at_gate = {}  # came to the gate before, counted or not
@@ -47,8 +48,12 @@ def entries_json(entries, known):
             for e in entries.prefetch_related('lines').order_by('-date', '-code')]
 
 
-def gate_list(mine):
-    return {'entries': entries_json(GateEntry.objects.all(), items()), 'orders': orders_json() if {'add', 'update'} & set(mine) else None}
+FINISHED = (COMPLETED, CANCELLED)
+
+
+def gate_list(mine, first=None):
+    entries, older = newest(GateEntry.objects.all(), first, 'date', ~Q(status__in=FINISHED))
+    return {'entries': entries_json(entries, items()), 'older': older, 'orders': orders_json() if {'add', 'update'} & set(mine) else None}
 
 
 def gate_save(work, data, mine):
@@ -131,12 +136,14 @@ def read_bin(value):
     return found
 
 
-def mr_list(mine):
+def mr_list(mine, first=None):
     known, writes = items(), bool({'add', 'update'} & set(mine))
     bins = {b.code: b for b in Bin.objects.all()}
-    receipts = Receipt.objects.select_related('entry').prefetch_related('entry__lines', Prefetch('rolls', Stock.objects.order_by(Length('code'), 'code')))
+    found, older = newest(Receipt.objects.all(), first, 'date', ~Q(status__in=FINISHED))
+    receipts = found.select_related('entry').prefetch_related('entry__lines', Prefetch('rolls', Stock.objects.order_by(Length('code'), 'code')))
     wait = entries_json(GateEntry.objects.filter(status=AT_GATE), known) if writes else []
     return {
+        'older': older,
         'receipts': [{'id': r.code, 'date': r.date.isoformat(), 'entry': r.entry_id, 'challanNo': r.entry.challanNo, 'order': r.order_id, 'vendor': r.vendor_id, 'remarks': r.remarks, 'status': r.status,
                       'madeBy': r.made_by, 'savedOn': stamp(r.saved_on), 'draft': r.draft if r.status == DRAFT else [],
                       'lines': [{**item_json(known[x.item_id]), 'line': x.line, 'qty': plain(x.qty)} for x in sorted(r.entry.lines.all(), key=lambda x: x.line)],
@@ -146,8 +153,10 @@ def mr_list(mine):
 
 
 def pending_lines():
-    came = progress()
-    for x in PurchaseOrderItem.objects.filter(order__in=open_orders()):
+    """Of the POs with a delivery that still has to be counted."""
+    orders = list(GateEntry.objects.filter(status=AT_GATE).values_list('order', flat=True).distinct())
+    came = progress(orders)
+    for x in PurchaseOrderItem.objects.filter(order__in=open_orders().filter(code__in=orders)):
         yield x.order_id, x.line, plain(x.qty - came[x.order_id, x.line]['received'])
 
 

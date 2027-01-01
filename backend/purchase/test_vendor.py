@@ -106,6 +106,20 @@ class VendorOrderTests(VendorOrders):
         self.go(again, 'accept')
         self.assertEqual(PurchaseOrder.objects.get().vendorStatus, 'Accept')
 
+    def test_no_reject_after_the_material_came(self):
+        o = self.sent()
+        entry = {'order': o['id'], 'date': o['date'], 'challanNo': '1', 'lines': [{'line': 1, 'qty': '5'}]}
+        self.assertEqual(self.send('store/gate/save', entry)[0], 200)
+        self.refused('came to Kalyani already', self.do('reject', o, note='No yarn'))
+        self.assertEqual(self.go(o, 'accept', 'process')['vendorStatus'], 'Process')
+
+    def test_the_answers_are_in_the_history(self):
+        o = self.go(self.sent(), 'accept', 'process')
+        self.do('dispatch', o, lines=[{'line': 1, 'dispatched': '0', 'qty': '20'}])
+        history = self.send(f'store/history?id={o["id"]}')[1]['history']
+        self.assertEqual([h['what'] for h in history[-3:]], ['Vendor: Accept', 'Vendor: Process', 'Vendor: Dispatch'])
+        self.assertEqual((history[-1]['note'], history[-1]['by']), ('Power net 20 KG', 'Fabrics Ltd (Fabrics Ltd)'))
+
     def test_csrf_is_needed(self):
         strict = Client(enforce_csrf_checks=True)
         strict.cookies['sessionid'] = self.vendor.cookies['sessionid'].value
