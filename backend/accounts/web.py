@@ -56,7 +56,7 @@ class SafeAnswers:
 
 SMALL = 64 * 1024
 #: Certificates and PO copies come here. These calls check the login before they read anything.
-BIG = ('/api/masters', '/api/orders', '/api/store')
+BIG = ('/api/masters', '/api/orders', '/api/store', '/api/chat/documents')
 
 
 class SmallRequests:

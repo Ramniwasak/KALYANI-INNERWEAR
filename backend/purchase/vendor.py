@@ -78,6 +78,7 @@ class MyOrderStepView(Base):
     permission_classes = [IsVendor]
 
     def post(self, request, step):
+        from chat import lifecycle
         if step not in STEPS:
             raise Refused('There is no such step', 404)
         start, end = STEPS[step]
@@ -96,4 +97,6 @@ class MyOrderStepView(Base):
             order.vendorStatus, order.vendorStatusOn = end, timezone.now()
             order.vendorStatusBy = request.person.name
             order.save(update_fields=['vendorStatus', 'vendorNote', 'vendorStatusOn', 'vendorStatusBy'])
+            if step == 'reject':
+                lifecycle.update(order.code, request.person.name)
         return Response(to_json(mine(request.vendor).filter(code=order.code))[0])

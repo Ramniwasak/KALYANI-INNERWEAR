@@ -50,17 +50,27 @@ export const api = async <T>(path: string, method = 'GET', body?: unknown): Prom
   try { return await ask<T>(path, method) } finally { count(-1) }
 }
 
+const call = (path: string, more: RequestInit) => fetch(`${SERVER}/api/${path}`, {
+  ...more, headers: { 'Content-Type': 'application/json', ...who() },
+  // Browsers let a web page reach a program on the same computer only when it says so.
+  ...(ON_WEB && { targetAddressSpace: 'loopback', credentials: 'omit' }),
+})
+/** The line over which new messages come (api/chat.ts). It stays open, so a break of it is no problem to tell the gate. */
+export const openLine = (signal: AbortSignal) => call('chat/live', { signal })
+/** A file, as it is. Needs the login as every other call. */
+export const getFile = async (path: string): Promise<Blob> => {
+  const res = await call(path, {})
+  if (res.ok) return res.blob()
+  throw new ApiError((await res.json().catch(() => ({}))).message || 'The file could not be opened.', res.status)
+}
+
 const ask = async <T>(path: string, method: string, body?: unknown): Promise<T> => {
   let res: Response
   try {
-    res = await fetch(`${SERVER}/api/${path}`, {
-      method, headers: { 'Content-Type': 'application/json', ...who() }, body: body === undefined ? undefined : JSON.stringify(body),
-      // Browsers let a web page reach a program on the same computer only when it says so.
-      ...(ON_WEB && { targetAddressSpace: 'loopback', credentials: 'omit' }),
-    })
+    res = await call(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
   } catch {
     const e = new ApiError('The software on the laptop does not answer.', 0)
-    problem(e)
+    if (!path.startsWith('chat/')) problem(e) // a chat says itself that it waits, so a short break does not cover the whole page
     throw e
   }
   const key = res.headers.get('X-Login')

@@ -17,6 +17,7 @@ import { WIDE } from '../app/tokens'
 import { Btn, PopUp, ReadLine, ToastBox } from '../components/kit'
 import { usePerson } from '../login/Gate'
 import logo from '../login/logo.png'
+import { ChatButton, ChatPanel } from '../modules/chat/ChatPanel'
 import { alertsOf } from '../modules/dashboard/alerts'
 import { choose, HOME, placeOf, PLACES, shown, TASKS, type Place } from '../navigation/modules'
 import { search, type Hit } from './search'
@@ -138,6 +139,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
             <span className="desk-only"><LinkMenu label="Favourites" icon={<Star size={20} />} paths={w.favourites} empty="Press the star on a page to keep it here" /></span>
             <span className="desk-only"><LinkMenu label="Recent pages" icon={<Clock size={20} />} paths={w.recent} empty="No page opened yet" /></span>
             {shown('/notifications') && <Tooltip title="Notifications"><IconButton component={Link} to="/notifications" aria-label={`Notifications, ${alerts.length}`}><Badge badgeContent={alerts.length} color="error"><Bell size={20} /></Badge></IconButton></Tooltip>}
+            <ChatButton />
             <Profile />
           </div>
         </header>
@@ -161,6 +163,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
       </Drawer>
       {finding && <PopUp title="Search" onClose={() => setFinding(false)}><GlobalSearch auto onDone={() => setFinding(false)} /></PopUp>}
       {question && <PopUp title={question.title} onClose={() => question.answer(false)}><p>{question.text}</p><div className="form-end"><Btn onClick={() => question.answer(false)}>{question.no}</Btn><Btn kind="danger" onClick={() => question.answer(true)}>{question.yes}</Btn></div></PopUp>}
+      <ChatPanel />
       <ToastBox />
     </div>
   )

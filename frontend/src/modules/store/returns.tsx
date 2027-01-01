@@ -7,6 +7,7 @@ import { RecordWait } from '../../components/wait'
 import { today } from '../../domain/actions'
 import { qtyByUnit } from '../../domain/po'
 import { clean, grouped, itemName, lastSaved, type Issue, type ProductionReturn } from '../../domain/store'
+import { Documents } from '../chat/documents'
 import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, Trail, useFormKey, useStorePage, type Act } from './common'
 
 export const ProductionReturns = () => {
@@ -26,7 +27,7 @@ export const ProductionReturns = () => {
       {open === 'new' && data && may('add') && <ReturnForm issues={data.issues} act={act} busy={!!busy} onClose={() => setOpen('')} onDone={setOpen} />}
       {open && !data && !error && <FormView plain title="Production return" onClose={() => setOpen('')}><RecordWait /></FormView>}
       {current && first && <FormView plain title={current.id} mark={<Mark status={first.status} />} onClose={() => setOpen('')}>
-        <Record side={<><Trail id={current.id} at={lastSaved(current.rows)} />{first.status !== 'Cancelled' && may('delete') && <Other><CancelBtn onClick={() => setCancelling(true)} /></Other>}</>}><div className="panel">
+        <Record side={<><Documents page="return" code={current.id} /><Trail id={current.id} at={lastSaved(current.rows)} />{first.status !== 'Cancelled' && may('delete') && <Other><CancelBtn onClick={() => setCancelling(true)} /></Other>}</>}><div className="panel">
           <Facts facts={[['From', first.from], ['Issue No', first.issue], ['Date', showDate(first.date)], ['Reason', first.reason], ['QC check', first.check ? 'Yes' : 'No'], ['Made by', first.madeBy]]} />
           <Table rows={current.rows} id={r => String(r.id)} empty="" cols={[{ label: 'Roll ID', cell: r => <b>{r.stock}</b> }, { label: 'Item', cell: r => <ItemCell i={r} /> }, { label: 'Qty', num: true, cell: r => <Qty n={r.qty} unit={r.unit} /> }]} />
         </div></Record>

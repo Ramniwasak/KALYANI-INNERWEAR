@@ -12,6 +12,9 @@ MAIL_FILE = Path(os.environ['KALYANI_DATA']) / 'mail.json' if 'KALYANI_DATA' in 
 # Where the program for the link for other devices is kept, see accounts/outside.py
 OUTSIDE_FOLDER = MAIL_FILE.parent / 'link'
 VENDOR_FILES = MAIL_FILE.parent / 'vendor-files' if 'KALYANI_DATA' in os.environ else BASE_DIR.parent / 'vendor-files.local'
+# The chats, see chat/files.py and chat/lifecycle.py
+DOCUMENT_FILES = MAIL_FILE.parent / 'documents' if 'KALYANI_DATA' in os.environ else BASE_DIR.parent / 'documents.local'
+CHAT_SETTINGS = MAIL_FILE.parent / 'chat.json' if 'KALYANI_DATA' in os.environ else BASE_DIR.parent / 'chat.local'
 EMAIL_BACKEND = 'accounts.mail.Gmail'
 SECRET_KEY = os.environ.get('SECRET_KEY') or ('only-for-my-own-computer' if DEBUG else '')
 # The https page that may use this server from another address (the screens on GitHub Pages). Empty: none.
@@ -34,6 +37,7 @@ INSTALLED_APPS = [
     'masters',
     'purchase',
     'store',
+    'chat',
 ]
 MIDDLEWARE = [
     'accounts.views.Health',
@@ -42,6 +46,7 @@ MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.middleware.gzip.GZipMiddleware',  # after WhiteNoise: the files in assets/ are packed already
+    'chat.report.Count',
     'accounts.web.WebPage',
     'accounts.web.SmallRequests',
     'django.contrib.sessions.middleware.SessionMiddleware',

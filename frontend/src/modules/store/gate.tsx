@@ -10,6 +10,7 @@ import { today } from '../../domain/actions'
 import { qtyByUnit } from '../../domain/po'
 import { itemName, showQty, type Gate, type OpenPo } from '../../domain/store'
 import { can } from '../../navigation/modules'
+import { Documents } from '../chat/documents'
 import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, Trail, useFormKey, useStorePage, type Act } from './common'
 
 const MakeMr = ({ id }: { id: string }) => (can('/store/mr', 'add') ? <Button component={Link} variant="contained" to={`/store/mr?open=new:${encodeURIComponent(id)}`}>Make MR</Button> : null)
@@ -39,6 +40,7 @@ export const GateEntry = () => {
         <Record side={<>
           <section className="panel"><h2>Progress</h2><Steps steps={current.status === 'Cancelled' ? [{ name: 'Cancelled', state: 'bad' }] : [
             { name: 'At gate', state: 'done', more: `by ${current.madeBy}` }, { name: 'Received (MR)', state: current.status === 'At gate' ? 'next' : 'done', more: current.mr }, { name: 'QC completed', state: current.status === 'Completed' ? 'done' : current.status === 'Received' ? 'next' : 'later' }]} /></section>
+          <Documents page="gate" code={current.id} />
           <Trail id={current.id} at={current.savedOn} />
           {free(current) && may('delete') && <Other><CancelBtn onClick={() => setCancelling(true)} /></Other>}
         </>}>

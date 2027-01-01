@@ -183,18 +183,21 @@ def main():
         return
     prepare()
     first_user()
-    from waitress import serve
     from server.wsgi import application
     print(f'\nKalyani is running: {URL}\nFrom the web, on this laptop: {WEB_PAGE}\nKeep this window open. Close it to stop the software.')
     from accounts.outside import tunnel
+    from chat import cleanup
+    from chat.live import serve
+    cleanup.start()
     link = tunnel.resume()
     if link:
         print(f'For others, in a moment: https://{link}')
     threading.Timer(1.5, webbrowser.open, [URL]).start()
     # The link for other devices (accounts/outside.py) comes from this computer too. It says that it was https outside, and
     # from which address, so that wrong passwords can be counted for each place
+    # One browser is one open line for the chat. Windows allows 512 in all
     serve(application, host='127.0.0.1', port=8770, threads=8, trusted_proxy='127.0.0.1', trusted_proxy_headers={'x-forwarded-proto', 'x-forwarded-for'},
-          max_request_body_size=32 * 1024 * 1024, ident=None)
+          max_request_body_size=32 * 1024 * 1024, connection_limit=450, ident=None).run()
 
 
 try:

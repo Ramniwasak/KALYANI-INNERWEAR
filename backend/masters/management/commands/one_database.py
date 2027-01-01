@@ -15,6 +15,7 @@ from django.db import connection, models, transaction
 from django.utils import timezone
 
 from accounts.models import UserRight
+from chat.models import TABLES as CHAT
 from masters.models import MASTERS
 from purchase.models import TABLES
 from store.models import TABLES as STORE
@@ -126,7 +127,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, second, backups, **options):
         User = get_user_model()
-        ours = {m._meta.db_table for m in [User, UserRight, *MASTERS.values(), *TABLES, *STORE]}
+        ours = {m._meta.db_table for m in [User, UserRight, *MASTERS.values(), *TABLES, *STORE, *CHAT]}
         here = connection.settings_dict['NAME']
         with connection.cursor() as cursor:
             connection.ensure_connection()

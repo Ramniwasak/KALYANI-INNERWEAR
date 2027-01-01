@@ -227,6 +227,7 @@ class OrdersView(Base):
 
 class OrderStepView(Base):
     def post(self, request, step):
+        from chat import lifecycle  # the chats are built on the PO, so they cannot be read before this file
         if step not in STEPS:
             raise Refused('There is no such step', 404)
         start, end, right = STEPS[step]
@@ -245,6 +246,7 @@ class OrderStepView(Base):
                 order.vendorStatus, order.vendorNote, order.vendorStatusBy, order.vendorStatusOn = '', '', '', None
                 order.lines.update(dispatched=0)
             order.save(force_update=True)
+            lifecycle.update(order.code, order.saved_by)
         return Response(orders_json(PurchaseOrder.objects.filter(code=order.code))[0])
 
 
@@ -292,10 +294,12 @@ Kalyani
 
 class OrderDeleteView(Base):
     def post(self, request):
+        from chat.views import forget_order
         need(request.user, 'delete')
         with ONE, transaction.atomic():
             order = find(request.data)
             if order.status != WAITING or order.approved_on:
                 raise Refused(f'{order.code} was approved or destroyed, so its number must stay. It cannot be deleted.')
+            forget_order(order.code)
             order.delete()
         return Response({})

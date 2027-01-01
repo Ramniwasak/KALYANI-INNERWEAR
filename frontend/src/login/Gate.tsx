@@ -1,6 +1,7 @@
 import OutlinedInput from '@mui/material/OutlinedInput'
 import { Activity, createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
+import { forgetChat } from '../api/chat'
 import { forgetLive } from '../api/live'
 import { forgetMasters, onSaved } from '../api/store'
 import { Btn, Field } from '../components/kit'
@@ -45,7 +46,7 @@ export const Gate = ({ children }: { children: ReactNode }) => {
     last.current = Date.now()
     if (m.user) {
       const next = { user: m.user, admin: m.admin, rights: m.rights ?? {}, vendor: m.vendor }
-      if (person.current !== m.user) { person.current = m.user; forgetLive(); forgetMasters() }
+      if (person.current !== m.user) { person.current = m.user; forgetLive(); forgetMasters(); forgetChat() }
       if (setRights(next)) keepOnlyMine()
       keepKind(m.vendor ? 'vendor' : 'office')
       setMe(next); setState('in')
@@ -79,7 +80,7 @@ export const Gate = ({ children }: { children: ReactNode }) => {
     if (!await leaveAll()) return
     try { await api('logout', 'POST', {}) } catch { /* the gate already shows why */ }
     forget(); keepKind('')
-    person.current = ''; setMe(null); forgetLive(); forgetMasters()
+    person.current = ''; setMe(null); forgetLive(); forgetMasters(); forgetChat()
     setState(s => (s === 'in' ? 'login' : s))
   }
 

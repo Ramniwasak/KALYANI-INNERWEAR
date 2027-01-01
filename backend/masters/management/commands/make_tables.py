@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand
 from django.db import connection, models
 
 from accounts.models import UserRight
+from chat.models import TABLES as CHAT
 from masters.models import MASTERS
 from purchase.models import TABLES
 from store.models import TABLES as STORE
@@ -25,7 +26,7 @@ class Command(BaseCommand):
     help = __doc__
 
     def handle(self, *args, **options):
-        for model in [get_user_model(), UserRight, *MASTERS.values(), *TABLES, *STORE]:
+        for model in [get_user_model(), UserRight, *MASTERS.values(), *TABLES, *STORE, *CHAT]:
             table = model._meta.db_table
             with connection.cursor() as cursor:
                 if table not in connection.introspection.table_names(cursor):

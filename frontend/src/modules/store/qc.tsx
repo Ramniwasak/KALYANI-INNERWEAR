@@ -8,6 +8,7 @@ import { Btn, Facts, Form, FormView, LoadError, Page, plural, useParam } from '.
 import { RecordWait } from '../../components/wait'
 import { qtyByUnit } from '../../domain/po'
 import { add, clean, fillCheck, grouped, isTyped, itemName, lastSaved, qcStatus, showQty, type Check, type TypedCheck } from '../../domain/store'
+import { Documents } from '../chat/documents'
 import { ItemCell, Mark, Qty, Record, Trail, useStorePage, WithReason, type Act } from './common'
 
 const key = (c: Check) => `${c.id} ${c.savedOn}`
@@ -32,7 +33,7 @@ export const QcCheck = () => {
       ]} />}
       {open && !data && !error && <FormView plain title="QC check" onClose={() => setOpen('')}><RecordWait /></FormView>}
       {current && <FormView plain title={current.id} mark={<Mark status={qcStatus(current.rows)} />} onClose={() => setOpen('')}>
-        <Record side={<Trail id={current.id} at={lastSaved(current.rows)} />}>
+        <Record side={<><Documents page="qc" code={current.id} /><Trail id={current.id} at={lastSaved(current.rows)} /></>}>
           <div className="panel"><Facts facts={[['Party Name', current.rows[0].vendor], ['PO', current.rows[0].order], ['From', current.rows[0].source], ['Checked by', [...new Set(current.rows.map(r => r.checkedBy))].filter(Boolean).join(', ')], ['Approved by', [...new Set(current.rows.map(r => r.approvedBy))].filter(Boolean).join(', ')]]} /></div>
           {pending.length > 0 && (may('update') ? <ToCheck key={pending.map(key).join()} rows={pending} act={act} busy={busy} /> : <div className="panel"><h2>To check</h2><Rows rows={pending} /></div>)}
           {submitted.length > 0 && <ToApprove key={submitted.map(key).join()} rows={submitted} act={act} busy={busy} admin={may('admin')} />}

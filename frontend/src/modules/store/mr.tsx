@@ -10,6 +10,7 @@ import { RecordWait } from '../../components/wait'
 import { today } from '../../domain/actions'
 import { qtyByUnit } from '../../domain/po'
 import { add, clean, itemName, showQty, type Gate, type Receipt, type TypedRoll } from '../../domain/store'
+import { Documents } from '../chat/documents'
 import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, Trail, useFormKey, useStorePage, type Act } from './common'
 
 interface Data { receipts: Receipt[]; entries: Gate[]; pending: Record<string, string>; bins: { id: string; name: string }[] }
@@ -41,6 +42,7 @@ export const MaterialReceipt = () => {
         <Record side={<>
           <section className="panel"><h2>Progress</h2><Steps steps={current.status === 'Cancelled' ? [{ name: 'Cancelled', state: 'bad' }] : [
             { name: 'Counted', state: current.status === 'Draft' ? 'next' : 'done', more: `by ${current.madeBy}` }, { name: 'QC', state: current.status === 'Completed' ? 'done' : current.status === 'Draft' ? 'later' : 'next', more: current.status === 'Partly checked' && 'a part is checked' }, { name: 'Completed', state: current.status === 'Completed' ? 'done' : 'later' }]} /></section>
+          <Documents page="mr" code={current.id} />
           <Trail id={current.id} at={current.savedOn} />
           {current.status !== 'Cancelled' && may('delete') && <Other><CancelBtn onClick={() => setCancelling(true)} /></Other>}
         </>}>

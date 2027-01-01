@@ -1,6 +1,6 @@
 import type { Topic } from './text'
 
-const START = 'Shuru karein', FLOW = 'Workflow', MASTERS = 'Masters', PURCHASE = 'Purchase', STORE = 'Store', USERS = 'Users aur vendor', HELP = 'Status aur madad'
+const START = 'Shuru karein', FLOW = 'Workflow', MASTERS = 'Masters', PURCHASE = 'Purchase', STORE = 'Store', CHAT = 'Chat aur documents', USERS = 'Users aur vendor', HELP = 'Status aur madad'
 const simple = (id: string, name: string, about: string, know: string[]): Topic => ({ id, group: MASTERS, name, path: `/masters/${id}`, about, know })
 
 /** The guide for the office, in Hinglish as ram writes. A page that changes needs its topic changed too; a test checks that every page has one. */
@@ -26,6 +26,7 @@ export const OFFICE: Topic[] = [
       ['Ghadi', 'Jo page aapne abhi-abhi khole the.'],
       ['Upar ke tab', 'Khule hue page. Dusre page par jane se likha hua kaam nahi jata. **not saved** ka matlab: abhi save karna baaki hai.'],
       ['(i)', 'Us page ka kaam ek line me.'],
+      ['Chat', 'Aapki saari chat. Lal number: itni chat me naya message hai.'],
       ['Profile', 'Guide, Manage users (agar right ho) aur Logout.'],
     ] },
   { id: 'list', group: START, name: 'List me dhundhna, Excel, print', about: 'Har list me yehi option milte hain.',
@@ -137,6 +138,8 @@ export const OFFICE: Topic[] = [
     options: [
       ['Rate', 'Vendor ka accepted price aata hai. Wo na ho to us vendor ke pichhle PO ka rate. **Vendor price** lal ho to rate alag hai.'],
       ['Update', 'Sirf jab tak PO Needs approval hai.'],
+      ['Chat with vendor', 'Us PO ki apni chat, vendor ke saath. **Office only** me sirf office ki baat.'],
+      ['Documents', 'Us PO ke invoice, challan, photo wagairah.'],
       ['Send to vendor', 'Approved PO dobara Gmail ya WhatsApp par bhejna.'],
       ['Mark as sent', 'PO kisi aur tarah bheja ho to khud Sent karna.'],
       ['Take back', 'Sirf Admin. PO phir Needs approval ho jata hai aur badal sakta hai. Vendor ka jawab hat jata hai.'],
@@ -193,6 +196,23 @@ export const OFFICE: Topic[] = [
   { id: 'cancel', group: STORE, name: 'Galti ho jaye to', about: 'Store me kuch delete nahi hota. Document kholkar **Cancel document** dabayein aur reason likhein.',
     steps: ['Aakhri step se ulta chalein: Production return, phir Material issue, phir QC ka Undo approval, phir MR, phir Gate entry.', 'Ek step cancel karke phir pichhla cancel karein.'],
     know: ['Cancel ke liye **Delete** ka right chahiye. Approved debit note ya new price sirf Admin cancel karta hai.', 'Reason aur naam document ki **History** me rehta hai.'] },
+
+  { id: 'chat', group: CHAT, name: 'Chat', about: 'Upar ke **Chat** button se kisi bhi user ya vendor se baat karein. Naya message apne aap aata hai.',
+    steps: ['User se baat: **Chat**, phir pen wala button, phir user ka naam.', 'Vendor se baat: PO kholein aur **Chat with vendor** dabayein. Har PO ki apni alag chat hai.', 'Message likhkar **Enter** dabayein. Nayi line ke liye Shift + Enter. File ke liye clip dabayein.'],
+    options: [
+      ['With vendor', 'Ye chat vendor bhi padhta hai.'], ['Office only', 'Usi PO ki office wali chat. Vendor ko kabhi nahi dikhti.'],
+      ['Ek tick, do tick', 'Ek: message pahunch gaya. Do: saamne wale ne padh liya.'],
+      ['Nishaan (bookmark)', '**Keep as decision**: ye message chat delete hone par bhi rehta hai.'],
+      ['Dispute or hold', 'Jhagda ya replacement baaki ho to yahan likhein. Tab tak PO Completed nahi hota. **Legal hold** sirf PO ka Admin lagata hai: chat kabhi delete nahi hoti.'],
+    ],
+    know: ['Do logon ki private chat koi teesra nahi dekh sakta, main admin bhi nahi.', 'Chat se PO ki qty, price, date ya stock nahi badalta. Wo sirf apne page se badalta hai.', 'PO ki chat wo users dekhte hain jinke paas Purchase order ka View hai. Vendor ko likhne ke liye Add ya Update chahiye.'] },
+  { id: 'chat-end', group: CHAT, name: 'PO poora hone par chat', about: 'PO poora aa jaye aur QC, rejected aur gate ka koi kaam baaki na ho to PO **Completed** hota hai.',
+    steps: ['**Completed** hote hi chat sirf padh sakte hain.', '45 din baad chat aur uski chat file apne aap delete hoti hain. Tarikh chat me upar likhi hoti hai.', 'PO par phir kaam shuru ho, jaise MR cancel, to chat khul jati hai aur delete ruk jata hai.'],
+    know: ['Invoice, challan, quotation aur baaki documents, aur **Keep as decision** wale message delete nahi hote.', 'Din badalna: **Manage users > Chat settings**, sirf main admin. Din kam karne se pehle software batata hai kitni chat jaldi delete hongi.', 'Dispute, replacement ya Legal hold wali chat delete nahi hoti.'] },
+  { id: 'documents', group: CHAT, name: 'Documents', about: 'PO, Gate entry, MR, QC check, QC rejected, Material issue aur Production return me **Documents** hai.',
+    steps: ['Document kholkar **Documents**, phir **Add document** dabayein.', 'File chunein aur **Type** batayein, jaise Invoice. Vendor ko dikhana ho to PO me tick lagayein.', 'Naam par press karne se file khulti hai.'],
+    options: [['Chat file', 'Aam file jo chat ke saath delete hoti hai. Rakhni ho to PO ke Documents me **Change** se type dein.'], ['Take away', 'Galat document hatana, reason ke saath. Sirf PO ka Admin.']],
+    know: ['PDF, Excel aur photo, 10 MB tak. Macro wali Excel nahi chalti.', 'Gate entry ya MR ka document us PO me bhi dikhta hai. File ek hi baar save hoti hai.', 'Vendor ko sirf wahi document dikhta hai jo usne bheja ya aapne use dikhaya.', '**Not virus checked** ka matlab: laptop ke Microsoft Defender ne file nahi dekhi. Dhyan se kholein.'] },
 
   { id: 'users', group: USERS, name: 'Users aur rights', path: '/users', about: 'Kaun login kar sakta hai aur kaun kya kar sakta hai. Naye user ko shuru me koi right nahi hota.',
     steps: ['**Add user** dabayein. User name aur password (8 akshar ya zyada) likhein. Password us insaan ko khud batayein.', 'List me **Rights** dabayein. Poore tab, sub tab ya ek page par tick karein, phir **Save rights**.'],

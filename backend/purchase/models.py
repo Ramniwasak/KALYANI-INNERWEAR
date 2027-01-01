@@ -39,6 +39,11 @@ class PurchaseOrder(models.Model):
     vendorNote = text('vendor_note', 500)  # why the vendor rejects it
     vendorStatusOn = models.DateTimeField(null=True, db_column='vendor_status_on')  # also the last dispatch
     vendorStatusBy = text('vendor_status_by', 200)  # which person of the vendor
+    # For the chats (chat/lifecycle.py)
+    completed_on = models.DateTimeField(null=True)  # all material came and everything about it is settled
+    chat_delete_on = models.DateTimeField(null=True, db_index=True)
+    open_issue = text('open_issue', 40)  # a dispute, or goods that will be replaced
+    legal_hold = models.BooleanField(default=False)
     saved_by = saved_by()
     saved_on = models.DateTimeField()
 
