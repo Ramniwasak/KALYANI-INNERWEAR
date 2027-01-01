@@ -9,8 +9,8 @@ from .models import PurchaseOrder
 from .tests import Orders
 
 
-class VendorOrderTests(Orders):
-    """The orders of a vendor. The office is self.client, as in the tests of the PO."""
+class VendorOrders(Orders):
+    """The office is self.client, as in the tests of the PO, and the vendor is self.vendor."""
 
     def setUp(self):
         super().setUp()
@@ -26,6 +26,8 @@ class VendorOrderTests(Orders):
         client.cookies['sessionid'] = session.session_key
         return client
 
+
+class VendorOrderTests(VendorOrders):
     def ask(self, step='', body=None, client=None):
         path = '/api/vendor/orders' + (f'/{step}' if step else '')
         client = client or self.vendor
@@ -45,15 +47,16 @@ class VendorOrderTests(Orders):
             self.assertEqual(code, 200, o)
         return o
 
-    def test_a_vendor_sees_only_own_sent_orders_and_no_money(self):
+    def test_a_vendor_sees_only_own_approved_orders(self):
         self.assertEqual(self.ask(), (200, {'orders': []}))
-        self.step(self.make(), 'approve')
+        o = self.make()
         self.assertEqual(self.ask()[1]['orders'], [])
-        o = self.sent()
+        o = self.step(o, 'approve')[1]
         shown = self.ask()[1]['orders']
         self.assertEqual([x['id'] for x in shown], [o['id']])
+        self.assertEqual([shown[0]['netTotal'], shown[0]['lines'][0]['rate']], [o['netTotal'], '245.75'])  # as on the PO copy
         text = json.dumps(shown).lower()
-        for word in ('rate', 'amount', 'gst', 'total', 'freight', 'kristen', '245.75', 'boss'):
+        for word in ('kristen', 'boss'):
             self.assertNotIn(word, text)
         other = self.enter(self.tailor)
         self.assertEqual(self.ask(client=other)[1]['orders'], [])
@@ -81,6 +84,12 @@ class VendorOrderTests(Orders):
         self.assertEqual(o['vendorStatus'], 'Dispatch')
         [seen] = self.send('orders')[1]['orders']
         self.assertEqual((seen['vendorStatus'], [x['dispatched'] for x in seen['lines']], seen['savedBy']), ('Dispatch', ['120.5', '333'], 'boss'))
+
+    def test_an_answer_before_the_mail_stays(self):
+        o = self.step(self.make(), 'approve')[1]
+        self.go(o, 'accept')
+        sent = self.step(o, 'send')[1]
+        self.assertEqual((sent['status'], sent['vendorStatus']), ('Sent', 'Accept'))
 
     def test_reject_and_take_back(self):
         o = self.sent()

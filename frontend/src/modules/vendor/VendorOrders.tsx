@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { say } from '../../api/store'
 import { Btn, Form, Num, PopUp, showDate, showNum, Status, Text } from '../../components/kit'
-import { balanceOf, inParts, withColour, type VendorStatus } from '../../domain/po'
+import { balanceOf, inParts, showMoney, withColour, type VendorStatus } from '../../domain/po'
 import { api, why, type Vendor } from '../../login/server'
 
-/** The orders of the vendor who is logged in, without rates (backend/purchase/vendor.py). */
-interface Line { line: number; itemName: string; colour: string; technicalName: string; gsm: string; width: string; unit: string; remarks: string; qty: string; dispatched: string }
-interface MyOrder { id: string; date: string; delivery: string; remarks: string; terms: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusBy: string; vendorStatusOn: string; savedOn: string; lines: Line[] }
+/** The orders of the vendor who is logged in (backend/purchase/vendor.py). */
+interface Line { line: number; itemName: string; colour: string; technicalName: string; gsm: string; width: string; unit: string; remarks: string; qty: string; dispatched: string; rate: string; gst: string; amount: string }
+interface MyOrder { id: string; date: string; delivery: string; remarks: string; terms: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusBy: string; vendorStatusOn: string; savedOn: string; subTotal: string; gstAmt: string; freight: string; netTotal: string; lines: Line[] }
 
 const STEPS: VendorStatus[] = ['Accept', 'Process', 'Done', 'Dispatch']
 const GROUPS: { name: string; about: string; has: (o: MyOrder) => boolean }[] = [
@@ -16,6 +16,7 @@ const GROUPS: { name: string; about: string; has: (o: MyOrder) => boolean }[] = 
   { name: 'Rejected', about: '', has: o => o.vendorStatus === 'Reject' },
 ]
 const num = (text: string) => Number(text).toLocaleString('en-IN', { maximumFractionDigits: 3 })
+const num4 = (text: string) => Number(text).toLocaleString('en-IN', { maximumFractionDigits: 4 })
 const lateDays = (o: MyOrder) => {
   if (!o.delivery || o.vendorStatus === 'Dispatch' || o.vendorStatus === 'Reject') return 0
   const today = new Date().toLocaleDateString('sv-SE')
@@ -78,10 +79,12 @@ const Card = ({ o, step }: { o: MyOrder; step: (o: MyOrder, what: string, text: 
           {l.remarks && <p className="hint">{l.remarks}</p>}
           <dl className="facts">
             <div><dt>Order</dt><dd>{num(l.qty)} {l.unit}</dd></div>
+            <div><dt>Price</dt><dd>₹ {num4(l.rate)}</dd></div><div><dt>Amount</dt><dd>₹ {showMoney(l.amount)}</dd></div>
             {at >= 0 && <><div><dt>Sent</dt><dd>{num(l.dispatched)} {l.unit}</dd></div><div><dt>Balance</dt><dd>{num(balanceOf(l))} {l.unit}</dd></div></>}
           </dl>
         </div>
       ))}
+      <p className="vendor-line vendor-total"><span>{[`Amount ₹ ${showMoney(o.subTotal)}`, `GST ₹ ${showMoney(o.gstAmt)}`, Number(o.freight) > 0 && `Freight ₹ ${showMoney(o.freight)}`].filter(Boolean).join(' + ')}</span><b>Total ₹ {showMoney(o.netTotal)}</b></p>
       {o.remarks && <p className="vendor-line">Remarks: {o.remarks}</p>}
       {o.terms && <details><summary>Terms and conditions</summary><p className="po-terms">{o.terms}</p></details>}
       <div className="actions">

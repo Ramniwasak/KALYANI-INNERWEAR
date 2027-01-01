@@ -6,6 +6,7 @@ colours. A new name in the master is a new name here. The colour and the other d
 """
 from django.db import models
 
+from masters import models as masters
 from masters.models import Item, Vendor, link, saved_by, text
 
 #: What the vendor says about a PO that was sent. Blank: no answer yet. It is only information and changes no stock.
@@ -73,4 +74,25 @@ class PurchaseOrderItem(models.Model):
         constraints = [models.UniqueConstraint(fields=['order', 'line'], name='purchase_order_items_once')]
 
 
-TABLES = [PurchaseOrder, PurchaseOrderItem]
+class VendorPrice(models.Model):
+    """The price of one item from one vendor, typed by the vendor (prices.py). `price` is the one that Kalyani accepted,
+    and only that one goes into a new PO. `new_price` waits for the office, or was refused."""
+    vendor = link(Vendor, db_column='vendor_name')
+    item = models.ForeignKey(Item, models.PROTECT, related_name='+', db_constraint=False, db_column='item_code')
+    price = masters.number('price')
+    newPrice = masters.number('new_price')
+    status = models.CharField(max_length=20)
+    note = text('reason', 500)  # why the office refused it
+    sentBy = text('sent_by', 200)  # which person of the vendor
+    sentOn = models.DateTimeField(db_column='sent_on')
+    answeredBy = text('answered_by', 150)
+    answeredOn = models.DateTimeField(null=True, db_column='answered_on')
+
+    SHOWN_BY = 'vendor_id'
+
+    class Meta:
+        db_table = 'vendor_prices'
+        constraints = [models.UniqueConstraint(fields=['vendor', 'item'], name='vendor_prices_once')]
+
+
+TABLES = [PurchaseOrder, PurchaseOrderItem, VendorPrice]

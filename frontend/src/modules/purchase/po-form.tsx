@@ -7,7 +7,7 @@ import { useMemo, useState, type KeyboardEvent } from 'react'
 import { say, saved } from '../../api/store'
 import { Field, Form, FormView, Num, Select, Text } from '../../components/kit'
 import { today } from '../../domain/actions'
-import { amountOf, lastRate, qtyByUnit, showPaisa, totalsOf, withColour, type Po, type PoItem, type PoLists, type TypedLine } from '../../domain/po'
+import { amountOf, startRate, qtyByUnit, showPaisa, totalsOf, withColour, type Po, type PoItem, type PoLists, type TypedLine } from '../../domain/po'
 import { api, why } from '../../login/server'
 
 const blank = (): TypedLine => ({ key: Math.random(), item: '', article: '', qty: '', rate: '', gst: '', remarks: '' })
@@ -30,10 +30,12 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
   const vendors = order && !lists.vendors.some(x => x.id === order.vendor) ? [...lists.vendors, { id: order.vendor, name: order.vendorName }] : lists.vendors
   const earlier = useMemo(() => [...new Set(orders.map(o => o.terms).filter(Boolean))].slice(0, 20), [orders])
   const change = (key: number, patch: Partial<TypedLine>) => setLines(ls => withEnd(ls.map(l => (l.key === key ? { ...l, ...patch } : l))))
-  const pickItem = (l: TypedLine, i: PoItem | null) => change(l.key, i ? { item: i.id, gst: i.gst, rate: lastRate(orders, v.vendor, i.id) } : { item: '', gst: '', rate: '' })
+  const rateOf = (vendor: string, item: string) => startRate(lists.prices, orders, vendor, item)
+  const pickItem = (l: TypedLine, i: PoItem | null) => change(l.key, i ? { item: i.id, gst: i.gst, rate: rateOf(v.vendor, i.id) } : { item: '', gst: '', rate: '' })
   const pickVendor = (vendor: string) => {
     setV(old => ({ ...old, vendor }))
-    setLines(ls => ls.map(l => (l.item && !l.rate ? { ...l, rate: lastRate(orders, vendor, l.item) } : l)))
+    // A rate that came by itself belongs to the vendor of before. A typed one stays
+    setLines(ls => ls.map(l => (l.item && (!l.rate || l.rate === rateOf(v.vendor, l.item)) ? { ...l, rate: rateOf(vendor, l.item) } : l)))
   }
   const typed = lines.filter(l => !isBlank(l))
   const sum = totalsOf(typed, v.freight)
@@ -66,7 +68,7 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
         <div className="po-lines" role="group" aria-label="Items"><table>
           <thead><tr><th>No</th><th className="po-item">Item</th><th className="po-article">For Article</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate</th><th className="num">Gst(%)</th><th className="num">Amount</th><th>Item Remarks</th><th><span className="sr">Remove</span></th></tr></thead>
           <tbody>{lines.map((l, i) => {
-            const item = byId.get(l.item), n = i + 1
+            const item = byId.get(l.item), n = i + 1, asked = lists.prices[v.vendor]?.[l.item]
             return <tr key={l.key}>
               <td>{n}</td>
               <td className="po-item" data-label="Item">
@@ -80,7 +82,7 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
                   noOptionsText={lists.articles.length ? 'Not in the article master' : 'The article master is empty'} renderInput={x => <TextField {...x} slotProps={{ ...x.slotProps, htmlInput: { ...x.slotProps.htmlInput, 'aria-label': `For Article, line ${n}` } }} />} />
               </td>
               <td data-label={item ? `Qty (${item.unit})` : 'Qty'}>{box(l, n, 'qty', 'Qty')}</td><td className="po-unit">{item?.unit}</td>
-              <td data-label="Rate">{box(l, n, 'rate', 'Rate')}</td><td data-label="Gst(%)">{box(l, n, 'gst', 'Gst')}</td>
+              <td data-label="Rate">{box(l, n, 'rate', 'Rate')}{asked && <small className={Number(asked) === Number(l.rate) ? '' : 'bad-text'}>Vendor price {asked}</small>}</td><td data-label="Gst(%)">{box(l, n, 'gst', 'Gst')}</td>
               <td className="num po-amount" data-label="Amount">{showPaisa(amountOf(l))}</td>
               <td data-label="Item Remarks">{box(l, n, 'remarks', 'Item Remarks')}</td>
               <td className="po-remove">{!isBlank(l) && <IconButton aria-label={`Remove line ${n}`} onClick={() => setLines(ls => withEnd(ls.filter(x => x.key !== l.key)))}><Trash2 size={18} /></IconButton>}</td>

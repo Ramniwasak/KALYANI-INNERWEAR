@@ -1,6 +1,6 @@
 import { cutPages } from '../modules/purchase/po-copy'
 import { describe, expect, it } from 'vitest'
-import { amountOf, balanceOf, inParts, lastRate, poFileName, poMessage, qtyByUnit, showPaisa, totalsOf, withColour, type Po } from './po'
+import { amountOf, balanceOf, inParts, lastRate, poFileName, poMessage, qtyByUnit, showPaisa, startRate, totalsOf, withColour, type Po } from './po'
 
 describe('purchase order', () => {
   it('counts money like the server', () => {
@@ -21,6 +21,7 @@ describe('purchase order', () => {
   it('finds the last rate of a vendor', () => {
     const po = (vendor: string, status: string, rate: string) => ({ vendor, status, lines: [{ item: 'i1', rate }] }) as unknown as Po
     const orders = [po('V001', 'Destroyed', '9'), po('V002', 'Sent', '8'), po('V001', 'Sent', '7'), po('V001', 'Sent', '6')]
+    expect([startRate({ V001: { i1: '5' } }, orders, 'V001', 'i1'), startRate({ V001: { i1: '5' } }, orders, 'V002', 'i1')]).toEqual(['5', '8'])
     expect([lastRate(orders, 'V001', 'i1'), lastRate(orders, 'V001', 'i2')]).toEqual(['7', ''])
   })
 })

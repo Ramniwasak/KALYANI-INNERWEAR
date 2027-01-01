@@ -10,7 +10,7 @@ import { browserState, saved, setMasters } from './store'
 type Masters = State['masters']
 
 /** The server these screens need: LEVEL in backend/masters/views.py. An older one would drop the new fields without a word. */
-const LEVEL = 19
+const LEVEL = 20
 
 let current: Masters | undefined
 /** Stands for `current` as the server sent it. Blank after a save here, because then the two are not the same any more. */

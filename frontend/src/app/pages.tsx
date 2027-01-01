@@ -15,6 +15,7 @@ const stitching = () => import('../modules/production/stitching')
 const vendorIssue = () => import('../modules/production/vendor-issue')
 const orders = () => import('../modules/purchase/orders')
 const po = () => import('../modules/purchase/po')
+const prices = () => import('../modules/purchase/vendor-prices')
 const receiving = () => import('../modules/purchase/receiving')
 const qc = () => import('../modules/quality/qc')
 const files = () => import('../modules/reports/files')
@@ -25,7 +26,7 @@ const StockTransfer = () => <Page about="Goods scanned out from WIP, and what th
 
 const SCREENS: Record<string, ComponentType> = {
   '/': part(dashboard, m => m.Overview), '/pending': part(dashboard, m => m.Pending), '/notifications': part(dashboard, m => m.Notifications),
-  '/po': part(po, m => m.PurchaseOrders), '/fg-purchase': part(orders, m => m.FgPurchase), '/gate': part(receiving, m => m.GateEntry), '/mr': part(receiving, m => m.MR), '/stock-in': part(receiving, m => m.StockIn),
+  '/po': part(po, m => m.PurchaseOrders), '/vendor-price': part(prices, m => m.VendorPrices), '/fg-purchase': part(orders, m => m.FgPurchase), '/gate': part(receiving, m => m.GateEntry), '/mr': part(receiving, m => m.MR), '/stock-in': part(receiving, m => m.StockIn),
   '/challan': part(issue, m => m.FabricChallan), '/scan-cutting': part(issue, m => m.ScanCutting), '/fabric-received': part(stock, m => m.FabricReceived), '/fabric-stock': part(stock, m => m.FabricStock), '/fabric-stock-item': part(stock, m => m.FabricStockItem), '/job-work': part(jobWork, m => m.JobWork),
   '/cut-plan': part(cutting, m => m.CutPlans), '/lots': part(cutting, m => m.MakeLots), '/cutted-1': part(cutting, m => m.Cutted1), '/cutted-2': part(cutting, m => m.Cutted2), '/material-order': part(vendorIssue, m => m.MaterialOrder), '/manual-issue': part(vendorIssue, m => m.ManualIssue), '/stitching': part(stitching, m => m.Stitching), '/unpack': part(packing, m => m.Unpack), '/branding': part(packing, m => m.Branding),
   '/qc': part(qc, m => m.QC), '/approval': part(qc, m => m.Approval), '/rejected': part(qc, m => m.Rejected),

@@ -62,6 +62,7 @@ export const ALL_MODULES: MainTab[] = [
   { name: 'Purchase', subs: [
     sub('Orders',
       page('/po', 'Purchase order', { reports: ['po-pending'] }),
+      page('/vendor-price', 'Vendor prices'),
       page('/fg-purchase', 'FG purchase')),
     sub('Receiving',
       page('/gate', 'Gate entry', { count: s => s.orders.reduce((n, o) => n + o.dispatches.filter(d => !d.entered).length, 0) }),

@@ -2,6 +2,7 @@ import OutlinedInput from '@mui/material/OutlinedInput'
 import { useEffect, useState, type FormEvent } from 'react'
 import { say } from '../api/store'
 import { Btn, Facts, Field, PopUp, ToastBox } from '../components/kit'
+import { PriceList } from '../modules/vendor/PriceList'
 import { VendorOrders } from '../modules/vendor/VendorOrders'
 import logo from './logo.png'
 import { api, why, type Vendor } from './server'
@@ -9,6 +10,8 @@ import { api, why, type Vendor } from './server'
 /** What a vendor sees after the login: the own orders. The own details and the password are behind a button. */
 export const VendorHome = ({ vendor, logout }: { vendor: Vendor; logout: () => void }) => {
   const [open, setOpen] = useState<'details' | 'password'>()
+  const [tab, setTab] = useState<'orders' | 'prices'>('orders')
+  const [seen, setSeen] = useState(false) // the price page is loaded when it is opened first, and then keeps what is typed
   useEffect(() => { document.title = `${vendor.name} · Kalyani` }, [vendor.name])
   if (open === 'password') return <main className="gate">
     <img src={logo} width="442" height="198" alt="Kalyani, Comfort Within" />
@@ -17,7 +20,14 @@ export const VendorHome = ({ vendor, logout }: { vendor: Vendor; logout: () => v
   return (
     <div className="vendor">
       <header className="vendor-bar"><img src={logo} width="442" height="198" alt="Kalyani" /><span>{vendor.name}{vendor.person !== vendor.name && <small>{vendor.person}</small>}</span><Btn onClick={() => setOpen('details')}>My details</Btn><Btn onClick={logout}>Logout</Btn></header>
-      <main><VendorOrders vendor={vendor} /></main>
+      <main>
+        {vendor.work === 'Raw material' && <nav className="vendor-tabs" aria-label="Pages">
+          <button aria-current={tab === 'orders' ? 'page' : undefined} onClick={() => setTab('orders')}>Your orders</button>
+          <button aria-current={tab === 'prices' ? 'page' : undefined} onClick={() => { setTab('prices'); setSeen(true) }}>Your prices</button>
+        </nav>}
+        <div hidden={tab !== 'orders'}><VendorOrders vendor={vendor} /></div>
+        {seen && <div hidden={tab !== 'prices'}><PriceList /></div>}
+      </main>
       {open === 'details' && <PopUp title="My details" onClose={() => setOpen(undefined)}>
         <Facts facts={[['Vendor', vendor.name], ['Vendor ID', vendor.id], ['You are', `${vendor.person} (${vendor.who})`], ['Work', vendor.work], ['Phone', vendor.phone], ['OTP goes to', vendor.email]]} />
         <p className="hint">Is something wrong here? Tell Kalyani.</p>
