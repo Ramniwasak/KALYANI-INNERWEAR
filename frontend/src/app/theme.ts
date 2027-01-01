@@ -1,13 +1,12 @@
 import { createTheme } from '@mui/material/styles'
-import { tokens as t } from './tokens'
+import { dark, darkVariables, tokens } from './tokens'
 
 const phone = '@media (max-width: 800px)'
-const ring = { outline: `2px solid ${t.act}`, outlineOffset: 2 }
 
-/** Material UI with the colours and sizes of tokens.ts. */
-export const theme = createTheme({
+/** Material UI with the colours and sizes of tokens.ts. `over` goes to what stands outside the page: menus, popups and tips. */
+const make = (t: Record<keyof typeof tokens, string>, mode: 'light' | 'dark', over: object = {}) => { const ring = { outline: `2px solid ${t.act}`, outlineOffset: 2 }; return createTheme({
   palette: {
-    primary: { main: t.act, dark: t['act-dark'] }, secondary: { main: t.ink }, error: { main: t.bad },
+    mode, primary: { main: t.act, dark: t['act-dark'], contrastText: t['on-act'] }, secondary: { main: t.ink }, error: { main: t.bad },
     text: { primary: t.ink, secondary: t.mute }, background: { default: t.bg, paper: t.surface }, divider: t.line,
   },
   transitions: { duration: { shortest: 150, shorter: 150, short: 200, standard: 200, complex: 200, enteringScreen: 200, leavingScreen: 150 }, easing: { easeInOut: t.ease, easeOut: t.ease } },
@@ -22,8 +21,8 @@ export const theme = createTheme({
         startIcon: { marginLeft: -2, marginRight: 7 },
       },
       variants: [
-        { props: { variant: 'outlined', color: 'primary' }, style: { color: t.ink, background: t.surface, borderColor: '#c9c2cc', '&:hover': { borderColor: t['line-strong'], background: t.soft }, '&:active': { background: t.line } } },
-        { props: { variant: 'outlined', color: 'error' }, style: { background: t.surface, borderColor: '#dfb3a3', '&:hover': { borderColor: t.bad, background: t['bad-soft'] } } },
+        { props: { variant: 'outlined', color: 'primary' }, style: { color: t.ink, background: t.surface, borderColor: t.edge, '&:hover': { borderColor: t['line-strong'], background: t.soft }, '&:active': { background: t.line } } },
+        { props: { variant: 'outlined', color: 'error' }, style: { background: t.surface, borderColor: t['edge-bad'], '&:hover': { borderColor: t.bad, background: t['bad-soft'] } } },
         { props: { variant: 'text', color: 'primary' }, style: { padding: '7px 10px', '&:hover': { background: t['act-soft'] } } },
       ],
     },
@@ -33,7 +32,7 @@ export const theme = createTheme({
       styleOverrides: {
         root: { background: t.surface, '&:hover:not(.Mui-error, .Mui-focused, .Mui-disabled) .MuiOutlinedInput-notchedOutline': { borderColor: t.ink }, '&.Mui-disabled': { background: t.soft } },
         input: { padding: '8px 10px', [phone]: { padding: '12px' }, '&.MuiInputBase-inputMultiline': { padding: 0 }, '&.MuiInputBase-inputSizeSmall': { padding: '8px 10px', [phone]: { padding: '12px' } } },
-        multiline: { padding: '8px 10px' },  notchedOutline: { borderColor: '#a79fab', transition: `border-color ${t.quick}` }, adornedStart: { paddingLeft: 10 },
+        multiline: { padding: '8px 10px' },  notchedOutline: { borderColor: t['edge-box'], transition: `border-color ${t.quick}` }, adornedStart: { paddingLeft: 10 },
       },
     },
     MuiNativeSelect: { styleOverrides: { icon: { right: 6 } } },
@@ -45,12 +44,18 @@ export const theme = createTheme({
     },
     MuiCheckbox: { styleOverrides: { root: { padding: 6, color: t['line-strong'] } } },
     MuiMenuItem: { styleOverrides: { root: { fontSize: 14, minHeight: 36, gap: 10, [phone]: { minHeight: 44 } } } },
-    MuiPaper: { styleOverrides: { elevation8: { boxShadow: t['shadow-up'], border: `1px solid ${t.line}` }, elevation1: { boxShadow: t['shadow-up'], border: `1px solid ${t.line}` } } },
-    MuiDialog: { styleOverrides: { paper: { borderRadius: 8, boxShadow: t['shadow-up'], [phone]: { margin: 16, width: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)' } } } },
+    MuiPopover: { styleOverrides: { root: over } },
+    MuiPaper: { styleOverrides: { root: { backgroundImage: 'none' }, elevation8: { boxShadow: t['shadow-up'], border: `1px solid ${t.line}` }, elevation1: { boxShadow: t['shadow-up'], border: `1px solid ${t.line}` } } },
+    MuiDialog: { styleOverrides: { root: over, paper: { borderRadius: 8, boxShadow: t['shadow-up'], [phone]: { margin: 16, width: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)' } } } },
     MuiBackdrop: { styleOverrides: { root: { '&:not(.MuiBackdrop-invisible)': { background: 'rgb(23 20 24 / .45)' } } } },
     MuiTab: { styleOverrides: { root: { minHeight: 40, padding: '8px 14px', fontSize: 14 } } },
     MuiTabs: { styleOverrides: { root: { minHeight: 40 } } },
     MuiTableSortLabel: { styleOverrides: { icon: { fontSize: 15, margin: '0 2px' } } },
-    MuiTooltip: { defaultProps: { enterDelay: 400 }, styleOverrides: { tooltip: { background: t.ink, fontSize: 12.5, fontWeight: 400, padding: '5px 9px' } } },
+    MuiTooltip: { defaultProps: { enterDelay: 400 }, styleOverrides: { tooltip: { background: t.ink, color: t.surface, fontSize: 12.5, fontWeight: 400, padding: '5px 9px' } } },
   },
-})
+}) }
+
+export const theme = make(tokens, 'light')
+let night: typeof theme | undefined
+/** Made when somebody wants it. */
+export const darkTheme = () => (night ??= make(dark, 'dark', darkVariables))

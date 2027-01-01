@@ -64,6 +64,29 @@ export const getFile = async (path: string): Promise<Blob> => {
   throw new ApiError((await res.json().catch(() => ({}))).message || 'The file could not be opened.', res.status)
 }
 
+/** As `api`, for something big: tells how much has gone (0 to 1), and can be stopped. */
+export const upload = <T>(path: string, body: unknown, part: (n: number) => void, signal: AbortSignal): Promise<T> => {
+  if (ON_WEB) return ask<T>(path, 'POST', body) // to the same computer: nothing to wait for, and only fetch may say so
+  return new Promise((ok, no) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', `/api/${path}`)
+    Object.entries({ 'Content-Type': 'application/json', ...who() }).forEach(([k, v]) => x.setRequestHeader(k, v))
+    x.upload.onprogress = e => { if (e.lengthComputable) part(e.loaded / e.total) }
+    x.onerror = () => no(new ApiError('The software on the laptop does not answer.', 0))
+    x.onabort = () => no(new ApiError('Stopped', -1))
+    x.onload = () => {
+      let data: { message?: string } = {}
+      try { data = JSON.parse(x.responseText) } catch { /* no words from the server */ }
+      if (x.status >= 200 && x.status < 300) return ok(data as T)
+      const ended = x.status === 403, e = new ApiError(ended ? 'Please log in again.' : data.message || 'The server could not do it. Try again.', x.status)
+      if (ended) problem(e)
+      no(e)
+    }
+    signal.addEventListener('abort', () => x.abort())
+    x.send(JSON.stringify(body))
+  })
+}
+
 const ask = async <T>(path: string, method: string, body?: unknown): Promise<T> => {
   let res: Response
   try {

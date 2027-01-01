@@ -33,6 +33,7 @@ MOST_A_DAY = 300 * 1024 * 1024  # of one person
 FREE = 1024 ** 3  # so much of the disk stays free for the database
 TYPES = {
     '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.xls': 'application/vnd.ms-excel',
 }
 ONE_FILE = threading.Lock()  # a file is not taken away while the same one comes again
@@ -40,7 +41,7 @@ ONE_SCAN = threading.Lock()
 
 
 def kind_of(data):
-    """What is inside decides, not the name. Excel files with macros are refused, because a macro is a program."""
+    """What is inside decides, not the name. Office files with macros are refused, because a macro is a program."""
     if data.startswith(b'%PDF-'):
         return '.pdf'
     if data.startswith(b'\xff\xd8\xff'):
@@ -49,7 +50,7 @@ def kind_of(data):
         return '.png'
     if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
         return '.webp'
-    macro = Refused('This Excel file has macros. Save it without macros (.xlsx), then send it.')
+    macro = Refused('This file has macros. Save it without macros (.xlsx or .docx), then send it.')
     if data.startswith(b'PK\x03\x04'):
         try:
             names = zipfile.ZipFile(io.BytesIO(data)).namelist()
@@ -59,11 +60,13 @@ def kind_of(data):
             raise macro
         if 'xl/workbook.xml' in names:
             return '.xlsx'
+        if 'word/document.xml' in names:
+            return '.docx'
     if data.startswith(b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1') and 'Workbook'.encode('utf-16-le') in data:
         if '_VBA_PROJECT'.encode('utf-16-le') in data:
             raise macro
         return '.xls'
-    raise Refused('Only PDF, Excel, JPG, PNG and WebP files can be sent.')
+    raise Refused('Only PDF, Excel, Word (.docx), JPG, PNG and WebP files can be sent.')
 
 
 def check(given):
@@ -81,7 +84,7 @@ def check(given):
 def clean_name(name, kind):
     """A name that every computer can save, with the ending of what is really inside."""
     stem = re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*\u200e\u200f\u202a-\u202e\u2066-\u2069]', ' ', str(name or ''))
-    stem = re.sub(r'\.(pdf|jpe?g|png|webp|xlsx?)$', '', stem.strip(), flags=re.I)
+    stem = re.sub(r'\.(pdf|jpe?g|png|webp|xlsx?|docx)$', '', stem.strip(), flags=re.I)
     return (' '.join(stem.split()).strip('. ')[:150] or 'Document') + kind
 
 

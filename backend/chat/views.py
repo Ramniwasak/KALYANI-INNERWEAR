@@ -1,9 +1,11 @@
 """The API of the chats and documents. It answers users and vendors, so every call asks people.py what this person may see."""
+import json
 import time
+from datetime import timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import F, Max, Q
-from django.http import FileResponse, JsonResponse
+from django.db.models import BigIntegerField, Case, F, Max, Q, Value, When
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
@@ -19,11 +21,16 @@ from store.models import Issue as MaterialIssue
 
 from . import files, lifecycle, report
 from .live import hub, open_line
-from .models import CHAT_FILE, KINDS, PO_TEAM, READY, REMOVED, Chat, ChatHistory, Document, DocumentLink, Member, Message
+from .models import CHAT_FILE, KINDS, PO_TEAM, READY, REMOVED, SCANNING, Chat, ChatHistory, ChatPerson, Document, DocumentLink, Member, Message
 from .people import PO, ChatBase, find_room, my_chats, my_document, need_record, number, room_of, same_side, vendor_people, who_gets
 
 PAGE = 30
 LONGEST = 4000
+MANY = 200  # messages in one go, on the way up to one that was searched
+EDIT, DELETE = timedelta(minutes=15), timedelta(hours=1)  # how long after sending. The other side acts on what it read
+REACTIONS = ('👍', '❤️', '😂', '😮', '😢', '🙏', '✅', '❌')
+PINS, FORWARDS = 5, 5
+PICTURE = 100 * 1024  # bytes
 protected = method_decorator(csrf_protect, name='dispatch')
 
 
@@ -33,8 +40,12 @@ def document_json(d):
 
 def message_json(m, quoted=None):
     d = m.document
-    return {'id': m.pk, 'from': m.sender, 'name': m.name, 'text': m.text, 'on': stamp(m.sent_on), 'form': m.form, 'kept': m.kept_by, 'document': document_json(d) if d else None,
-            'reply': {'id': quoted.pk, 'from': quoted.sender, 'name': quoted.name, 'text': quoted.text[:200], 'file': quoted.document.name if quoted.document else ''} if quoted else None}
+    return {'edited': bool(m.edited_on), 'deleted': bool(m.deleted_on), 'forwarded': m.forwarded, 'reactions': json.loads(m.reactions or '{}'), 'id': m.pk, 'from': m.sender, 'name': m.name, 'text': m.text, 'on': stamp(m.sent_on), 'form': m.form, 'kept': m.kept_by, 'document': document_json(d) if d else None,
+            'reply': quote_json(quoted) if quoted else None}
+
+
+def quote_json(m):
+    return {'id': m.pk, 'from': m.sender, 'name': m.name, 'text': m.text[:200], 'file': m.document.name if m.document else '', 'deleted': bool(m.deleted_on)}
 
 
 def with_replies(chat, rows):
@@ -44,7 +55,7 @@ def with_replies(chat, rows):
     return [message_json(m, quoted.get(m.reply_to)) for m in rows]
 
 
-def messages_of(chat, before=None, after=None):
+def messages_of(chat, before=None, after=None, back_to=None):
     """One page, and whether there is more. The place of the next page is the number of a message, so a page costs the same
     however long the chat is."""
     # The documents in a question of their own: with a join MySQL sorts the whole chat first (measured with 100,000 messages)
@@ -52,17 +63,41 @@ def messages_of(chat, before=None, after=None):
     if after is not None:
         rows = list(found.filter(pk__gt=after).order_by('pk')[:PAGE + 1])
         return with_replies(chat, rows[:PAGE]), len(rows) > PAGE
-    rows = list((found.filter(pk__lt=before) if before else found).order_by('-pk')[:PAGE + 1])
-    return with_replies(chat, rows[:PAGE][::-1]), len(rows) > PAGE
+    size = PAGE
+    if back_to:  # all down to this one, and a few more so that it does not stand at the edge
+        size = min(MANY, Message.objects.filter(chat=chat, pk__gte=back_to, pk__lt=before).count() + 10)
+    rows = list((found.filter(pk__lt=before) if before else found).order_by('-pk')[:size + 1])
+    return with_replies(chat, rows[:size][::-1]), len(rows) > size
+
+
+def pins(chat):
+    """The pinned messages that are still there, in their order."""
+    ids = [int(x) for x in chat.pinned.split(',') if x]
+    found = Message.objects.filter(chat=chat, deleted_on=None).prefetch_related('document').in_bulk(ids) if ids else {}
+    return [found[x] for x in ids if x in found]
+
+
+def pictures(keys):
+    """Who of them has a picture, and since when, so that a browser asks for each only once."""
+    return {p: stamp(on) for p, on in ChatPerson.objects.filter(person__in=keys, picture_on__isnull=False).values_list('person', 'picture_on')}
+
+
+def last_seen(people):
+    """When the last of them was there. Who left a moment ago is not in the database yet."""
+    now = [hub.gone[p] for p in people if p in hub.gone]
+    return max([*now, *ChatPerson.objects.filter(person__in=people, last_online__isnull=False).values_list('last_online', flat=True)], default=None)
 
 
 def chat_json(chat):
-    return {'id': chat.pk, 'kind': chat.kind, 'title': chat.order_id, 'order': chat.order_id, 'vendor': chat.vendor_id, 'last': chat.last_message}
+    return {'id': chat.pk, 'kind': chat.kind, 'title': chat.order_id, 'order': chat.order_id, 'vendor': chat.vendor_id, 'vendorCode': chat.vendor.code, 'last': chat.last_message}
 
 
 def room_json(room):
     me, chat, order, out = room.me, room.chat, room.order, chat_json(room.chat)
-    out |= {'may': not room.closed, 'why': room.closed, 'online': hub.online(room.others), 'completedOn': '', 'deleteOn': '', 'status': '', 'deleted': '',
+    online = hub.online(room.others)
+    seen = None if online else last_seen(room.others)
+    out |= {'may': not room.closed, 'why': room.closed, 'online': online, 'lastSeen': stamp(seen) if seen else '', 'pinned': [quote_json(m) for m in pins(chat)] if chat.pk else [],
+            'pictures': pictures({vendor_key(chat.vendor), *(p for p, _ in room.members)}), 'delivered': room.delivered, 'completedOn': '', 'deleteOn': '', 'status': '', 'deleted': '',
             'seen': max((last for p, last in room.members if not same_side(p, me.key)), default=0), 'lastRead': dict(room.members).get(me.key, 0)}
     gone = None if chat.pk else ChatHistory.objects.filter(about=order.code, what='Chat deleted').aggregate(on=Max('saved_on'))['on']
     out |= {
@@ -98,14 +133,29 @@ class ListView(ChatBase):
                 hits = Message.objects.filter(chat__in=places.values('chat'), text__icontains=text).values('chat').annotate(m=Max('pk')).order_by('-m')[:PAGE]
                 found = {h['chat']: h['m'] for h in hits}
             places = places.filter(names | Q(chat__in=list(found)))
-        places = list(places.select_related('chat').order_by('-chat__last_message')[:PAGE + 1])
+        if not text and not request.GET.get('before'):
+            self.delivered(me)
+        places = list(places.select_related('chat__order', 'chat__vendor').order_by('-chat__last_message')[:PAGE + 1])
         more, places = len(places) > PAGE, places[:PAGE]
         last = Message.objects.select_related('document').in_bulk([found.get(p.chat_id, p.chat.last_message) for p in places])
         out = []
         for p in places:
             m = last.get(found.get(p.chat_id, p.chat.last_message))
-            out.append({**chat_json(p.chat), 'unread': p.unread, 'message': message_json(m) if m else None})
-        return Response({'me': me.key, 'chats': out, 'more': more, 'new': new})
+            order = p.chat.order
+            state = 'Completed' if order.completed_on else order.status if me.user else 'Open'
+            out.append({**chat_json(p.chat), 'state': state, 'unread': p.unread, 'message': message_json(m) if m else None})
+        keys = {vendor_key(p.chat.vendor) for p in places} | {picture_key(me)}
+        return Response({'me': me.key, 'chats': out, 'more': more, 'new': new, 'pictures': pictures(keys)})
+
+    @staticmethod
+    def delivered(me):
+        """A browser that was away is there again. Usually nothing is open, and then this is one question and no change."""
+        late = list(my_chats(me).filter(last_delivered__lt=F('chat__last_message')).values_list('pk', 'chat', 'chat__last_message', 'unread'))
+        for pk, chat, last, unread in late:
+            Member.objects.filter(pk=pk, last_delivered__lt=last).update(last_delivered=last)
+            if unread:
+                to = set(Member.objects.filter(chat=chat).exclude(person=me.key).values_list('person', flat=True))
+                hub.publish(to, {'type': 'delivered', 'chat': chat, 'person': me.key, 'last': last})
 
 
 class OpenView(ChatBase):
@@ -124,11 +174,23 @@ class MessagesView(ChatBase):
 
     def get(self, request):
         room = find_room(request.me, {'id': request.GET.get('id')})
-        rows, more = messages_of(room.chat, **({'after': number(request.GET['after'])} if 'after' in request.GET else {'before': number(request.GET.get('before'))}))
+        q = request.GET
+        rows, more = messages_of(room.chat, **({'after': number(q['after'])} if 'after' in q else {'before': number(q.get('before')), 'back_to': number(q.get('to') or 0)}))
         return Response({'messages': rows, 'more': more})
 
 
-def send(me, target, text, form, document=None, reply=None):
+class FindView(ChatBase):
+    """Searches in one chat, the newest hits first."""
+
+    def get(self, request):
+        room, text = find_room(request.me, {'id': request.GET.get('id')}), str(request.GET.get('q') or '').strip()[:100]
+        if len(text) < 2:
+            return Response({'found': []})
+        hits = Message.objects.filter(chat=room.chat).filter(Q(text__icontains=text) | Q(document__name__icontains=text)).select_related('document').order_by('-pk')[:50]
+        return Response({'found': [{**quote_json(m), 'on': stamp(m.sent_on)} for m in hits]})
+
+
+def send(me, target, text, form, document=None, reply=None, forwarded=False):
     """Saves a message, and only then tells it to the others. The same `form` twice gives the first message again."""
     started = time.monotonic()
     form = str(form or '')[:40]
@@ -149,23 +211,27 @@ def send(me, target, text, form, document=None, reply=None):
         if first:
             if first.sender != me.key:
                 raise Refused('Wrong data')
-            return room.chat, with_replies(room.chat, [first])[0]
+            return room.chat, {**with_replies(room.chat, [first])[0], 'delivered': room.delivered >= first.pk}
         reply = number(reply or 0)
         if reply and not Message.objects.filter(chat=room.chat, pk=reply).exists():
             raise Refused('The message you answer is not there any more.')
         if document:
             document.save()
             DocumentLink.objects.create(document=document, page='po', code=room.order.code)
-            document.status = files.scan_soon(document.pk)
-        message = Message.objects.create(chat=room.chat, sender=me.key, name=me.name, text=text, document=document, reply_to=reply, form=form, sent_on=timezone.now())
+            if document.status == SCANNING:
+                document.status = files.scan_soon(document.pk)
+        message = Message.objects.create(chat=room.chat, sender=me.key, name=me.name, text=text, document=document, reply_to=reply, form=form, forwarded=forwarded, sent_on=timezone.now())
         Chat.objects.filter(pk=room.chat.pk).update(last_message=message.pk)
         room.chat.last_message = message.pk
         there = set(Member.objects.filter(chat=room.chat).values_list('person', flat=True))
         want = {me.key} | (there and vendor_people(room.chat.vendor) or room.first_members())
         Member.objects.bulk_create([Member(chat=room.chat, person=p) for p in sorted(want - there)])
-        Member.objects.filter(chat=room.chat, person=me.key).update(last_read=message.pk, unread=0)
-        Member.objects.filter(chat=room.chat).exclude(person=me.key).update(unread=F('unread') + 1)
+        Member.objects.filter(chat=room.chat, person=me.key).update(last_read=message.pk, last_delivered=message.pk, unread=0)
         to, shown = who_gets(room, there | want), with_replies(room.chat, [message])[0]
+        online = hub.there(to)
+        Member.objects.filter(chat=room.chat).exclude(person=me.key).update(
+            unread=F('unread') + 1, last_delivered=Case(When(person__in=online, then=Value(message.pk)), default=F('last_delivered'), output_field=BigIntegerField()))
+        shown['delivered'] = any(not same_side(p, me.key) for p in online)
 
         event = {'type': 'message', 'chat': chat_json(room.chat), 'message': shown}
         transaction.on_commit(lambda: hub.publish(to, event, started))
@@ -211,6 +277,181 @@ def typing(request, pk):
     return JsonResponse({})
 
 
+def change(me, pk, do):
+    """Changes one message and shows it to all who are in the chat. One change after the other, as with sending."""
+    with transaction.atomic():
+        message = Message.objects.select_related('chat__order', 'chat__vendor').filter(pk=number(pk)).first()
+        if message is None:
+            raise Refused(GONE)
+        room = room_of(me, message.chat)
+        if room.closed:
+            raise Refused(room.closed)
+        Chat.objects.select_for_update().get(pk=message.chat_id)
+        message = Message.objects.select_related('chat', 'document').filter(pk=message.pk).first()
+        if message is None or message.deleted_on:
+            raise Refused(GONE)
+        do(message, room)
+        shown = with_replies(room.chat, [message])[0]
+        to = who_gets(room, [p for p, _ in room.members])
+        transaction.on_commit(lambda: hub.publish(to, {'type': 'changed', 'chat': room.chat.pk, 'message': shown}))
+    return shown
+
+
+GONE = 'This message is not there any more.'
+
+
+def own_and_new(me, message, room, time_, what):
+    """What was agreed must stay as it was written: only the sender, only soon after sending, and not in a dispute."""
+    if message.sender != me.key:
+        raise Refused(f'Only who sent a message can {what} it.')
+    if message.kept_by:
+        raise Refused(f'This message is kept as a decision, so nobody can {what} it.')
+    if room.order.legal_hold or room.order.open_issue:
+        raise Refused(f'The PO has a dispute or hold, so nobody can {what} a message.')
+    if timezone.now() - message.sent_on > time_:
+        raise Refused(f'This message is too old to {what}. It can be done for {"15 minutes" if time_ == EDIT else "1 hour"} after sending.')
+
+
+@protected
+class EditView(ChatBase):
+    def post(self, request):
+        me, given = request.me, request.data
+
+        def do(m, room):
+            own_and_new(me, m, room, EDIT, 'edit')
+            text = words(given.get('text'), not m.document_id)
+            if text == m.text:
+                return
+            m.first_text = m.text if m.first_text is None else m.first_text
+            m.text, m.edited_on = text, timezone.now()
+            m.save(update_fields=['text', 'first_text', 'edited_on'])
+        return Response(change(me, given.get('message'), do))
+
+
+@protected
+class DeleteView(ChatBase):
+    """Takes the words and the chat file off all screens. A business document stays at the PO."""
+
+    def post(self, request):
+        me = request.me
+
+        def do(m, room):
+            own_and_new(me, m, room, DELETE, 'delete')
+            d = m.document
+            first = m.text if m.first_text is None else m.first_text
+            m.first_text = first + (f'\n(File: {d.name})' if d else '')
+            m.text, m.document, m.reactions, m.deleted_on = '', None, None, timezone.now()
+            m.save(update_fields=['text', 'first_text', 'document', 'reactions', 'deleted_on'])
+            if d and d.kind == CHAT_FILE and not Message.objects.filter(document=d).exists():
+                Document.objects.filter(pk=d.pk).update(status=REMOVED)
+            if str(m.pk) in room.chat.pinned.split(','):
+                set_pins(room, [x for x in pins(room.chat) if x.pk != m.pk])
+        return Response(change(me, request.data.get('message'), do))
+
+
+@protected
+class ReactView(ChatBase):
+    def post(self, request):
+        me, emoji = request.me, request.data.get('emoji')
+        if emoji and emoji not in REACTIONS:
+            raise Refused('Wrong data')
+
+        def do(m, room):
+            all_ = json.loads(m.reactions or '{}')
+            all_.pop(me.key, None)
+            if emoji:
+                all_[me.key] = [emoji, me.name]
+            m.reactions = json.dumps(all_, ensure_ascii=False) if all_ else None
+            m.save(update_fields=['reactions'])
+        return Response(change(me, request.data.get('message'), do))
+
+
+def set_pins(room, messages):
+    room.chat.pinned = ','.join(str(m.pk) for m in messages)
+    Chat.objects.filter(pk=room.chat.pk).update(pinned=room.chat.pinned)
+    event = {'type': 'pinned', 'chat': room.chat.pk, 'pinned': [quote_json(m) for m in messages]}
+    to = who_gets(room, [p for p, _ in room.members])
+    transaction.on_commit(lambda: hub.publish(to, event))
+
+
+@protected
+class PinView(ChatBase):
+    def post(self, request):
+        on = request.data.get('on') is True
+
+        def do(m, room):
+            room.chat.refresh_from_db(fields=['pinned'])
+            there = [x for x in pins(room.chat) if x.pk != m.pk]
+            if on and len(there) >= PINS:
+                raise Refused(f'{PINS} messages are pinned already. Take one away first.')
+            set_pins(room, [m, *there] if on else there)
+        return Response(change(request.me, request.data.get('message'), do))
+
+
+@protected
+class ForwardView(ChatBase):
+    """Into the chats of other POs. What belongs to one vendor never reaches another: only words that the office itself wrote may go
+    to any vendor, everything else stays with the same vendor."""
+
+    def post(self, request):
+        me, given = request.me, request.data
+        to, form = given.get('to'), str(given.get('form') or '')[:28]
+        if not isinstance(to, list) or not to or len(to) > FORWARDS or not form:
+            raise Refused(f'Choose 1 to {FORWARDS} chats')
+        with files.ONE_FILE, transaction.atomic():
+            m = Message.objects.select_related('chat__order', 'chat__vendor', 'document').filter(pk=number(given.get('message')), deleted_on=None).first()
+            if m is None:
+                raise Refused(GONE)
+            room_of(me, m.chat)
+            d = m.document
+            if d and d.status != READY:
+                raise Refused('This file is still being checked.' if d.status == SCANNING else 'This file cannot be sent.')
+            if not d and not m.text:
+                raise Refused(GONE)
+            out = []
+            for pk in sorted({number(x) for x in to}):  # in one order, so that two who do it at once do not wait for each other
+                room = find_room(me, {'id': pk})
+                if room.chat.vendor_id != m.chat.vendor_id and (d or not m.sender.startswith('u:')):
+                    raise Refused('A file, or what a vendor wrote, can only go to chats of the same vendor.')
+                copy = Document(name=d.name, kind=CHAT_FILE, type=d.type, size=d.size, file=d.file, vendor=room.chat.vendor, status=READY, scanned=d.scanned, by=me.key, by_name=me.name, on=timezone.now()) if d else None
+                chat, shown = send(me, {'id': pk}, m.text, f'{form}:{pk}', copy, forwarded=True)
+                out.append({'chat': chat_json(chat), 'message': shown})
+        return Response({'sent': out})
+
+
+def vendor_key(vendor):
+    return f'v:{vendor.code}'
+
+
+def picture_key(me):
+    """A user has an own picture, a vendor one for the company."""
+    return me.key if me.user else vendor_key(me.vendor)
+
+
+@protected
+class PictureView(ChatBase):
+    def get(self, request):
+        me, of = request.me, str(request.GET.get('of') or '')
+        if me.vendor:  # its own, and of users who are in one of its chats
+            fine = of == picture_key(me) or of.startswith('u:') and Member.objects.filter(person=of, chat__in=my_chats(me).values('chat')).exists()
+        else:
+            fine = of == me.key or me.may(PO)
+        found = ChatPerson.objects.filter(person=of, picture__isnull=False).first() if fine else None
+        if not found:
+            raise Refused('There is no picture.')
+        data = bytes(found.picture)
+        return HttpResponse(data, content_type=files.TYPES[files.kind_of(data)])
+
+    def post(self, request):
+        me, data = request.me, None
+        if request.data.get('data'):
+            data, kind = files.check(request.data['data'])
+            if kind not in ('.jpg', '.png', '.webp') or len(data) > PICTURE:
+                raise Refused('This picture cannot be used. Choose another one.')
+        ChatPerson.objects.update_or_create(person=picture_key(me), defaults={'picture': data, 'picture_on': timezone.now() if data else None})
+        return Response({'pictures': pictures({picture_key(me)}), 'of': picture_key(me)})
+
+
 @protected
 class KeepView(ChatBase):
     """Marks a message as a decision. It stays when the chat is deleted."""
@@ -218,8 +459,8 @@ class KeepView(ChatBase):
     def post(self, request):
         me = request.me
         message = Message.objects.select_related('chat__order', 'chat__vendor', 'document').filter(pk=number(request.data.get('message'))).first()
-        if message is None:
-            raise Refused('This message is not there any more.')
+        if message is None or message.deleted_on:
+            raise Refused(GONE)
         room = room_of(me, message.chat)
         if not me.user or not me.writes_po:
             raise Refused('Only people who may write a Purchase order can keep a decision.')

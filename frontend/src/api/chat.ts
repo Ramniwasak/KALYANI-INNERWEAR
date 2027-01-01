@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { api, ApiError, getFile, openLine, why } from '../login/server'
+import { api, ApiError, getFile, openLine, upload, why } from '../login/server'
 
 /**
  * The chats. The list is read once. After that one open line brings each new message, and only the chat it belongs to is
@@ -7,20 +7,23 @@ import { api, ApiError, getFile, openLine, why } from '../login/server'
  */
 export interface Doc { id: number; name: string; kind: string; type: string; size: number; status: 'Scanning' | 'Ready' | 'Blocked'; scanned: boolean }
 /** The message that another one answers, cut short. */
-export interface Quote { id: number; from: string; name: string; text: string; file: string }
-export interface Message { id: number; from: string; name: string; text: string; on: string; form: string; kept: string; document: Doc | null; reply?: Quote | null }
-export interface ChatHead { id: number | null; title: string; order: string; vendor: string; last: number }
-export interface ChatRow extends ChatHead { unread: number; message: Message | null }
+export interface Quote { id: number; from: string; name: string; text: string; file: string; deleted?: boolean }
+export interface Message { id: number; from: string; name: string; text: string; on: string; form: string; kept: string; document: Doc | null; reply?: Quote | null
+  edited?: boolean; deleted?: boolean; forwarded?: boolean; /** Person -> emoji and name. */ reactions?: Record<string, [string, string]>; /** Only when it is new: it reached the other side. */ delivered?: boolean }
+export interface ChatHead { id: number | null; title: string; order: string; vendor: string; vendorCode?: string; last: number }
+export interface ChatRow extends ChatHead { unread: number; state?: string; message: Message | null }
 export interface RoomHead extends ChatHead {
   may: boolean; why: string; online: boolean; seen: number; lastRead: number; status: string; completedOn: string; deleteOn: string; deleted: string
   purchaser?: string; lines?: { name: string; colour: string; qty: string; unit: string }[]
+  /** A server before version 45 does not know these. */
+  lastSeen?: string; pinned?: Quote[]; delivered?: number; pictures?: Record<string, string>
   /** Only for the office. */
   issue?: string; hold?: boolean; mayMark?: boolean; mayHold?: boolean
 }
 /** A file on its way. `url` shows a photo before it has arrived. */
 export interface Sending { name: string; data: string; kind: string; size: number; type: string; url: string }
 /** Written here, and not yet saved by the server. */
-export interface Waiting { form: string; text: string; error: string; on: string; reply?: Quote; file?: Sending }
+export interface Waiting { form: string; text: string; error: string; on: string; reply?: Quote; file?: Sending; /** How much of the file has gone, 0 to 1. */ part?: number; /** There was no connection: it goes by itself when the line is back. */ offline?: boolean }
 /** Which chat: one of the list, or the one of a PO. */
 export type Target = { id: number } | { order: string }
 export interface Room { target: Target; head?: RoomHead; messages: Message[]; more: boolean; older: boolean; error: string; waiting: Waiting[]; typing: string; /** The first message that was new when the chat was opened. */ newFrom?: number }
@@ -29,13 +32,17 @@ interface State {
   /** off: this server has no chat yet. */
   line: 'closed' | 'open' | 'off'
   me: string; chats: ChatRow[]; more: boolean; fresh: number; ready: boolean; error: string
-  panel: boolean; room?: Room
+  panel: boolean; /** On a computer: all chats at the left and the open one at the right, in place of a small one beside the page. */ wide: boolean; room?: Room
+  /** The server is of version 45 or later, so it knows pictures. */
+  newer: boolean
+  /** Person, or vendor as v:V001 -> when the picture was set. */
+  faces: Record<string, string>
   /** What was written and not sent, by chat (draftKey). Only in memory, like everything here. */
   drafts: Record<string, string>
   /** Goes up when a file came into a chat of this PO, so that its list of documents is read again. */
   files: Record<string, number>
 }
-const NEW: State = { line: 'closed', me: '', chats: [], more: false, fresh: 0, ready: false, error: '', panel: false, files: {}, drafts: {} }
+const NEW: State = { line: 'closed', me: '', chats: [], more: false, fresh: 0, ready: false, error: '', panel: false, wide: true, newer: false, faces: {}, files: {}, drafts: {} }
 let s: State = NEW
 const listeners = new Set<() => void>()
 const set = (change: Partial<State>) => { s = { ...s, ...change }; listeners.forEach(fn => fn()) }
@@ -73,9 +80,9 @@ let login = 0 // goes up when the login changes, so that a late answer for the p
 export const loadList = async () => {
   const mine = login
   try {
-    const got = await api<{ me: string; chats: ChatRow[]; more: boolean; new: number }>('chat/list')
+    const got = await api<{ me: string; chats: ChatRow[]; more: boolean; new: number; pictures?: Record<string, string> }>('chat/list')
     if (mine !== login) return
-    set({ me: got.me, chats: got.chats, more: got.more, fresh: got.new, ready: true, error: '' })
+    set({ me: got.me, chats: got.chats, more: got.more, fresh: got.new, ready: true, error: '', newer: !!got.pictures, faces: { ...s.faces, ...got.pictures } })
   } catch (e) { if (mine === login) set(e instanceof ApiError && e.status === 404 ? { line: 'off' } : { error: why(e) }) }
 }
 export const moreChats = async () => {
@@ -94,9 +101,11 @@ const setUnread = (id: number, unread: number) => {
 
 // The open chat
 
-export const showPanel = (panel: boolean) => { if (!panel) keepRoom(); set({ panel, ...(!panel && { room: undefined }) }) }
+export const showPanel = (panel: boolean, wide = s.wide) => { if (!panel) keepRoom(); set({ panel, wide, ...(!panel && { room: undefined }) }) }
+export const setWide = (wide: boolean) => set({ wide })
 export const closeRoom = () => { keepRoom(); set({ room: undefined }) }
-export const openRoom = (target: Target) => {
+export const openRoom = (target: Target, wide = s.wide) => {
+  if (wide !== s.wide) set({ wide })
   if (!same(s.room?.target, target)) {
     keepRoom()
     set({ panel: true, room: { messages: [], more: false, older: false, error: '', waiting: [], typing: '', ...keptRoom(target), target } })
@@ -119,7 +128,7 @@ export const readRoom = async () => {
     // Another chat than before, when the PO went to another vendor: then nothing of the old one stays
     const old = s.room!.head?.id && s.room!.head.id !== got.chat.id ? [] : s.room!.messages, gap = old.length > 0 && got.more && got.messages[0].id > old.at(-1)!.id
     // After a long break there can be a hole between the old page and the new one. Then the old page is read again by scrolling
-    set({ me: got.me, room: { ...s.room!, head: got.chat, error: '', messages: gap ? got.messages : join(old, got.messages), more: gap || !old.length ? got.more : s.room!.more,
+    set({ me: got.me, faces: { ...s.faces, ...got.chat.pictures }, room: { ...s.room!, head: got.chat, error: '', messages: gap ? got.messages : join(old, got.messages), more: gap || !old.length ? got.more : s.room!.more,
       ...(s.room!.newFrom === undefined && { newFrom: firstNew(got.chat, got.messages, got.more, got.me) }) } })
     readSoon()
   } catch (e) {
@@ -141,6 +150,56 @@ export const olderMessages = async () => {
   } catch { changeRoom({ older: false }) }
 }
 
+/** Reads up to a message that is further up, such as one that was searched. */
+export const readUpTo = async (id: number) => {
+  for (let i = 0; i < 12; i++) {
+    const r = s.room
+    if (!r?.head?.id || !r.messages.length || r.messages[0].id <= id || !r.more) return
+    const got = await api<{ messages: Message[]; more: boolean }>(`chat/messages?id=${r.head.id}&before=${r.messages[0].id}&to=${id}`)
+    if (s.room?.head?.id !== r.head.id) return
+    changeRoom({ messages: join(got.messages, s.room.messages), more: got.more })
+  }
+}
+export const findInRoom = async (id: number, text: string) => (await api<{ found: (Quote & { on: string })[] }>(`chat/find?id=${id}&q=${encodeURIComponent(text)}`)).found
+
+// What is done with a message that is there
+
+export const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '✅', '❌']
+const MINUTE = 60_000
+/** The server decides; this only keeps what it would refuse out of the menu. */
+export const mayEdit = (m: Message) => !m.kept && Date.now() - +new Date(m.on) < 15 * MINUTE
+export const mayDelete = (m: Message) => !m.kept && Date.now() - +new Date(m.on) < 60 * MINUTE
+const quoteOf = (q: Quote, m: Message): Quote => (q.id === m.id ? { ...q, text: m.text.slice(0, 200), file: m.document?.name ?? '', deleted: m.deleted } : q)
+/** A message is another one now: where it stands, where it was answered, where it is pinned, and in the list. */
+const changed = (chat: number, m: Message) => {
+  if (s.room?.head?.id === chat) {
+    changeRoom({ messages: s.room.messages.map(x => (x.id === m.id ? m : x.reply?.id === m.id ? { ...x, reply: quoteOf(x.reply, m) } : x)) })
+    if (s.room.head.pinned) changeHead({ pinned: s.room.head.pinned.map(q => quoteOf(q, m)) })
+    if (m.deleted && s.room.head.order) set({ files: { ...s.files, [s.room.head.order]: -m.id } })
+  }
+  before = before.map(r => (r.head?.id === chat ? { ...r, messages: r.messages.map(x => (x.id === m.id ? m : x)) } : r))
+  if (s.chats.some(c => c.id === chat && c.message?.id === m.id)) set({ chats: s.chats.map(c => (c.id === chat && c.message?.id === m.id ? { ...c, message: m } : c)) })
+}
+const act = async (what: string, m: Message, more: object) => { const id = s.room!.head!.id!; changed(id, await api<Message>(`chat/${what}`, 'POST', { message: m.id, ...more })) }
+export const editMessage = (m: Message, text: string) => act('edit', m, { text })
+export const deleteMessage = (m: Message) => act('delete', m, {})
+export const pinMessage = (m: { id: number }, on: boolean) => act('pin', m as Message, { on })
+/** It shows at once, and goes back when the server says no. */
+export const react = async (m: Message, emoji: string) => {
+  const id = s.room!.head!.id!, { [s.me]: old, ...others } = m.reactions ?? {}, next = old?.[0] === emoji ? '' : emoji
+  changed(id, { ...m, reactions: next ? { ...others, [s.me]: [next, ''] } : others })
+  try { await act('react', m, { emoji: next }) } catch (e) { changed(id, m); throw e }
+}
+export const forward = async (m: Message, to: number[], form: string) =>
+  (await api<{ sent: Sent[] }>('chat/forward', 'POST', { message: m.id, to, form })).sent.forEach(x => arrived(x.chat, x.message))
+export const setPicture = async (data: string) => {
+  const got = await api<{ of: string; pictures: Record<string, string> }>('chat/picture', 'POST', { data })
+  const { [got.of]: _, ...rest } = s.faces
+  set({ faces: { ...rest, ...got.pictures } })
+}
+/** Whose picture stands for a person: one of a vendor has the picture of the company. */
+export const faceKey = (person: string) => (person[0] === 'v' ? person.split(':').slice(0, 2).join(':') : person)
+
 /** Which messages were seen goes to the server once, a moment after the last one came. */
 let timer: ReturnType<typeof setTimeout> | undefined
 export const readSoon = () => {
@@ -160,17 +219,21 @@ const change = (t: Target, fn: (w: Waiting[]) => Partial<Room>) => {
   if (same(s.room?.target, t)) changeRoom(fn(s.room!.waiting))
   else before = before.map(r => (same(r.target, t) ? { ...r, ...fn(r.waiting) } : r))
 }
+const uploads = new Map<string, AbortController>()
 const sendOne = async (r: Room, w: Waiting) => {
-  const mine = login
-  const left = (x: Waiting[], error?: string) => (error ? x.map(y => (y.form === w.form ? { ...y, error } : y)) : x.filter(y => y.form !== w.form))
+  const mine = login, stop = new AbortController()
+  const put = (more: Partial<Waiting>) => change(r.target, x => ({ waiting: x.map(y => (y.form === w.form ? { ...y, ...more } : y)) }))
+  let shown = 0
+  const part = (n: number) => { if (n - shown >= .04 || n === 1) { shown = n; put({ part: n }) } }
   try {
     const say = { text: w.text, form: w.form, reply: w.reply?.id }
-    const got = await (w.file ? api<Sent>('chat/documents', 'POST', { ...say, name: w.file.name, kind: w.file.kind, data: w.file.data, chat: goesTo(r) }) : api<Sent>('chat/send', 'POST', { ...goesTo(r), ...say }))
+    const got = await (w.file ? (uploads.set(w.form, stop), upload<Sent>('chat/documents', { ...say, name: w.file.name, kind: w.file.kind, data: w.file.data, chat: goesTo(r) }, part, stop.signal)) : api<Sent>('chat/send', 'POST', { ...goesTo(r), ...say }))
     if (mine !== login) return
+    tries = 0
     if (w.file?.url && got.message.document) pictures.set(got.message.document.id, Promise.resolve(w.file.url))
     arrived(got.chat, got.message)
-    change(r.target, x => ({ waiting: left(x) }))
-  } catch (e) { change(r.target, x => ({ waiting: left(x, why(e)) })); if (same(s.room?.target, r.target) && e instanceof ApiError && e.status === 400) readRoom() }
+    change(r.target, x => ({ waiting: x.filter(y => y.form !== w.form) }))
+  } catch (e) { if (mine !== login) return; put({ error: why(e), part: undefined, offline: e instanceof ApiError && e.status === 0 }); if (e instanceof ApiError && e.status === 0) tryLater(); if (same(s.room?.target, r.target) && e instanceof ApiError && e.status === 400) readRoom() } finally { uploads.delete(w.form) }
 }
 interface Sent { chat: ChatHead; message: Message }
 /** It stands in the chat at once, with a clock, until the server has saved it. */
@@ -179,11 +242,28 @@ export const sendNow = (text: string, reply?: Quote, file?: Sending) => {
   changeRoom({ waiting: [...s.room!.waiting, w] })
   return sendOne(s.room!, w)
 }
-/** With the same key, so a message that did arrive is not there twice. */
-export const sendAgain = (w: Waiting) => {
-  changeRoom({ waiting: s.room!.waiting.map(x => (x.form === w.form ? { ...x, error: '' } : x)) })
-  return sendOne(s.room!, w)
+/** All stand in the chat at once and go one after the other, so that they arrive in this order. */
+export const sendFiles = async (text: string, reply: Quote | undefined, files: Sending[]) => {
+  const all = files.map((file, i): Waiting => ({ form: key(), text: i ? '' : text, error: '', on: new Date().toISOString(), reply: i ? undefined : reply, file })), r = s.room!
+  changeRoom({ waiting: [...r.waiting, ...all] })
+  for (const w of all) await sendOne(r, w)
 }
+/** With the same key, so a message that did arrive is not there twice. */
+export const sendAgain = (w: Waiting, r = s.room!) => {
+  change(r.target, x => ({ waiting: x.map(y => (y.form === w.form ? { ...y, error: '', offline: false } : y)) }))
+  return sendOne(r, w)
+}
+/** The line is back: what could not go without it goes now, in its order. */
+let going = false, tries = 0, later: ReturnType<typeof setTimeout> | undefined
+const sendLeft = async () => {
+  if (going) return
+  going = true
+  clearTimeout(later)
+  try { for (const r of [...(s.room ? [s.room] : []), ...before.filter(x => !same(s.room?.target, x.target))]) for (const w of r.waiting) if (w.offline) await sendAgain(w, r) } finally { going = false }
+}
+/** Also when the line did not notice the break. It waits longer each time, up to a minute. */
+const tryLater = () => { clearTimeout(later); later = setTimeout(sendLeft, Math.min(60_000, 4000 * 2 ** tries++)) }
+export const stopUpload = (form: string) => { uploads.get(form)?.abort(); dropWaiting(form) }
 export const dropWaiting = (form: string) => changeRoom({ waiting: s.room!.waiting.filter(x => x.form !== form) })
 
 /** Photos that were shown already, so that each comes over the line once. Gone when the login changes. */
@@ -196,7 +276,16 @@ export const pictureOf = (id: number) => {
   url.catch(() => pictures.delete(id)) // the next look tries it again
   return url
 }
-const forgetPictures = () => { pictures.forEach(p => p.then(URL.revokeObjectURL, () => { /* never came */ })); pictures.clear() }
+const faces = new Map<string, Promise<string>>()
+export const faceOf = (who: string, since: string) => {
+  const k = `${who} ${since}`, there = faces.get(k)
+  if (there) return there
+  const url = getFile(`chat/picture?of=${encodeURIComponent(who)}`).then(b => URL.createObjectURL(b))
+  faces.set(k, url)
+  url.catch(() => faces.delete(k))
+  return url
+}
+const forgetPictures = () => { for (const all of [pictures, faces]) { all.forEach(p => p.then(URL.revokeObjectURL, () => { /* never came */ })); all.clear() } }
 
 let typed = 0
 /** At most once in 4 seconds, and only when somebody is there to see it. */
@@ -218,6 +307,7 @@ const arrived = (c: ChatHead, m: Message) => {
     changeRoom({ messages: join(s.room!.messages, [m]), ...(!mine && { typing: '' }) })
     // Who answers has read what came before, so the ticks follow without a second event
     if (!mine && s.room!.head && !sameSide(m.from, s.me)) changeHead({ seen: Math.max(s.room!.head.seen, m.id) })
+    if (mine && m.delivered && s.room!.head) changeHead({ delivered: Math.max(s.room!.head.delivered ?? 0, m.id) })
     if (fresh) readRoom() // the first message made the chat, so its head is a new one
     else { if (mine) changeHead({ lastRead: Math.max(s.room!.head!.lastRead, m.id) }); readSoon() }
   }
@@ -233,11 +323,11 @@ const arrived = (c: ChatHead, m: Message) => {
 }
 
 type Event = { type: 'hello' } | { type: 'message'; chat: ChatHead; message: Message } | { type: 'read'; chat: number; person: string; last: number } | { type: 'typing'; chat: number; person: string }
-  | { type: 'online'; chat: number; on: boolean } | { type: 'kept'; chat: number; id: number; by: string } | { type: 'status'; order: string } | { type: 'document'; id: number; status: Doc['status']; scanned: boolean }
+  | { type: 'online'; chat: number; on: boolean; at?: string } | { type: 'delivered'; chat: number; person: string; last: number } | { type: 'changed'; chat: number; message: Message } | { type: 'pinned'; chat: number; pinned: Quote[] } | { type: 'kept'; chat: number; id: number; by: string } | { type: 'status'; order: string } | { type: 'document'; id: number; status: Doc['status']; scanned: boolean }
 let typingEnds: ReturnType<typeof setTimeout> | undefined
 export const take = (e: Event) => {
   const head = s.room?.head
-  if (e.type === 'hello') { set({ line: 'open' }); loadList(); readRoom() }
+  if (e.type === 'hello') { set({ line: 'open' }); loadList(); readRoom(); sendLeft() }
   else if (e.type === 'message') arrived(e.chat, e.message)
   else if (e.type === 'read') {
     if (e.person === s.me) { const row = s.chats.find(c => c.id === e.chat); if (row && e.last >= row.last) setUnread(e.chat, 0) }
@@ -246,9 +336,12 @@ export const take = (e: Event) => {
     changeRoom({ typing: e.person[0] === 'v' ? head.vendor : 'Kalyani' })
     clearTimeout(typingEnds)
     typingEnds = setTimeout(() => changeRoom({ typing: '' }), 6000)
-  } else if (e.type === 'online' && head?.id === e.chat) changeHead({ online: e.on })
+  } else if (e.type === 'online' && head?.id === e.chat) changeHead({ online: e.on, ...(!e.on && { lastSeen: e.at }) })
+  else if (e.type === 'delivered') { if (head?.id === e.chat && !sameSide(e.person, s.me)) changeHead({ delivered: Math.max(head.delivered ?? 0, e.last) }) }
+  else if (e.type === 'changed') changed(e.chat, e.message)
+  else if (e.type === 'pinned') { if (head?.id === e.chat) changeHead({ pinned: e.pinned }) }
   else if (e.type === 'kept' && head?.id === e.chat) changeRoom({ messages: s.room!.messages.map(m => (m.id === e.id ? { ...m, kept: e.by } : m)) })
-  else if (e.type === 'status' && head?.order === e.order) readRoom()
+  else if (e.type === 'status') { if (head?.order === e.order) readRoom(); if (s.chats.some(c => c.order === e.order)) loadList() }
   else if (e.type === 'document' && s.room) changeRoom({ messages: s.room.messages.map(m => (m.document?.id === e.id ? { ...m, document: { ...m.document, status: e.status, scanned: e.scanned } } : m)) })
 }
 
@@ -262,7 +355,7 @@ const SILENT = 65_000 // the server gives a sign every 25 seconds
 /** Keeps the line open until the returned function is called. After a break it waits longer each time, up to a minute. */
 export const startLine = () => {
   let stop = new AbortController(), ended = false, wait = 1000, sleeping: ReturnType<typeof setTimeout> | undefined, wake = () => {}
-  const back = () => { if (!document.hidden) { wake(); readSoon() } }
+  const back = () => { if (!document.hidden) { wake(); readSoon(); sendLeft() } }
   document.addEventListener('visibilitychange', back)
   window.addEventListener('online', back)
   ;(async () => {
@@ -295,4 +388,4 @@ export const startLine = () => {
   return () => { ended = true; stop.abort(); wake(); clearTimeout(timer); document.removeEventListener('visibilitychange', back); window.removeEventListener('online', back) }
 }
 /** Another person logs in, or this one logs out. */
-export const forgetChat = () => { clearTimeout(timer); login++; before = []; forgetPictures(); set({ ...NEW, room: undefined }) }
+export const forgetChat = () => { clearTimeout(timer); clearTimeout(later); tries = 0; login++; uploads.forEach(u => u.abort()); before = []; forgetPictures(); set({ ...NEW, room: undefined }) }

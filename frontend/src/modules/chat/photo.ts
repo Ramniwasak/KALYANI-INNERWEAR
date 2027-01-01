@@ -15,3 +15,15 @@ export const smaller = async (file: File): Promise<File> => {
     return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file
   } catch { return file } // the browser cannot read it, so the server says what is wrong with it
 }
+
+/** The middle of a photo, small, for the round picture of a person. */
+export const square = async (file: File): Promise<File> => {
+  const picture = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => { throw new Error('This picture cannot be used. Choose another one.') })
+  const side = Math.min(picture.width, picture.height), canvas = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }), pen = canvas.getContext('2d')!
+  pen.fillStyle = '#fff'
+  pen.fillRect(0, 0, 256, 256)
+  pen.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, 256, 256)
+  picture.close()
+  const blob = await new Promise<Blob | null>(ok => canvas.toBlob(ok, 'image/jpeg', 0.85))
+  return new File([blob!], 'picture.jpg', { type: 'image/jpeg' })
+}

@@ -28,6 +28,7 @@ class Chat(models.Model):
     order = models.ForeignKey(PurchaseOrder, models.PROTECT, related_name='+', null=True, db_constraint=False, db_column='order_no')
     vendor = link(Vendor, db_column='vendor_name', null=True)
     last_message = models.BigIntegerField(default=0, db_column='last_message_id')
+    pinned = text('pinned_message_ids', 200)  # the numbers of the pinned messages, newest first
     made_on = models.DateTimeField()
 
     SHOWN_BY = 'order_id'
@@ -41,6 +42,7 @@ class Member(models.Model):
     chat = models.ForeignKey(Chat, models.PROTECT, related_name='members', db_constraint=False, db_column='chat_id', db_index=False)
     person = person(db_index=True)
     last_read = models.BigIntegerField(default=0, db_column='last_read_message_id')
+    last_delivered = models.BigIntegerField(default=0, db_column='last_delivered_message_id')  # it reached an open browser of this person
     unread = models.PositiveIntegerField(default=0, db_column='unread_messages')  # counted up with each message, so a list never has to count
 
     class Meta:
@@ -91,11 +93,29 @@ class Message(models.Model):
     reply_to = models.BigIntegerField(default=0, db_column='reply_to_message_id')  # a message of the same chat, or 0. Only its number, so nothing stays of a deleted one
     form = models.CharField(max_length=40, db_column='form_key')  # made by the screen once for each message, so a second try is not a second message
     sent_on = models.DateTimeField()
+    forwarded = models.BooleanField(default=False)
+    reactions = models.TextField(null=True)  # {person: [emoji, name]}. One of each person, so it needs no table of its own
+    edited_on = models.DateTimeField(null=True)
+    deleted_on = models.DateTimeField(null=True)  # its place stays, so that everybody sees that something was there
+    first_text = models.TextField(null=True, db_column='first_message')  # as it was sent. No screen shows it; it is there for a dispute, and goes with the chat
 
     class Meta:
         db_table = 'chat_messages'
         constraints = [models.UniqueConstraint(fields=['chat', 'form'], name='chat_messages_once')]
         indexes = [models.Index(fields=['chat', 'id'], name='chat_messages_order')]
+
+
+class ChatPerson(models.Model):
+    """When somebody was last there, and the picture. The picture of a vendor stands under `v:V001`, one for the company."""
+    person = person(primary_key=True)
+    last_online = models.DateTimeField(null=True)
+    picture = models.BinaryField(null=True)
+    picture_on = models.DateTimeField(null=True)
+
+    SHOWN_BY = 'person'
+
+    class Meta:
+        db_table = 'chat_people'
 
 
 class ChatHistory(models.Model):
@@ -110,4 +130,4 @@ class ChatHistory(models.Model):
         db_table = 'chat_history'
 
 
-TABLES = [Chat, Member, Document, DocumentLink, Message, ChatHistory]
+TABLES = [Chat, Member, Document, DocumentLink, Message, ChatPerson, ChatHistory]
