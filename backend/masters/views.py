@@ -17,14 +17,14 @@ from accounts.rights import PAGES, my_rights
 from accounts.vendors import has_login, send_password
 from accounts.views import IsAdmin
 from chat.models import Chat, Document
-from purchase.models import PurchaseOrder, PurchaseOrderItem, VendorPrice
+from purchase.models import DESTROYED, PurchaseOrder, PurchaseOrderItem, VendorPrice
 from store.models import PAGE_TABLES, Issue
 
 from . import articles, levels, vendor_details, vendor_files
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 21
+LEVEL = 22
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category',
     'itemType': 'Item Type', 'gsm': 'GSM',
@@ -178,6 +178,15 @@ def rename_links(model, names):
             other.objects.filter(**{f.attname: was}).update(**{f.attname: now})
 
 
+def keep_unit(item, was):
+    """A quantity or price that is saved already would silently mean something else: 100 KG would become 100 PCS."""
+    line = PurchaseOrderItem.objects.filter(item=item.code).exclude(order__status=DESTROYED).first()
+    price = None if line else VendorPrice.objects.filter(item=item.code).first()
+    if line or price:
+        where = f'the PO {line.order_id}' if line else f'a price of {price.vendor_id}'
+        raise Refused(f'Unit cannot be changed from {was} to {item.unit_id}, because {where} has this item in {was}. Make a new item for the other unit')
+
+
 def save_rows(master, rows, user, copied=False):
     """Saves all rows or none. With `copied`, rows keep the codes they had in the browser."""
     model = MASTERS[master]
@@ -231,6 +240,8 @@ def save_rows(master, rows, user, copied=False):
                     raise Refused(f'{phones[row.phone].name} has the same mobile number. It is the user name, so each vendor needs an own one')
                 if fresh:  # no password opens this login until one is sent
                     row.password = make_password((copied and data.get('password')) or None)
+            if master == 'item' and not fresh and row.unit_id != before_all[code]['unit_id']:
+                keep_unit(row, before_all[code]['unit_id'])
             if tree:
                 changed = tree.settle(row, Refused) or changed
             if master == 'category' and not row.itemType_id and not copied:

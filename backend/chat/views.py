@@ -11,7 +11,6 @@ from django.views.decorators.http import require_POST
 from rest_framework.response import Response
 
 from accounts.base import Base, Refused
-from accounts.models import User
 from accounts.views import IsAdmin
 from masters.views import ONE, plain, stamp
 from purchase.models import PurchaseOrder
@@ -20,7 +19,7 @@ from store.models import Issue as MaterialIssue
 
 from . import files, lifecycle, report
 from .live import hub, open_line
-from .models import CHAT_FILE, KINDS, PO_TEAM, PO_VENDOR, PRIVATE, READY, REMOVED, Chat, ChatHistory, Document, DocumentLink, Member, Message
+from .models import CHAT_FILE, KINDS, PO_TEAM, READY, REMOVED, Chat, ChatHistory, Document, DocumentLink, Member, Message
 from .people import PO, ChatBase, find_room, my_chats, my_document, need_record, number, room_of, same_side, vendor_people, who_gets
 
 PAGE = 30
@@ -57,24 +56,14 @@ def messages_of(chat, before=None, after=None):
     return with_replies(chat, rows[:PAGE][::-1]), len(rows) > PAGE
 
 
-def title_for(key, chat):
-    """What the chat is called by this person. The other one of a private chat, or the PO."""
-    if chat.kind == PRIVATE:
-        return next(n for n in chat.key.split(':', 1)[1].split('|') if f'u:{n}' != key)
-    return chat.order_id
-
-
-def chat_json(key, chat):
-    return {'id': chat.pk, 'kind': chat.kind, 'title': title_for(key, chat), 'order': chat.order_id or '',
-            'vendor': chat.vendor_id or '', 'last': chat.last_message}
+def chat_json(chat):
+    return {'id': chat.pk, 'kind': chat.kind, 'title': chat.order_id, 'order': chat.order_id, 'vendor': chat.vendor_id, 'last': chat.last_message}
 
 
 def room_json(room):
-    me, chat, order, out = room.me, room.chat, room.order, chat_json(room.me.key, room.chat)
+    me, chat, order, out = room.me, room.chat, room.order, chat_json(room.chat)
     out |= {'may': not room.closed, 'why': room.closed, 'online': hub.online(room.others), 'completedOn': '', 'deleteOn': '', 'status': '', 'deleted': '',
-            'seen': max((last for p, last in room.members if not same_side(chat.kind, p, me.key)), default=0), 'lastRead': dict(room.members).get(me.key, 0)}
-    if order is None:
-        return out
+            'seen': max((last for p, last in room.members if not same_side(p, me.key)), default=0), 'lastRead': dict(room.members).get(me.key, 0)}
     gone = None if chat.pk else ChatHistory.objects.filter(about=order.code, what='Chat deleted').aggregate(on=Max('saved_on'))['on']
     out |= {
         'status': room.status.name if me.user or room.status.name in lifecycle.ENDED else 'Open',
@@ -104,8 +93,6 @@ class ListView(ChatBase):
         found = {}
         if text:
             names = Q(chat__order__code__icontains=text) | Q(chat__vendor__name__icontains=text)
-            if me.user:
-                names |= Q(chat__kind=PRIVATE, chat__key__icontains=text)
             if len(text) >= 3:  # only in the chats of this person, and only the newest hits
                 # The newest hits of all chats, so that one chat with many hits does not hide the others
                 hits = Message.objects.filter(chat__in=places.values('chat'), text__icontains=text).values('chat').annotate(m=Max('pk')).order_by('-m')[:PAGE]
@@ -117,18 +104,8 @@ class ListView(ChatBase):
         out = []
         for p in places:
             m = last.get(found.get(p.chat_id, p.chat.last_message))
-            out.append({**chat_json(me.key, p.chat), 'unread': p.unread, 'message': message_json(m) if m else None})
+            out.append({**chat_json(p.chat), 'unread': p.unread, 'message': message_json(m) if m else None})
         return Response({'me': me.key, 'chats': out, 'more': more, 'new': new})
-
-
-class PeopleView(ChatBase):
-    """The users to whom a private message can go. Vendors write only about a PO."""
-
-    def get(self, request):
-        if request.me.vendor:
-            return Response({'people': []})
-        names = User.objects.filter(is_active=True).exclude(pk=request.me.user.pk).order_by('username').values_list('username', flat=True)
-        return Response({'people': [{'name': n, 'online': hub.online([f'u:{n}'])} for n in names]})
 
 
 class OpenView(ChatBase):
@@ -162,11 +139,11 @@ def send(me, target, text, form, document=None, reply=None):
         if room.closed:
             raise Refused(room.closed)
         if not room.chat.pk:
-            fresh, _ = Chat.objects.get_or_create(key=room.chat.key, defaults={'kind': room.kind, 'order': room.order, 'vendor': room.chat.vendor, 'made_on': timezone.now()})
+            fresh, _ = Chat.objects.get_or_create(key=room.chat.key, defaults={'kind': room.chat.kind, 'order': room.order, 'vendor': room.chat.vendor, 'made_on': timezone.now()})
             room = room_of(me, fresh)
         # One message after the other in one chat, so that their numbers are in the order in which they can be read
         Chat.objects.select_for_update().get(pk=room.chat.pk)
-        if room.order and PurchaseOrder.objects.filter(pk=room.order.pk, completed_on__isnull=False).exists():
+        if PurchaseOrder.objects.filter(pk=room.order.pk, completed_on__isnull=False).exists():
             raise Refused('This PO is completed. The chat can only be read.')
         first = Message.objects.filter(chat=room.chat, form=form).select_related('document').first()
         if first:
@@ -178,23 +155,20 @@ def send(me, target, text, form, document=None, reply=None):
             raise Refused('The message you answer is not there any more.')
         if document:
             document.save()
-            page, code = ('po', room.order.code) if room.order else ('chat', str(room.chat.pk))
-            DocumentLink.objects.bulk_create([DocumentLink(document=document, page=page, code=code)])
+            DocumentLink.objects.create(document=document, page='po', code=room.order.code)
             document.status = files.scan_soon(document.pk)
         message = Message.objects.create(chat=room.chat, sender=me.key, name=me.name, text=text, document=document, reply_to=reply, form=form, sent_on=timezone.now())
         Chat.objects.filter(pk=room.chat.pk).update(last_message=message.pk)
         room.chat.last_message = message.pk
         there = set(Member.objects.filter(chat=room.chat).values_list('person', flat=True))
-        want = {me.key} | (there and (vendor_people(room.chat.vendor) if room.kind == PO_VENDOR else set()) or room.first_members())
+        want = {me.key} | (there and vendor_people(room.chat.vendor) or room.first_members())
         Member.objects.bulk_create([Member(chat=room.chat, person=p) for p in sorted(want - there)])
         Member.objects.filter(chat=room.chat, person=me.key).update(last_read=message.pk, unread=0)
         Member.objects.filter(chat=room.chat).exclude(person=me.key).update(unread=F('unread') + 1)
         to, shown = who_gets(room, there | want), with_replies(room.chat, [message])[0]
 
-        def tell():
-            for person in to:
-                hub.publish([person], {'type': 'message', 'chat': chat_json(person, room.chat), 'message': shown}, started)
-        transaction.on_commit(tell)
+        event = {'type': 'message', 'chat': chat_json(room.chat), 'message': shown}
+        transaction.on_commit(lambda: hub.publish(to, event, started))
     return room.chat, shown
 
 
@@ -212,7 +186,7 @@ class SendView(ChatBase):
     def post(self, request):
         data = request.data
         chat, message = send(request.me, data, words(data.get('text')), data.get('form'), reply=data.get('reply'))
-        return Response({'chat': chat_json(request.me.key, chat), 'message': message})
+        return Response({'chat': chat_json(chat), 'message': message})
 
 
 @protected
@@ -247,7 +221,7 @@ class KeepView(ChatBase):
         if message is None:
             raise Refused('This message is not there any more.')
         room = room_of(me, message.chat)
-        if not me.user or not me.writes_po or room.order is None:
+        if not me.user or not me.writes_po:
             raise Refused('Only people who may write a Purchase order can keep a decision.')
         on = request.data.get('on') is True
         if not on and room.order.legal_hold:
@@ -338,7 +312,7 @@ class DocumentsView(ChatBase):
             document.file = files.store(data)
             if target is not None:
                 chat, message = send(me, target, words(given.get('text'), False), given.get('form'), document, given.get('reply'))
-                return Response({'chat': chat_json(me.key, chat), 'message': message})
+                return Response({'chat': chat_json(chat), 'message': message})
             with transaction.atomic():
                 document.save()
                 links = {(page, code), *(('po', o) for o in orders if o)}
@@ -426,7 +400,7 @@ class ReportView(Base):
 
 
 def forget_order(code):
-    """A PO that was never approved is deleted, and its number can come again. So its team chat goes too."""
+    """A PO that was never approved is deleted, and its number can come again. So a chat of the office from before version 42 goes too."""
     if DocumentLink.objects.filter(page='po', code=code).exclude(document__status=REMOVED).exists():
         raise Refused(f'{code} has documents, so it cannot be deleted. An admin can destroy it.')
     chats = list(Chat.objects.filter(order=code, kind=PO_TEAM).values_list('pk', flat=True))

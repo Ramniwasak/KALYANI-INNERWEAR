@@ -4,11 +4,13 @@ import OutlinedInput from '@mui/material/OutlinedInput'
 import TextField from '@mui/material/TextField'
 import { Trash2 } from 'lucide-react'
 import { useMemo, useState, type KeyboardEvent } from 'react'
+import { load } from '../../api/live'
 import { say, saved } from '../../api/store'
 import { Field, Form, FormView, Num, Section, Select, Text } from '../../components/kit'
 import { today } from '../../domain/actions'
 import { amountOf, startRate, qtyByUnit, showPaisa, totalsOf, withColour, type Po, type PoItem, type PoLists, type TypedLine } from '../../domain/po'
 import { api, why } from '../../login/server'
+import { useFormKey } from '../store/common'
 
 const blank = (): TypedLine => ({ key: Math.random(), item: '', article: '', qty: '', rate: '', gst: '', remarks: '' })
 const isBlank = (l: TypedLine) => !l.item && !l.article && !l.qty && !l.rate && !l.remarks
@@ -25,6 +27,7 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
   const [v, setV] = useState({ date: order?.date ?? today(), vendor: order?.vendor ?? '', delivery: order?.delivery ?? '', remarks: order?.remarks ?? '', terms: order?.terms ?? '', freight: order && Number(order.freight) ? order.freight : '' })
   const [lines, setLines] = useState<TypedLine[]>(() => withEnd((order?.lines ?? []).map(l => ({ key: Math.random(), item: l.item, article: l.article, qty: l.qty, rate: l.rate, gst: l.gst, remarks: l.remarks }))))
   const [busy, setBusy] = useState(false)
+  const form = useFormKey() // when the answer gets lost on the way and Save is pressed again, the PO is not made twice
   const p = (key: keyof typeof v) => ({ value: v[key], onChange: (x: string) => setV(old => ({ ...old, [key]: x })) })
   const byId = useMemo(() => new Map(lists.items.map(i => [i.id, i])), [lists.items])
   const vendors = order && !lists.vendors.some(x => x.id === order.vendor) ? [...lists.vendors, { id: order.vendor, name: order.vendorName }] : lists.vendors
@@ -44,11 +47,11 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
     setLines(withEnd(typed)) // so that "Line 2" in a message is the second line on the screen
     setBusy(true)
     try {
-      const made = await api<Po>('orders', 'POST', { ...v, id: order?.id ?? '', savedOn: order?.savedOn, lines: typed.map(({ key: _, ...l }) => l) })
+      const made = await api<Po>('orders', 'POST', { ...v, form, id: order?.id ?? '', savedOn: order?.savedOn, lines: typed.map(({ key: _, ...l }) => l) })
       say(order ? `${made.id} is saved` : `${made.id} is saved. It needs approval.`)
       saved()
       onDone(made)
-    } catch (e) { say(why(e), true); setBusy(false) }
+    } catch (e) { say(why(e), true); setBusy(false); load('orders') }
   }
   // Enter in a box must not save a PO that is only half typed.
   const noEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault() }

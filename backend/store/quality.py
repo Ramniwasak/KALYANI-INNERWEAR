@@ -1,7 +1,9 @@
 """QC: check, approval and what is done with the rejected quantity."""
+import re
+from datetime import datetime, time
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from accounts.base import Refused
@@ -9,27 +11,32 @@ from masters.views import plain, stamp
 from purchase.models import PurchaseOrderItem
 from purchase.views import money
 
-from .ledger import ZERO, find_all, item_json, items, next_code, past, quantity, read, reason_of, rows_of, same, words
+from .ledger import ZERO, after_receipt, find_all, item_json, items, newest, next_code, past, quantity, read, reason_of, rows_of, same, words
 from .models import APPROVED, CANCELLED, DEBIT_NOTE, NEW_PRICE, PENDING, REVERSED, SUBMITTED, WAITING, Check, Stock, SupplierReturn
 from .receiving import new_check, settle
 
 WHAT = 'QC approval'
 
 
-def qc_list(mine):
+def qc_list(mine, first=None):
     known = items()
-    return {'checks': [{
+    # All rolls of a QC number stay together
+    start = first and timezone.make_aware(datetime.combine(first, time.min))
+    checks, older = newest(Check.objects.all(), start, 'saved_on', Q(code__in=Check.objects.filter(status__in=(PENDING, SUBMITTED)).values('code')))
+    if first:
+        checks = Check.objects.filter(code__in=checks.values('code'))
+    return {'older': older, 'checks': [{
         'id': c.pk, 'code': c.code, 'source': c.source, 'stock': c.stock_id, 'vendorRoll': c.stock.vendorRoll, 'vendor': c.stock.receipt.vendor_id, 'order': c.stock.order_id,
         'mr': c.stock.receipt_id, 'from': c.place, 'round': c.round, **item_json(known[c.stock.item_id]), 'qty': plain(c.qty),
         **{k: plain(getattr(c, k)) for k in ('accepted', 'rejected', 'hold')}, 'reason': c.reason, 'status': c.status, 'checkedBy': c.checked_by,
         'checkedOn': stamp(c.checked_on) if c.checked_on else '', 'approvedBy': c.approved_by, 'approvedOn': stamp(c.approved_on) if c.approved_on else '', 'savedOn': stamp(c.saved_on),
-    } for c in Check.objects.select_related('stock__receipt').order_by('-pk')]}
+    } for c in checks.select_related('stock__receipt').order_by('-pk')]}
 
 
 def pick(data, status):
     """The ticked checks of one QC number, as the person sees them."""
     given = {str(x.get('id')): x for x in rows_of(data.get('rows'), 'roll')}
-    rows = list(Check.objects.filter(pk__in=[k for k in given if k.isdigit()]).select_related('stock__item').order_by('pk'))
+    rows = list(Check.objects.filter(pk__in=[k for k in given if re.fullmatch('[1-9][0-9]{0,17}', k)]).select_related('stock__item').order_by('pk'))
     if len(rows) != len(given):
         raise Refused('A roll is not there any more. Open the list again.')
     if len({c.code for c in rows}) > 1:
@@ -126,20 +133,22 @@ def rates(orders):
     return {(x.order_id, x.line): x for x in PurchaseOrderItem.objects.filter(order__in=orders)}
 
 
-def rejected_list(mine):
+def rejected_list(mine, first=None):
     known, taken = items(), reserved()
     rolls = [s for s in Stock.objects.filter(rejected__gt=0).select_related('receipt').order_by('code') if s.rejected > taken.get(s.code, ZERO)]
     lines = rates({s.order_id for s in rolls})
     reasons = {}
     for stock, reason in Check.objects.filter(stock__in=rolls, status=APPROVED, rejected__gt=0).order_by('pk').values_list('stock_id', 'reason'):
         reasons[stock] = reason
+    returns, older = newest(SupplierReturn.objects.select_related('stock'), first, 'date', Q(status=WAITING))
     return {
+        'older': older,
         'waiting': [{'stock': s.code, 'vendorRoll': s.vendorRoll, **item_json(known[s.item_id]), 'vendor': s.receipt.vendor_id, 'order': s.order_id, 'mr': s.receipt_id,
                      'qty': plain(s.rejected - taken.get(s.code, ZERO)), 'rate': plain(lines[s.order_id, s.line].rate), 'reason': reasons.get(s.code, '')} for s in rolls],
         'returns': [{'id': r.pk, 'code': r.code, 'date': r.date.isoformat(), 'way': r.way, 'vendor': r.vendor_id, 'order': r.order_id, 'mr': r.stock.receipt_id, 'stock': r.stock_id,
                      'vendorRoll': r.stock.vendorRoll, **item_json(known[r.stock.item_id]), 'qty': plain(r.qty), 'oldRate': plain(r.oldRate), 'rate': plain(r.rate), 'gst': plain(r.gst), 'amount': plain(r.amount),
                      'remarks': r.remarks, 'status': r.status, 'madeBy': r.made_by, 'approvedBy': r.approved_by, 'savedOn': stamp(r.saved_on)}
-                    for r in SupplierReturn.objects.select_related('stock').order_by('-pk')]}
+                    for r in returns.order_by('-pk')]}
 
 
 def rejected_save(work, data, mine):
@@ -155,6 +164,7 @@ def rejected_save(work, data, mine):
     day, remarks = past(data.get('date'), 'Date'), words(SupplierReturn, 'remarks', data.get('remarks'))
     taken, lines, code = reserved(), rates({s.order_id for s in stocks}), next_code('SR', SupplierReturn, day)
     for s in stocks:
+        after_receipt(day, s)
         x, line = given[s.code], lines[s.order_id, s.line]
         qty, left = quantity(x.get('qty')), s.rejected - taken.get(s.code, ZERO)
         if not qty or qty > left:

@@ -15,7 +15,7 @@ const sum = (rows: SupplierReturn[]) => rows.reduce((n, r) => n + Number(r.amoun
 const withGst = (rows: SupplierReturn[]) => rows.reduce((n, r) => n + Number(r.amount) * (1 + Number(r.gst) / 100), 0)
 
 export const QcRejected = () => {
-  const { data, error, loading, reload, act, busy, may } = useStorePage<{ waiting: RejectedRoll[]; returns: SupplierReturn[] }>('rejected')
+  const { data, error, loading, reload, act, busy, may, older } = useStorePage<{ waiting: RejectedRoll[]; returns: SupplierReturn[] }>('rejected')
   const [open, setOpen] = useParam('open')
   const [on, setOn] = useState<string[]>([])
   const [way, setWay] = useState<Way>()
@@ -39,6 +39,7 @@ export const QcRejected = () => {
         { label: 'Items', val: g => [...new Set(g.rows.map(itemName))].join(', ') }, { label: 'Qty', num: true, val: g => qtyByUnit(g.rows) }, { label: 'Amount', num: true, val: g => sum(g.rows), cell: g => showMoney(String(sum(g.rows))) },
         { label: 'Status', filter: true, order: ['Needs approval', 'Approved', 'Cancelled'], val: g => g.rows[0].status, cell: g => <Mark status={g.rows[0].status} /> }, { label: 'Made by', val: g => g.rows[0].madeBy, filter: true },
       ]} />}
+      {older}
       {way && ticked.length > 0 && <Decide way={way} rows={ticked} act={act} busy={!!busy} onClose={() => setWay(undefined)} onDone={id => { setWay(undefined); setOn([]); setOpen(id) }} />}
       {open && !data && !error && <FormView plain title="QC rejected" onClose={() => setOpen('')}><RecordWait /></FormView>}
       {current && first && <FormView plain title={`${first.way} ${current.id}`} mark={<Mark status={first.status} />} onClose={() => setOpen('')} action={<>

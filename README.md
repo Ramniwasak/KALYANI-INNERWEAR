@@ -90,7 +90,7 @@ A row that another master uses cannot be deleted. A deleted number can be given 
 
 ## Purchase order
 
-`backend/purchase/` has the server part, `frontend/src/modules/purchase/po*.tsx` the screens. `purchase_orders` has one line for each PO, `purchase_order_items` one for each item on it. Numbers look like DEC26/0001 and start again each month. Needs approval, Approved, Sent or Destroyed: a PO can be changed only while it needs approval, and only an admin of the page approves, destroys or takes back. An approved PO is in the vendor login at once. "Mark as sent" sends no mail. Vendor and item follow a new name in their master; the other details of the item are copied into the PO and stay as they were. Money is counted in whole paisa, the same way in `purchase/views.py` and `domain/po.ts`; both tests use the same numbers.
+`backend/purchase/` has the server part, `frontend/src/modules/purchase/po*.tsx` the screens. `purchase_orders` has one line for each PO, `purchase_order_items` one for each item on it. Numbers look like DEC26/0001 and start again each month. Needs approval, Approved, Sent or Destroyed: a PO can be changed only while it needs approval, and only an admin of the page approves, destroys or takes back. An approved PO is in the vendor login at once. "Mark as sent" sends no mail. Vendor and item follow a new name in their master; the other details of the item are copied into the PO and stay as they were. Each step, each change with its old and new values, and each answer of the vendor goes into `store_history`. A vendor cannot reject a PO after its material came to the gate. The unit of an item stays as it is while a PO or a vendor price uses it, or 100 KG would become 100 PCS. Money is counted in whole paisa, the same way in `purchase/views.py` and `domain/po.ts`; both tests use the same numbers.
 
 An approved PO goes to the vendor by Gmail and on WhatsApp (`po-share.tsx`). Right after the approval the box opens and the mail goes by itself, from the Gmail set in Manage users, with the PO as a PDF. A mail that went out marks the PO as Sent. Later, Send to vendor opens the same box. WhatsApp is the one of the person who uses the software. A `wa.me` link opens the vendor's chat and can carry only text, so the copy goes along in another way: on a phone the share menu gets a PDF, on a computer a picture of the PO is copied, to paste with Ctrl + V. A PO longer than a page is saved as a PDF to attach. `po-copy.ts` draws both in the browser from the sheet that is also printed. The software cannot see whether it was sent.
 
@@ -114,7 +114,7 @@ PO > Gate entry > MR > QC check > Stock > Material issue > Scan at cutting > Pro
 | `supplier_returns` | Rejected material: a debit note, or kept at a new price |
 | `material_issues`, `material_issue_items` | What went to cutting or to a vendor, and when cutting scanned it |
 | `production_returns` | What came back, into the same roll |
-| `store_history` | Who did what with a document, and the reason |
+| `store_history` | Who did what with a document, and the reason. The history of the POs is here too (`purchase/trail.py`) |
 
 Rules for changes here:
 
@@ -122,7 +122,9 @@ Rules for changes here:
 - Only `available` can be issued. It comes from an approved QC, or from the MR itself for an item whose "QC Req." is No.
 - Nothing is deleted. A cancelled document writes the opposite movements and needs a reason. It is refused when a later step already used the quantity.
 - Received, pending, accepted, rejected and hold of a PO are worked out (`progress`), never saved. A debit note does not make the PO pending again.
-- A form sends one `form` key, so a double click saves it once. `savedOn` refuses a change to a document that somebody else changed meanwhile.
+- A form sends one `form` key, so a double click saves it once, also when the answer got lost on the way. A new PO does the same.
+- The lists show one year and all that is not finished (`newest` in `ledger.py`). `?all=1`, the button Show older, gives the rest. With 30,000 rolls this keeps a page near one second.
+- Nothing is given out or sent back with a date before its MR. `savedOn` refuses a change to a document that somebody else changed meanwhile.
 - Rights: Delete means cancel. Admin means approve, undo a QC approval, and receive more than the PO has pending.
 
 Not built yet: a way to enter the stock that was in the godown before this software.
@@ -133,13 +135,13 @@ Not built yet: a way to enter the stock that was in the godown before this softw
 
 | Table | What is in it |
 |---|---|
-| `chats` | `Private` (two users), `PO vendor` (the office and the vendor of a PO) and `PO team` (the office only). Made with the first message |
+| `chats` | The chat of a PO with its vendor (`PO vendor`). Made with the first message. Until version 41 there were also chats between users and inside the office (`Private`, `PO team`): their rows stay, and nobody can open them |
 | `chat_members` | One line for each person of a chat: the last message read and the number of unread ones |
 | `chat_messages` | The messages. `kept_by` is filled when somebody kept it as a decision |
 | `documents`, `document_links` | What is known about a file, and every record it belongs to |
 | `chat_history` | What happened to a chat or document. It stays when the chat is gone |
 
-- **Who sees what** is decided only in `people.py`, for every request and for every event on a line. A vendor sees the chat of its own approved POs and only the documents it sent or that were shared with it. Nobody, also not the main admin, opens a private chat of others through the software. Whoever has the MySQL password can read the tables.
+- **Who sees what** is decided only in `people.py`, for every request and for every event on a line. The office writes only to vendors: ram does not want chats between users. A vendor sees the chat of its own approved POs and only the documents it sent or that were shared with it. Users need View on Purchase order, and Add or Update to write.
 - **New messages** come over one open line for each screen (server-sent events, `live.py`). The line has no thread and no database connection of its own, and nothing asks again and again. A message is saved first and sent then. Who is online and who types is only in memory, so there must be one server process; more than one needs a shared channel such as Redis in place of `hub`.
 - **Smooth** (`chat.ts`, `Room.tsx`): a message stands in the chat at once with a clock, under the `form` key it keeps after it is saved. The last 30 chats, drafts and photos that were seen stay in memory only and are gone at logout. Chat photos are made smaller in the browser (`photo.ts`); business documents never are. An answer keeps only the number of the message it answers (`reply_to_message_id`).
 - **When a PO ends** (`lifecycle.py`): all material received, nothing open at the gate, in QC, on hold or rejected, no dispute, replacement or legal hold. Then `completed_on` and `chat_delete_on` are set and its chats can only be read. Work on the PO opens them again. Every step of the PO and the store calls `lifecycle.update`; a new step that changes a PO must do the same.
@@ -148,7 +150,7 @@ Not built yet: a way to enter the stock that was in the godown before this softw
 - **Speed**: `report.py` counts the time and SQL statements of every call, shown in Chat settings.
 - A chat never changes a PO, a price or the stock. There is no code for it in `backend/chat/`, and it must stay so.
 
-Not built yet: groups, and a way to close a PO that came a little short. Such a PO never becomes Completed, so its chat stays open.
+Not built yet: a way to close a PO that came a little short. Such a PO never becomes Completed, so its chat stays open.
 
 ## Login rules
 

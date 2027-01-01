@@ -1,8 +1,11 @@
+import random
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from accounts.models import UserRight
@@ -11,7 +14,7 @@ from masters.views import save_rows, stamp
 from purchase.models import PurchaseOrderItem
 from purchase.tests import Orders
 
-from .models import PLACES, GateEntry, History, Movement, Stock
+from .models import PLACES, Check, GateEntry, History, Issue, IssueItem, Movement, ProductionReturn, Receipt, Stock, SupplierReturn
 from .views import LISTS
 
 TODAY = timezone.localdate().isoformat()
@@ -344,3 +347,106 @@ class RuleTests(StoreCase):
         now = self.list('stock')['rolls'][0]
         self.assertEqual((now['binName'], now['warehouse'], now['available']), ('B1', 'Main', '100'))
         self.no('meanwhile', 'stock/bin', id=roll['id'], savedOn=roll['savedOn'], bin='')
+
+
+class SafeTests(StoreCase):
+    """What the full test of the software found (version 43)."""
+
+    def test_nothing_goes_out_before_it_came(self):
+        self.receive('100')
+        self.check(('90', '10', ''))
+        yesterday = (timezone.localdate() - timedelta(days=1)).isoformat()
+        self.no('came in with MR/', 'issue/save', to='Cutting', date=yesterday, lines=[{'stock': self.stock(), 'qty': '5'}])
+        self.no('came in with MR/', 'rejected/save', way='Debit note', date=yesterday, rows=[{'stock': self.stock(), 'qty': '5'}])
+        self.assertEqual(self.total(), ('0', '90', '0', '10'))
+
+    def test_a_number_written_in_another_way_is_no_row(self):
+        self.receive('100')
+        [c] = self.checks('Pending')
+        for other in (f'0{c["id"]}', f' {c["id"]}', str(c['id']).translate({ord('0') + n: 0x660 + n for n in range(10)})):
+            self.no('not there any more', 'qc/check', rows=[{'id': other, 'savedOn': c['savedOn'], 'accepted': '100'}])
+
+    def test_history_follows_the_right_of_its_page(self):
+        entry = self.gate()
+        UserRight.objects.create(user='meena', page='/store/stock', can_view=True, saved_by='boss', saved_on=timezone.now())
+        self.client.force_login(self.staff)
+        for code in (entry, self.po['id']):
+            self.refused('do not have the right', self.send(f'store/history?id={code}'))
+            # MySQL takes small and capital letters, and letters with an accent, for the same
+            for other in (code.lower(), code.replace('E', 'É').replace('A', 'Á')):
+                status, answer = self.send(f'store/history?id={other}')
+                self.assertEqual(answer.get('history', []), [], (status, other))
+
+    def test_lists_leave_out_what_was_finished_long_ago(self):
+        long_ago = timezone.localdate() - timedelta(days=500)
+        self.receive('100')
+        self.check(('90', '10', ''))
+        issue = self.do('issue/save', to='Vendor', vendor='Tailor', date=TODAY, lines=[{'stock': self.stock(), 'qty': '5'}])
+        self.receive('7')
+        finished, waits = GateEntry.objects.order_by('code')
+        GateEntry.objects.update(date=long_ago)
+        Receipt.objects.update(date=long_ago)
+        Check.objects.update(saved_on=timezone.now() - timedelta(days=500))
+        Issue.objects.update(date=long_ago)
+        for page, key, old, still in (('gate', 'entries', finished.code, [waits.code]), ('mr', 'receipts', Receipt.objects.get(entry=finished).code, [Receipt.objects.get(entry=waits).code]), ('issue', 'issues', issue, [])):
+            self.assertEqual([x['id'] for x in self.list(page)[key]], still)
+            self.assertTrue(self.list(page)['older'])
+            self.assertIn(old, [x['id'] for x in self.list(f'{page}?all=1')[key]])
+            self.assertFalse(self.list(f'{page}?all=1')['older'])
+        self.assertEqual([c['status'] for c in self.list('qc')['checks']], ['Pending'])
+        self.assertEqual(len(self.list('qc?all=1')['checks']), 2)
+
+    def test_any_order_of_work_keeps_the_numbers_right(self):
+        """300 steps by chance, also wrong ones. Nothing may get lost: what came is in the store, with production, or went back."""
+        chance, done = random.Random(43), Counter()
+        some = lambda most: str(chance.choice([Decimal(most), Decimal(most), (Decimal(most) / 3).quantize(Decimal('0.001')), Decimal(most) + 1, 0, '-1']))  # noqa: E731
+
+        def work():
+            kind = chance.choice(['gate', 'mr', 'mr', 'qc', 'qc', 'approve', 'approve', 'reject', 'reject', 'settle', 'settle', 'issue', 'issue', 'issue', 'scan', 'return', 'return', 'cancel', 'cancel', 'undo'])
+            lists = {p: self.list(p) for p in {'approve': ['qc'], 'undo': ['qc'], 'reject': ['rejected'], 'settle': ['rejected'], 'issue': ['stock']}.get(kind, [] if kind in ('scan', 'cancel') else [kind])}
+            one = lambda rows: chance.choice(rows) if rows else None  # noqa: E731
+            if kind == 'gate':
+                return 'gate/save', {'order': self.po['id'], 'date': TODAY, 'challanNo': f'C{chance.randrange(200)}', 'lines': [{'line': 1, 'qty': some(150)}, {'line': 2, 'qty': some(60)}]}
+            if kind == 'mr' and (e := one(lists['mr']['entries'])):
+                return 'mr/save', {'entry': e['id'], 'date': TODAY, 'confirm': True, 'rolls': [{'line': x['line'], 'qty': some(x['qty'])} for x in e['lines'] for _ in range(2)]}
+            if kind in ('qc', 'approve', 'undo') and (c := one([c for c in lists['qc']['checks'] if c['status'] == {'qc': 'Pending', 'approve': 'Submitted', 'undo': 'Approved'}[kind]])):
+                row = {'id': c['id'], 'savedOn': c['savedOn']}
+                if kind != 'qc':
+                    return f'qc/{kind}', {'rows': [row], 'reason': 'chance'}
+                q = Decimal(c['qty'])
+                bad, hold = (chance.choice([0, 0, (q / 4).quantize(Decimal('0.001'))]) for _ in range(2))
+                return 'qc/check', {'submit': True, 'rows': [row | {'accepted': str(q - bad - hold), 'rejected': str(bad), 'hold': str(hold), 'reason': 'chance'}]}
+            if kind == 'reject' and (r := one(lists['rejected']['waiting'])):
+                return 'rejected/save', {'way': chance.choice(['Debit note', 'New price']), 'date': TODAY, 'rows': [{'stock': r['stock'], 'qty': some(r['qty']), 'rate': '1'}]}
+            if kind == 'settle' and (r := one([r for r in lists['rejected']['returns'] if r['status'] == 'Needs approval'])):
+                return 'rejected/approve', {'id': r['code'], 'savedOn': r['savedOn']}
+            if kind == 'issue' and (r := one([r for r in lists['stock']['rolls'] if r['available'] != '0'])):
+                return 'issue/save', {'to': chance.choice(['Cutting', 'Vendor']), 'vendor': self.tailor and 'Tailor', 'date': TODAY, 'lines': [{'stock': r['id'], 'qty': some(r['available'])}]}
+            if kind == 'scan' and (x := one(self.list('scan')['lines'])):
+                return 'scan/scan', {'code': x['stock']}
+            if kind == 'return' and (i := one(lists['return']['issues'])):
+                return 'return/save', {'issue': i['id'], 'date': TODAY, 'reason': 'chance', 'check': chance.random() < .5, 'lines': [{'id': x['id'], 'qty': some(x['qty'])} for x in i['lines']]}
+            if kind == 'cancel':
+                page, key, name = chance.choice([('gate', 'entries', 'id'), ('mr', 'receipts', 'id'), ('rejected', 'returns', 'code'), ('issue', 'issues', 'id'), ('return', 'returns', 'code')])
+                if x := one(self.list(page)[key]):
+                    return f'{page}/cancel', {'id': x[name], 'savedOn': x['savedOn'], 'reason': 'chance'}
+            return None
+
+        for n in range(300):
+            todo = work()
+            if todo is None:
+                continue
+            code, answer = self.send(f'store/{todo[0]}', todo[1])
+            self.assertIn(code, (200, 400), (todo, answer))
+            done[todo[0], code] += 1
+            if n % 25:
+                continue
+            total = lambda rows, field: rows.aggregate(n=Sum(field))['n'] or Decimal(0)  # noqa: E731
+            for s in Stock.objects.exclude(receipt__status='Cancelled'):
+                out = total(IssueItem.objects.filter(stock=s).exclude(issue__status='Cancelled'), 'qty') - total(ProductionReturn.objects.filter(stock=s).exclude(status='Cancelled'), 'qty')
+                back = total(SupplierReturn.objects.filter(stock=s, status='Approved', way='Debit note'), 'qty')
+                self.assertEqual(s.received, s.qc + s.available + s.hold + s.rejected + out + back, s.code)
+            for line in next(o for o in self.send('orders')[1]['orders'] if o['id'] == self.po['id'])['lines']:
+                self.assertEqual(Decimal(line['received']), sum(Decimal(line[k]) for k in ('accepted', 'rejected', 'hold', 'inQc')), line)
+        worked = {step for step, code in done if code == 200}
+        self.assertGreaterEqual(len(worked), 11, done)  # so that the test does not pass because nothing happened

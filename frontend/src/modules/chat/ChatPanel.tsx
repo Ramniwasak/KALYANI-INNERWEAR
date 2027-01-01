@@ -1,14 +1,13 @@
 import Badge from '@mui/material/Badge'
-import IconButton from '@mui/material/IconButton'
 import OutlinedInput from '@mui/material/OutlinedInput'
 import Tooltip from '@mui/material/Tooltip'
-import { Image, MessagesSquare, Paperclip, Search, SquarePen } from 'lucide-react'
+import { Image, MessagesSquare, Paperclip, Search } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { closeRoom, findChats, loadList, moreChats, now, openRoom, showPanel, startLine, useChat, type ChatRow } from '../../api/chat'
 import { say } from '../../api/store'
 import { Btn, LoadError } from '../../components/kit'
 import { Bar, Waiting } from '../../components/wait'
-import { api, why } from '../../login/server'
+import { why } from '../../login/server'
 import { isPhoto } from './documents'
 import { Avatar, Close, dayName, PHONE, time } from './parts'
 import { RoomView } from './Room'
@@ -75,7 +74,6 @@ const ChatList = () => {
   const { chats, more, ready, error, me, line, drafts } = useChat()
   const [text, setText] = useState('')
   const [found, setFound] = useState<ChatRow[]>()
-  const [people, setPeople] = useState(false)
   const words = text.trim()
   useEffect(() => {
     if (words.length < 2) return setFound(undefined)
@@ -85,50 +83,38 @@ const ChatList = () => {
   }, [words])
   const office = me.startsWith('u:'), rows = words.length < 2 ? chats : found
   return <>
-    <header><h2>{people ? 'New chat' : 'Chats'}</h2>{office && !people && <Tooltip title="New chat"><IconButton aria-label="New chat" onClick={() => setPeople(true)}><SquarePen size={18} /></IconButton></Tooltip>}{people && <Btn onClick={() => setPeople(false)}>Back</Btn>}<Close /></header>
-    {people ? <People /> : <>
-      <div className="chat-find"><OutlinedInput size="small" fullWidth value={text} onChange={e => setText(e.target.value)} placeholder={office ? 'Search name, PO, vendor or message' : 'Search PO or message'} startAdornment={<Search size={16} />} inputProps={{ 'aria-label': 'Search in your chats' }} /></div>
+    <header><h2>Chats</h2><Close /></header>
+    <>
+      <div className="chat-find"><OutlinedInput size="small" fullWidth value={text} onChange={e => setText(e.target.value)} placeholder={office ? 'Search PO, vendor or message' : 'Search PO or message'} startAdornment={<Search size={16} />} inputProps={{ 'aria-label': 'Search in your chats' }} /></div>
       {ready && line === 'closed' && <p className="chat-off" role="status">Connecting again…</p>}
       <LoadError error={error} old={ready} loading={false} retry={loadList} />
       <ul className="chat-list">
         {!rows && !error && <ListRows />}
         {!ready && !error && !words && <ListRows />}
         {rows?.map(c => <li key={c.id}><button onClick={() => openRoom({ id: c.id! })}>
-          <Avatar name={c.kind === 'PO vendor' && office ? c.vendor : c.title} kind={c.kind} order={!office} />
+          <Avatar name={office ? c.vendor : c.title} order={!office} />
           <span className="chat-row"><b>{c.title}</b>{c.message && <small className={c.unread ? 'chat-fresh' : ''}>{dayName(c.message.on) === 'Today' ? time(c.message.on) : dayName(c.message.on)}</small>}</span>
-          {c.kind !== 'Private' && office && <small className={c.kind === 'PO vendor' ? 'chat-kind out' : 'chat-kind'}>{c.kind === 'PO vendor' ? c.vendor : 'Office only'}</small>}
+          {office && <small className="chat-kind">{c.vendor}</small>}
           <span className="chat-row"><span className={c.unread ? 'chat-last new' : 'chat-last'}><Last c={c} me={me} draft={drafts[`id=${c.id}`]} /></span>{c.unread > 0 && <i className="badge" aria-label={`${c.unread} new`}>{c.unread > 99 ? '99+' : c.unread}</i>}</span>
         </button></li>)}
       </ul>
-      {ready && rows && !rows.length && <p className="chat-empty">{words ? 'Nothing found.' : office ? 'No chat yet. Press the pen to write to a user, or open a PO and press Chat with vendor.' : 'No chat yet. Press Chat in one of your orders.'}</p>}
+      {ready && rows && !rows.length && <p className="chat-empty">{words ? 'Nothing found.' : office ? 'No chat yet. Open an approved PO and press Chat with vendor.' : 'No chat yet. Press Chat in one of your orders.'}</p>}
       {more && rows === chats && <div className="chat-more"><Btn onClick={() => moreChats().catch(e => say(why(e), true))}>Older chats</Btn></div>}
-    </>}
+    </>
   </>
 }
 const Last = ({ c, me, draft }: { c: ChatRow; me: string; draft?: string }) => {
   if (draft) return <><em>Draft:</em> {draft}</>
   if (!c.message) return null
   const { from, name, text, document: d } = c.message
-  return <>{from === me ? 'You: ' : c.kind === 'Private' ? '' : `${name}: `}{d && (isPhoto(d) ? <Image size={14} aria-hidden="true" /> : <Paperclip size={14} aria-hidden="true" />)}{text || (d && (isPhoto(d) ? 'Photo' : d.name))}</>
+  return <>{from === me ? 'You: ' : `${name}: `}{d && (isPhoto(d) ? <Image size={14} aria-hidden="true" /> : <Paperclip size={14} aria-hidden="true" />)}{text || (d && (isPhoto(d) ? 'Photo' : d.name))}</>
 }
 const ListRows = () => <li><Waiting className="text-wait chat-wait">{[60, 80, 45, 70, 55, 75].map((w, i) => <Bar key={i} w={`${w}%`} h={i % 2 ? 10 : 14} />)}</Waiting></li>
 
-const People = () => {
-  const [list, setList] = useState<{ name: string; online: boolean }[]>()
-  const [text, setText] = useState('')
-  useEffect(() => { api<{ people: NonNullable<typeof list> }>('chat/people').then(x => setList(x.people), e => say(why(e), true)) }, [])
-  const some = list?.filter(p => p.name.includes(text.trim().toLowerCase()))
-  return <>
-    <div className="chat-find"><OutlinedInput size="small" fullWidth autoFocus value={text} onChange={e => setText(e.target.value)} placeholder="Search a user" startAdornment={<Search size={16} />} inputProps={{ 'aria-label': 'Search a user' }} /></div>
-    <ul className="chat-list">{!some ? <ListRows /> : some.map(p => <li key={p.name}><button onClick={() => openRoom({ to: p.name })}><Avatar name={p.name} /><span className="chat-row"><b>{p.name}</b>{p.online && <small className="online">Online</small>}</span></button></li>)}</ul>
-    {some && !some.length && <p className="chat-empty">No other user with this name can log in.</p>}
-  </>
-}
-
 /** The button in a PO. It says how many messages of that chat are new. */
-export const PoChatBtn = ({ order, side, children, primary }: { order: string; side: 'vendor' | 'team'; children: ReactNode; primary?: boolean }) => {
+export const PoChatBtn = ({ order, children }: { order: string; children: ReactNode }) => {
   const { chats, line } = useChat()
   if (line === 'off') return null
-  const row = chats.find(c => c.order === order && c.kind === (side === 'vendor' ? 'PO vendor' : 'PO team'))
-  return <Btn kind={primary ? 'primary' : undefined} icon={<MessagesSquare size={16} />} onClick={() => openRoom({ order, side })}>{children}{!!row?.unread && <i className="badge">{row.unread}</i>}</Btn>
+  const row = chats.find(c => c.order === order)
+  return <Btn icon={<MessagesSquare size={16} />} onClick={() => openRoom({ order })}>{children}{!!row?.unread && <i className="badge">{row.unread}</i>}</Btn>
 }

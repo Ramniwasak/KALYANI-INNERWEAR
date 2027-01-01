@@ -15,8 +15,10 @@ from rest_framework.response import Response
 from accounts.base import Base, Refused
 from accounts.vendors import IsVendor
 from masters.views import ONE, plain, read, stamp
+from store.models import CANCELLED, GateEntry
 
 from .models import ACCEPT, APPROVED, DISPATCH, DONE, PROCESS, REJECT, SENT, PurchaseOrder, PurchaseOrderItem
+from .trail import log, now_sent
 
 #: Step -> from which vendor status, to which. A dispatch can come in parts, so its end is worked out.
 STEPS = {'accept': ([''], ACCEPT), 'reject': ([''], REJECT), 'process': ([ACCEPT], PROCESS), 'done': ([PROCESS], DONE),
@@ -92,11 +94,15 @@ class MyOrderStepView(Base):
                 order.vendorNote = read('po', FIELDS['vendorNote'], request.data.get('note'), {})
                 if not order.vendorNote:
                     raise Refused('Write why you cannot do this order')
+                if GateEntry.objects.filter(order=order).exclude(status=CANCELLED).exists():  # else that delivery could not be counted any more
+                    raise Refused('Material of this order came to Kalyani already, so it cannot be rejected. Talk to Kalyani.')
+            sent = now_sent(order, request.data.get('lines')) if step == 'dispatch' else ''
             if step == 'dispatch':
                 end = DISPATCH if dispatch(order, request.data.get('lines')) else order.vendorStatus
             order.vendorStatus, order.vendorStatusOn = end, timezone.now()
             order.vendorStatusBy = request.person.name
             order.save(update_fields=['vendorStatus', 'vendorNote', 'vendorStatusOn', 'vendorStatusBy'])
+            log(order.code, f'Vendor: {step.capitalize()}', f'{request.person.name} ({request.vendor.name})', order.vendorNote if step == 'reject' else sent)
             if step == 'reject':
                 lifecycle.update(order.code, request.person.name)
         return Response(to_json(mine(request.vendor).filter(code=order.code))[0])

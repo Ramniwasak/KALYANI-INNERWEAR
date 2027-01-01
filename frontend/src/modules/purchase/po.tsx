@@ -13,6 +13,7 @@ import { Bar, RecordWait, Waiting } from '../../components/wait'
 import { can } from '../../navigation/modules'
 import { PoChatBtn } from '../chat/ChatPanel'
 import { Documents } from '../chat/documents'
+import { Trail } from '../store/common'
 import { PoForm } from './po-form'
 import { SharePo } from './po-share'
 import { PoSheet, PrintPo } from './po-sheet'
@@ -91,7 +92,7 @@ export const PurchaseOrders = () => {
       {open && !data && !error && <FormView plain title={open === 'new' ? 'New Purchase order' : open.replace('edit:', '')} onClose={() => setOpen('')}><RecordWait /></FormView>}
       {current && <FormView plain title={current.id} onClose={() => setOpen('')} mark={<Status tone={TONE[current.status]}>{current.status}</Status>} action={<>
         <PrintPo o={current} />
-        {atVendor(current) ? <PoChatBtn order={current.id} side="vendor">Chat with vendor</PoChatBtn> : <PoChatBtn order={current.id} side="team">Office chat</PoChatBtn>}
+        {(atVendor(current) || current.status === 'Destroyed') && <PoChatBtn order={current.id}>Chat with vendor</PoChatBtn>}
         {mayUpdate(current) && <Btn icon={<Pencil size={16} />} onClick={() => setOpen(`edit:${current.id}`)}>Update</Btn>}
         {may('admin') && current.status === 'Needs approval' && <Btn kind="primary" busy={approving} onClick={() => go(current, 'approve')}>Approve and send</Btn>}
         {mayShare(current) && <Btn kind="primary" icon={<MessageCircle size={16} />} onClick={() => setSharing('button')}>Send to vendor</Btn>}
@@ -112,6 +113,7 @@ export const PurchaseOrders = () => {
               {may('admin') && (current.status === 'Needs approval' || current.status === 'Approved') && <Btn kind="danger" onClick={() => go(current, 'destroy')}>Destroy</Btn>}
               {mayDelete(current) && <Btn kind="danger" onClick={() => go(current, 'delete')}>Delete</Btn>}
             </section>}
+            <Trail id={current.id} at={`${current.savedOn} ${current.vendorStatusOn}`} />
           </aside>
         </div>
       </FormView>}

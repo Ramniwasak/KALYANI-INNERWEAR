@@ -16,7 +16,7 @@ const given = (rows: Check[]) => rows.map(c => ({ id: c.id, savedOn: c.savedOn }
 const Round = ({ c }: { c: Check }) => (c.round > 1 ? <small>Check {c.round}, after a hold</small> : null)
 
 export const QcCheck = () => {
-  const { data, error, loading, reload, act, busy, may } = useStorePage<{ checks: Check[] }>('qc')
+  const { data, error, loading, reload, act, busy, may, older } = useStorePage<{ checks: Check[] }>('qc')
   const [open, setOpen] = useParam('open')
   const groups = useMemo(() => data && grouped(data.checks), [data])
   const current = groups?.find(g => g.id === open)
@@ -31,6 +31,7 @@ export const QcCheck = () => {
         { label: 'Status', filter: true, order: ['Pending', 'Submitted', 'Approved', 'Reversed'], val: g => qcStatus(g.rows), cell: g => <Mark status={qcStatus(g.rows)} /> },
         { label: 'Checked by', val: g => [...new Set(g.rows.map(r => r.checkedBy))].filter(Boolean).join(', ') }, { label: 'Approved by', val: g => [...new Set(g.rows.map(r => r.approvedBy))].filter(Boolean).join(', ') },
       ]} />}
+      {older}
       {open && !data && !error && <FormView plain title="QC check" onClose={() => setOpen('')}><RecordWait /></FormView>}
       {current && <FormView plain title={current.id} mark={<Mark status={qcStatus(current.rows)} />} onClose={() => setOpen('')}>
         <Record side={<><Documents page="qc" code={current.id} /><Trail id={current.id} at={lastSaved(current.rows)} /></>}>

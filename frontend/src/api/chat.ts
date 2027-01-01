@@ -5,12 +5,11 @@ import { api, ApiError, getFile, openLine, why } from '../login/server'
  * The chats. The list is read once. After that one open line brings each new message, and only the chat it belongs to is
  * changed: nothing is asked again and again. When the line was away, only what was missed is read.
  */
-export type ChatKind = 'Private' | 'PO vendor' | 'PO team'
 export interface Doc { id: number; name: string; kind: string; type: string; size: number; status: 'Scanning' | 'Ready' | 'Blocked'; scanned: boolean }
 /** The message that another one answers, cut short. */
 export interface Quote { id: number; from: string; name: string; text: string; file: string }
 export interface Message { id: number; from: string; name: string; text: string; on: string; form: string; kept: string; document: Doc | null; reply?: Quote | null }
-export interface ChatHead { id: number | null; kind: ChatKind; title: string; order: string; vendor: string; last: number }
+export interface ChatHead { id: number | null; title: string; order: string; vendor: string; last: number }
 export interface ChatRow extends ChatHead { unread: number; message: Message | null }
 export interface RoomHead extends ChatHead {
   may: boolean; why: string; online: boolean; seen: number; lastRead: number; status: string; completedOn: string; deleteOn: string; deleted: string
@@ -22,8 +21,8 @@ export interface RoomHead extends ChatHead {
 export interface Sending { name: string; data: string; kind: string; size: number; type: string; url: string }
 /** Written here, and not yet saved by the server. */
 export interface Waiting { form: string; text: string; error: string; on: string; reply?: Quote; file?: Sending }
-/** Which chat: one of the list, the one of a PO, or the one with another user. */
-export type Target = { id: number } | { order: string; side: 'vendor' | 'team' } | { to: string }
+/** Which chat: one of the list, or the one of a PO. */
+export type Target = { id: number } | { order: string }
 export interface Room { target: Target; head?: RoomHead; messages: Message[]; more: boolean; older: boolean; error: string; waiting: Waiting[]; typing: string; /** The first message that was new when the chat was opened. */ newFrom?: number }
 
 interface State {
@@ -47,7 +46,7 @@ export const useChat = () => useSyncExternalStore(fn => { listeners.add(fn); ret
 const queryOf = (t: Target) => new URLSearchParams(Object.entries(t).map(([k, v]) => [k, String(v)])).toString()
 const same = (a: Target | undefined, b: Target) => !!a && queryOf(a) === queryOf(b)
 /** Is this the chat that a target without a number means? */
-const means = (t: Target, c: ChatHead) => ('id' in t ? t.id === c.id : 'to' in t ? c.kind === 'Private' && c.title === t.to : c.order === t.order && c.kind === (t.side === 'team' ? 'PO team' : 'PO vendor'))
+const means = (t: Target, c: ChatHead) => ('id' in t ? t.id === c.id : c.order === t.order)
 const inRoom = (c: ChatHead) => !!s.room && (s.room.head?.id ? s.room.head.id === c.id : means(s.room.target, c) && (!s.room.head || s.room.head.vendor === c.vendor))
 /** Chats that were open before, so that they stand there at once when they are opened again. The server is asked all the same. */
 let before: Room[] = []
@@ -210,14 +209,15 @@ export const typing = () => {
 
 // What comes over the line
 
-const sideOf = (kind: ChatKind, a: string, b: string) => (kind === 'PO vendor' ? a[0] === b[0] : a === b)
+/** Are both of the office, or both of the vendor? */
+const sameSide = (a: string, b: string) => a[0] === b[0]
 const arrived = (c: ChatHead, m: Message) => {
   const mine = m.from === s.me, here = inRoom(c)
   if (here) {
     const fresh = !s.room!.head?.id
     changeRoom({ messages: join(s.room!.messages, [m]), ...(!mine && { typing: '' }) })
     // Who answers has read what came before, so the ticks follow without a second event
-    if (!mine && s.room!.head && !sideOf(c.kind, m.from, s.me)) changeHead({ seen: Math.max(s.room!.head.seen, m.id) })
+    if (!mine && s.room!.head && !sameSide(m.from, s.me)) changeHead({ seen: Math.max(s.room!.head.seen, m.id) })
     if (fresh) readRoom() // the first message made the chat, so its head is a new one
     else { if (mine) changeHead({ lastRead: Math.max(s.room!.head!.lastRead, m.id) }); readSoon() }
   }
@@ -241,9 +241,9 @@ export const take = (e: Event) => {
   else if (e.type === 'message') arrived(e.chat, e.message)
   else if (e.type === 'read') {
     if (e.person === s.me) { const row = s.chats.find(c => c.id === e.chat); if (row && e.last >= row.last) setUnread(e.chat, 0) }
-    else if (head?.id === e.chat && !sideOf(head.kind, e.person, s.me)) changeHead({ seen: Math.max(head.seen, e.last) })
+    else if (head?.id === e.chat && !sameSide(e.person, s.me)) changeHead({ seen: Math.max(head.seen, e.last) })
   } else if (e.type === 'typing' && head?.id === e.chat) {
-    changeRoom({ typing: head.kind === 'PO vendor' ? (e.person[0] === 'v' ? head.vendor : 'Kalyani') : e.person.slice(2) })
+    changeRoom({ typing: e.person[0] === 'v' ? head.vendor : 'Kalyani' })
     clearTimeout(typingEnds)
     typingEnds = setTimeout(() => changeRoom({ typing: '' }), 6000)
   } else if (e.type === 'online' && head?.id === e.chat) changeHead({ online: e.on })

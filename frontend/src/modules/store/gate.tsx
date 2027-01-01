@@ -16,7 +16,7 @@ import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, Trail, useFor
 const MakeMr = ({ id }: { id: string }) => (can('/store/mr', 'add') ? <Button component={Link} variant="contained" to={`/store/mr?open=new:${encodeURIComponent(id)}`}>Make MR</Button> : null)
 
 export const GateEntry = () => {
-  const { data, error, loading, reload, act, busy, may } = useStorePage<{ entries: Gate[]; orders: OpenPo[] | null }>('gate')
+  const { data, error, loading, reload, act, busy, may, older } = useStorePage<{ entries: Gate[]; orders: OpenPo[] | null }>('gate')
   const [open, setOpen] = useParam('open')
   const [cancelling, setCancelling] = useState(false)
   const entries = data?.entries ?? [], current = entries.find(e => e.id === open), editing = entries.find(e => `edit:${e.id}` === open)
@@ -31,6 +31,7 @@ export const GateEntry = () => {
         { label: 'Status', filter: true, order: ['At gate', 'Received', 'Completed', 'Cancelled'], val: e => e.status, cell: e => <Mark status={e.status} /> },
         { label: 'MR', val: e => e.mr, cell: e => e.mr || (free(e) ? <MakeMr id={e.id} /> : null) }, { label: 'Made by', val: e => e.madeBy, filter: true },
       ]} />}
+      {older}
       {open && !data && !error && <FormView plain title="Gate entry" onClose={() => setOpen('')}><RecordWait /></FormView>}
       {data?.orders && (open === 'new' && may('add') || editing && free(editing) && may('update')) && <GateForm key={open} entry={editing} orders={data.orders} act={act} busy={!!busy} onClose={() => setOpen('')} onDone={setOpen} />}
       {current && <FormView plain title={current.id} mark={<Mark status={current.status} />} onClose={() => setOpen('')} action={<>

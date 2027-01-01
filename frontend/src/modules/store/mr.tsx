@@ -16,7 +16,7 @@ import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, Trail, useFor
 interface Data { receipts: Receipt[]; entries: Gate[]; pending: Record<string, string>; bins: { id: string; name: string }[] }
 
 export const MaterialReceipt = () => {
-  const { data, error, loading, reload, act, busy, may } = useStorePage<Data>('mr')
+  const { data, error, loading, reload, act, busy, may, older } = useStorePage<Data>('mr')
   const [open, setOpen] = useParam('open')
   const [cancelling, setCancelling] = useState(false)
   const [labels, setLabels] = useState(false)
@@ -33,6 +33,7 @@ export const MaterialReceipt = () => {
         { label: 'Items', val: r => r.lines.map(itemName).join(', ') }, { label: 'Received Qty', num: true, val: r => (r.status === 'Draft' ? '' : qtyByUnit(r.rolls)) }, { label: 'Rolls', num: true, val: r => r.rolls.length || null },
         { label: 'Status', filter: true, order: ['Draft', 'QC pending', 'Partly checked', 'Completed', 'Cancelled'], val: r => r.status, cell: r => <Mark status={r.status} /> }, { label: 'Made by', val: r => r.madeBy, filter: true },
       ]} />}
+      {older}
       {open && !data && !error && <FormView plain title="Material receipt" onClose={() => setOpen('')}><RecordWait /></FormView>}
       {data && (entry && may('add') || editing?.status === 'Draft' && may('update')) && <MrForm key={open} from={entry ?? editing!} receipt={editing} data={data} act={act} busy={busy} onClose={() => setOpen('')} onDone={setOpen} />}
       {current && <FormView plain title={current.id} mark={<Mark status={current.status} />} onClose={() => setOpen('')} action={<>

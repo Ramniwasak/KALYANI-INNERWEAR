@@ -23,7 +23,7 @@ export const load = async (path: string): Promise<void> => {
   const e = entryOf(path), mine = ++e.asked
   show(e, { loading: true })
   try {
-    const got = await api<{ tag?: string } | Same>(`${path}${e.tag && `?have=${e.tag}`}`)
+    const got = await api<{ tag?: string } | Same>(`${path}${e.tag && `${path.includes('?') ? '&' : '?'}have=${e.tag}`}`)
     if (mine !== e.asked) return
     if ('same' in got) return show(e, { loading: false, error: '', at: Date.now() })
     e.tag = got.tag ?? ''

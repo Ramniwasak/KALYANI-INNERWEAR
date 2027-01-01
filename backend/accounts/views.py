@@ -79,7 +79,9 @@ class LoginView(Base):
 
     def post(self, request):
         name, password = clean_name(request.data.get('user'))[:150], str(request.data.get('password') or '')
-        phone = '' if User.objects.filter(username=name).exists() else mobile(name)
+        # MySQL finds "ram" for "rám" too. Every way of writing one name must count as the same name, or the limit of wrong tries is none
+        found = User.objects.filter(username=name).values_list('username', flat=True).first()
+        name, phone = found or name, '' if found else mobile(name)
         guess = Guess(request, tries_key(phone or name))
         # Both checks also refuse somebody who is turned off or not there, with the same answer
         who = check_vendor(phone, password) if phone else authenticate(request, username=name, password=password)
