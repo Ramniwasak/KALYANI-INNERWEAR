@@ -5,7 +5,7 @@ import { onSaved } from '../api/store'
 import { Btn, Field } from '../components/kit'
 import { keepOnlyMine, leaveAll } from '../layout/workspace'
 import { setRights, type Rights } from '../navigation/modules'
-import logo from './logo.png'
+import { Brand } from './Brand'
 import { VendorHome } from './VendorHome'
 import { Otp } from './Otp'
 import { allowed, api, ApiError, forget, ON_WEB, onProblem, why, type Me, type OtpAsked, type Vendor } from './server'
@@ -74,7 +74,7 @@ export const Gate = ({ children }: { children: ReactNode }) => {
 
   return <>
     {state !== 'in' && <main className="gate">
-      <img src={logo} width="442" height="198" alt="Kalyani, Comfort Within" />
+      <Brand />
       {state === 'login' ? <Login done={enter} /> : <section className="gate-box" aria-live="polite">
         {state === 'opening' && <p>Opening…</p>}
         {state === 'connect' && <>

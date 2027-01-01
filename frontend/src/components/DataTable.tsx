@@ -23,6 +23,8 @@ export interface Col<T> {
   sum?: boolean
   /** Gets its own filter box. */
   filter?: boolean
+  /** The order of its values there. Without it, A to Z. */
+  order?: readonly string[]
   /** Gets a from and a to date box. */
   date?: boolean
 }
@@ -52,6 +54,7 @@ interface Props<T> {
   first?: ReactNode
 }
 
+const inOrder = (values: string[], order?: readonly string[]) => (order ? [...order.filter(v => values.includes(v)), ...values.filter(v => !order.includes(v))] : values)
 const PAGE_SIZES = [25, 50, 100, 200]
 /** More lines than this would freeze the browser while printing. */
 const PRINT_MAX = 2000
@@ -71,7 +74,7 @@ export function DataTable<T>({ rows, cols, id, empty, name, action, onOpen, wide
   const late = useDeferredValue(filters)
 
   const found = useMemo(() => pickRows(rows, cols, late, sort), [rows, cols, late, sort])
-  const options = useMemo(() => new Map(cols.filter(c => c.filter && c.val).map(c => [c.label, distinct(rows, c.val!)])), [rows, cols])
+  const options = useMemo(() => new Map(cols.filter(c => c.filter && c.val).map(c => [c.label, inOrder(distinct(rows, c.val!), c.order)])), [rows, cols])
   const shown = cols.filter(c => !hidden.includes(c.label))
   const pages = Math.max(1, Math.ceil(found.length / size)), at = Math.min(page, pages - 1)
   const chosen = useMemo(() => (ticked.size ? found.filter((r, i) => ticked.has(id(r, i))) : []), [found, ticked, id])

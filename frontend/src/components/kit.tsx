@@ -103,7 +103,7 @@ export const Page = ({ title, about, action, children }: { title?: string; about
         </header>
         {tabs.length > 1 && <nav className="page-tabs" aria-label={at!.page.tabs}>{tabs.map(p => <Link key={p.path} to={p.path} aria-current={p === at!.page ? 'page' : undefined}>{p.name}</Link>)}</nav>}
         {about && info && <p className="about">{about}</p>}
-        {at?.page.reports && <div className="report-links">{at.page.reports.map(id => <ReportLink key={id} id={id} query={id === 'step-pending' ? `?step=${encodeURIComponent(STEP_QUERY[pathname])}` : ''} />)}</div>}
+        {at?.page.reports?.some(id => shown(`/reports/${id}`)) && <div className="report-links">{at.page.reports!.map(id => <ReportLink key={id} id={id} query={id === 'step-pending' ? `?step=${encodeURIComponent(STEP_QUERY[pathname])}` : ''} />)}</div>}
         <Slot.Provider value={slot}>{children}</Slot.Provider>
       </div>
     </div>
@@ -305,6 +305,10 @@ export const Labels = ({ labels, onClose }: { labels: LabelData[]; onClose: () =
 }
 
 export const Status = ({ tone, children }: { tone: 'wait' | 'good' | 'bad' | 'plain'; children: ReactNode }) => <span className={`status ${tone}`}>{children}</span>
+
+/** Where something stands on its way, from top to bottom. */
+export interface StepDef { name: string; state: 'done' | 'next' | 'later' | 'bad'; more?: ReactNode }
+export const Steps = ({ steps }: { steps: StepDef[] }) => <ol className="steps-way">{steps.map(x => <li key={x.name} className={x.state} aria-current={x.state === 'next' ? 'step' : undefined}><b>{x.name}</b>{x.more && <small>{x.more}</small>}</li>)}</ol>
 
 export const Facts = ({ facts }: { facts: [string, ReactNode][] }) => (
   <dl className="facts">{facts.filter(([, v]) => v !== '' && v !== null && v !== undefined).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>

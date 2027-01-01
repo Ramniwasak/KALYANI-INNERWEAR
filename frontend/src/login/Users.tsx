@@ -1,8 +1,9 @@
 import Checkbox from '@mui/material/Checkbox'
+import { KeyRound, Mail, Plus, Power, Share2, ShieldCheck } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { say, saved } from '../api/store'
 import { DataTable } from '../components/DataTable'
-import { Btn, Form, FormView, Page, PopUp, Status, Text } from '../components/kit'
+import { Btn, Form, FormView, Loading, Page, PopUp, RowBtn, Status, Text } from '../components/kit'
 import { ALL_MODULES, type Right, type Rights } from '../navigation/modules'
 import { usePerson } from './Gate'
 import { OpenForOthers } from './OpenForOthers'
@@ -28,14 +29,15 @@ export const Users = () => {
     try { await api(`users/${u.id}`, 'PATCH', { active: !u.active }); say(u.active ? `${u.name} cannot log in now` : `${u.name} can log in now`); await load() } catch (e) { say(why(e), true) }
   }
   return (
-    <Page about={main ? 'People who can log in, and what each of them may do. A new user can do nothing until you give rights.' : 'What other users may do on the sheets where you are the admin.'} action={main && <><Btn onClick={() => setOthers(true)}>Open for others</Btn><Btn onClick={() => setMail(true)}>Sending Gmail</Btn><Btn kind="primary" onClick={() => setForm('new')}>Add user</Btn></>}>
+    <Page about={main ? 'People who can log in, and what each of them may do. A new user can do nothing until you give rights.' : 'What other users may do on the sheets where you are the admin.'} action={main && <><Btn icon={<Share2 size={16} />} onClick={() => setOthers(true)}>Open for others</Btn><Btn icon={<Mail size={16} />} onClick={() => setMail(true)}>Sending Gmail</Btn><Btn kind="primary" icon={<Plus size={18} />} onClick={() => setForm('new')}>Add user</Btn></>}>
       {error && <p className="note bad" role="alert">{error}</p>}
+      {!users && !error && <Loading />}
       {users && <DataTable name="Users" empty="No user yet." rows={users} id={u => String(u.id)} cols={[
         { label: 'User name', val: u => u.name, cell: u => <b>{u.name}</b> },
         { label: 'Rights', cell: u => <Summary user={u} pages={pages} /> },
         ...(main ? [{ label: 'Login', val: (u: User) => (u.active ? 'On' : 'Off'), cell: (u: User) => <Status tone={u.active ? 'good' : 'bad'}>{u.active ? 'On' : 'Off'}</Status> },
         { label: 'Last login', val: (u: User) => when(u.lastLogin) }] : []),
-      ]} action={u => <>{!u.admin && <Btn kind="primary" onClick={() => setRightsOf(u)}>Rights</Btn>}{main && <Btn onClick={() => setForm(u)}>New password</Btn>}{main && u.name !== me && <Btn onClick={() => turn(u)}>{u.active ? 'Turn off' : 'Turn on'}</Btn>}</>} />}
+      ]} action={u => <>{!u.admin && <RowBtn label="Rights" icon={<ShieldCheck size={16} />} onClick={() => setRightsOf(u)} />}{main && <RowBtn short label="New password" icon={<KeyRound size={16} />} onClick={() => setForm(u)} />}{main && u.name !== me && <RowBtn short label={u.active ? 'Turn login off' : 'Turn login on'} icon={<Power size={16} />} onClick={() => turn(u)} />}</>} />}
       {rightsOf && <RightsForm user={rightsOf} pages={pages} main={main} onClose={() => setRightsOf(undefined)} onDone={load} />}
       {others && <OpenForOthers onClose={() => setOthers(false)} />}
       {mail && <SendingGmail onClose={() => setMail(false)} />}

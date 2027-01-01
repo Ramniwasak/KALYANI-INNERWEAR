@@ -1,8 +1,9 @@
 import Checkbox from '@mui/material/Checkbox'
+import { RefreshCw, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { say } from '../../api/store'
 import { DataTable, type Col } from '../../components/DataTable'
-import { Btn, Form, Page, plural, PopUp, Status, Text } from '../../components/kit'
+import { Btn, Form, Loading, Page, plural, PopUp, RowBtn, Status, Text } from '../../components/kit'
 import { withColour } from '../../domain/po'
 import { changeText, rupees, type PriceStatus, type VendorPrice } from '../../domain/vendor-price'
 import { usePerson } from '../../login/Gate'
@@ -48,7 +49,7 @@ export const VendorPrices = () => {
   }
   const tick = (rows: VendorPrice[], on: boolean) => setOff(old => { const next = new Set(old); rows.forEach(p => (on ? next.delete(key(p)) : next.add(key(p)))); return next })
   return (
-    <Page about="Vendors type the price of raw material in the vendor login. An accepted price goes into the next PO by itself. A PO that is already made keeps its rate." action={<Btn onClick={load}>Refresh</Btn>}>
+    <Page about="Vendors type the price of raw material in the vendor login. An accepted price goes into the next PO by itself. A PO that is already made keeps its rate." action={<Btn icon={<RefreshCw size={16} />} onClick={load}>Refresh</Btn>}>
       {error && <p className="note bad" role="alert">{error}</p>}
       {waiting.length > 0 && <section className="panel price-wait">
         <h2>{plural(waiting.length, 'new price waits', 'new prices wait')} for an answer</h2>
@@ -67,15 +68,16 @@ export const VendorPrices = () => {
           <div className="form-end"><Btn kind="danger" disabled={busy || !ticked.length} onClick={() => setRefusing(true)}>Refuse ({ticked.length})</Btn><Btn kind="primary" disabled={busy || !ticked.length} onClick={() => step('accept', ticked, `${plural(ticked.length, 'price')} accepted`)}>Accept ({ticked.length})</Btn></div>
         </> : <p className="hint">Somebody with the right Update on this page has to answer.</p>}
       </section>}
-      {prices && <DataTable name="Vendor prices" rows={prices} id={p => String(p.id)} empty="No vendor has sent a price yet. Vendors of raw material find the page Your prices in the vendor login." cols={[
+      {!prices && !error && <Loading />}
+      {prices && <DataTable tick quick="Status" name="Vendor prices" rows={prices} id={p => String(p.id)} empty="No vendor has sent a price yet. Vendors of raw material find the page Your prices in the vendor login." cols={[
         ...WHAT,
         { label: 'Price now', num: true, val: p => (p.price ? Number(p.price) : null), cell: p => rupees(p.price) },
         { label: 'New price', num: true, val: p => (p.newPrice ? Number(p.newPrice) : null), cell: p => rupees(p.newPrice) },
-        { label: 'Status', filter: true, val: p => p.status, cell: p => <div><Status tone={TONE[p.status]}>{p.status}</Status>{p.note && <small>{p.note}</small>}</div> },
+        { label: 'Status', filter: true, order: ['Waiting', 'Accepted', 'Refused'], val: p => p.status, cell: p => <div><Status tone={TONE[p.status]}>{p.status}</Status>{p.note && <small>{p.note}</small>}</div> },
         { label: 'Sent on', date: true, val: p => new Date(p.sentOn).toLocaleDateString('sv-SE') }, { label: 'Answer by', val: p => p.answeredBy },
-      ]} action={may('delete') ? p => <Btn kind="danger" onClick={() => setDeleting(p)}>Delete</Btn> : undefined} />}
+      ]} action={may('delete') ? p => <RowBtn short danger label="Delete" icon={<Trash2 size={16} />} onClick={() => setDeleting(p)} /> : undefined} />}
       {refusing && <PopUp title={`Refuse ${plural(ticked.length, 'price')}?`} onClose={() => setRefusing(false)}>
-        <Form submit="Refuse" disabled={busy} onSubmit={() => step('refuse', ticked, `${plural(ticked.length, 'price')} refused`)}><p>The price of before stays. The vendor sees your reason and can send another price.</p><Text label="Reason (optional)" value={note} onChange={setNote} auto /></Form>
+        <Form submit="Refuse" disabled={busy} onSubmit={() => step('refuse', ticked, `${plural(ticked.length, 'price')} refused`)}><p>The price of before stays. The vendor sees your reason and can send another price.</p><Text label="Reason" value={note} onChange={setNote} auto /></Form>
       </PopUp>}
       {deleting && <PopUp title="Delete this price?" onClose={() => setDeleting(undefined)}>
         <p>{deleting.vendor}: {withColour(deleting.name, deleting.colour)}. The vendor can type it again. POs do not change.</p>

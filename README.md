@@ -46,9 +46,21 @@ The database has 19 tables and nothing else: `items`, `vendors`, `item_types`, `
 
 Change data only in the software, not in Workbench, or its checks are skipped. The connection is one setting, `DATABASE_URL` (made in `laptop/start.py`), so another MySQL or PostgreSQL can take its place later.
 
+## Design
+
+One design for every page, so that a new screen looks like the others. Use these parts and do not style a page on its own.
+
+- **Colours and sizes** are only in `frontend/src/app/tokens.ts`. Spaces are steps of 4 and 8, a button or box is 36 px high and a line of a list 42 px.
+- **Around the page** (`layout/`): the menu at the left (248 px, or 64 px with only icons; always icons below 1100 px), the top bar with the path, search (Ctrl + K), favourites, last pages and Profile, and the open pages as tabs. Below 800 px the menu moves to a bar at the bottom.
+- **A list** is always `components/DataTable.tsx`: search, sort, filter, columns, print, Excel, pages and a fixed head. `quick` gives buttons for one column above the list, `tick` lets the user choose lines to print or download. On a phone each line becomes a card.
+- **A form** is `FormView` with `Section` and `Field` from `components/kit.tsx`. `need` puts the red star; a check that returns the `key` of a field shows its message under that field. Cancel and Save stand at the bottom right, and a master with few fields opens in a small box.
+- **States**: `Status`, `Loading`, `Empty`, `Steps` and the short message at the bottom, all in `kit.tsx`. No button may be there without work behind it.
+
 ## Masters
 
 `backend/masters/models.py` has the tables, `frontend/src/domain/masters.ts` the screens: a new field goes in both, and a new master also in `SHEETS` in `frontend/src/navigation/modules.ts`. A test checks that. `UNUSED` in a model names columns that are off the screens but stay in the table, with what was saved in them: in `items` these are fabric_or_material, sub_category_2, attribute_type, min_stock, reorder_qty and status. `python manage.py make_tables` adds missing tables and columns; it is used in place of Django's `migrate`, which would add tables of its own. When the screens need something new from the server, raise `LEVEL` on both sides: the page then asks for the new laptop version instead of losing data.
+
+Masters are typed in the software, one at a time. There is no upload from Excel, and the server refuses a list (`one_record` in `backend/masters/views.py`); only the colours, cups and sizes of one item or article are saved together. Excel can be downloaded.
 
 Raw material has three levels, each with its own master: Item Type, Category, Sub Category. They are three tabs of one page (`tabs` in `modules.ts`), and each has its own rights. A category stands under one item type and a sub category under one category. `backend/masters/levels.py` keeps the levels of an item together: the item type follows from the category, and items follow a category or sub category that moves or gets another name. A category from before version 31 may have no item type; the next Update asks for it.
 

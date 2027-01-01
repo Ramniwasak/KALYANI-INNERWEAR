@@ -59,7 +59,7 @@ const NoRights = () => {
       <p>You are logged in as <b>{user}</b>, but the admin has not given you any rights.</p>
       <p>Ask the admin to open <b>Manage users</b> and tick your rights. Then press Check again.</p>
       <Btn kind="primary" onClick={() => location.reload()}>Check again</Btn>
-      <Btn kind="primary" onClick={logout}>Logout</Btn>
+      <Btn onClick={logout}>Logout</Btn>
     </section></main>
   )
 }

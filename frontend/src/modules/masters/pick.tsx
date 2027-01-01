@@ -18,7 +18,7 @@ const match = createFilterOptions<Option>()
  * that fit, when not all of the master do. `above` is what a new row needs apart from its name, or the text that says
  * what to choose first. Without `mayMake` nothing can be added.
  */
-export const Pick = ({ to, label, value, onChange, many, rows, above = {}, mayMake = true }: { to: string; label: string; value: string[]; onChange: (ids: string[], names: string[]) => void; many?: boolean; rows?: Row[]; above?: Record<string, string> | string; mayMake?: boolean }) => {
+export const Pick = ({ to, label, value, onChange, many, rows, above = {}, mayMake = true, need, error }: { need?: boolean; error?: string; to: string; label: string; value: string[]; onChange: (ids: string[], names: string[]) => void; many?: boolean; rows?: Row[]; above?: Record<string, string> | string; mayMake?: boolean }) => {
   const s = useData()
   const [busy, setBusy] = useState(false)
   const master = masterDef(to).name, ids = value.join(), mayAdd = can(`/masters/${to}`, 'add') && mayMake && typeof above !== 'string', all = rows ?? s.masters[to]
@@ -50,13 +50,13 @@ export const Pick = ({ to, label, value, onChange, many, rows, above = {}, mayMa
   const text = (o: Option) => (o.make ? `Add "${o.name}" to the ${master} master` : o.name)
   const hint = options.length ? undefined : typeof above === 'string' ? above : `${none} ${mayAdd ? 'Type a name here to add the first one.' : 'Ask the admin to fill it.'}`
   return (
-    <Field label={label} hint={hint}>{id => (many
+    <Field label={label} hint={hint} need={need} error={error}>{id => (many
       ? <Autocomplete {...shared} id={id} multiple disableCloseOnSelect value={chosen} onChange={(_, next) => pick(next)}
           renderOption={({ key, ...p }, o, { selected }) => <li key={key} {...p}>{!o.make && <Checkbox size="small" checked={selected} tabIndex={-1} />}{text(o)}</li>}
-          renderInput={p => <TextField {...p} placeholder={chosen.length ? '' : 'Tick one or more'} />} />
+          renderInput={p => <TextField {...p} error={!!error} placeholder={chosen.length ? '' : 'Tick one or more'} />} />
       : <Autocomplete {...shared} id={id} value={chosen[0] ?? null} onChange={(_, next) => pick(next ? [next] : [])}
           renderOption={({ key, ...p }, o) => <li key={key} {...p}>{text(o)}</li>}
-          renderInput={p => <TextField {...p} placeholder="Select" />} />
+          renderInput={p => <TextField {...p} error={!!error} placeholder="Select" />} />
     )}</Field>
   )
 }

@@ -31,8 +31,8 @@ export const theme = createTheme({
     MuiOutlinedInput: {
       styleOverrides: {
         root: { background: t.surface, '&:hover:not(.Mui-error, .Mui-focused, .Mui-disabled) .MuiOutlinedInput-notchedOutline': { borderColor: t.ink }, '&.Mui-disabled': { background: t.soft } },
-        input: { padding: '8px 10px', [phone]: { padding: '12px' } }, inputSizeSmall: { padding: '8px 10px', [phone]: { padding: '12px' } },
-        multiline: { padding: '8px 10px' }, inputMultiline: { padding: 0 }, notchedOutline: { borderColor: '#a79fab' }, adornedStart: { paddingLeft: 10 },
+        input: { padding: '8px 10px', [phone]: { padding: '12px' }, '&.MuiInputBase-inputMultiline': { padding: 0 }, '&.MuiInputBase-inputSizeSmall': { padding: '8px 10px', [phone]: { padding: '12px' } } },
+        multiline: { padding: '8px 10px' },  notchedOutline: { borderColor: '#a79fab' }, adornedStart: { paddingLeft: 10 },
       },
     },
     MuiNativeSelect: { styleOverrides: { icon: { right: 6 } } },
