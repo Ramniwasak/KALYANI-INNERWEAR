@@ -1,13 +1,13 @@
-import { KeyRound, Pencil, Trash2 } from 'lucide-react'
+import { Download, KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
-import { deleteRows, saveAndMail, saveRows } from '../../api/masters'
+import { deleteRows, saveAndMail } from '../../api/masters'
 import { say, useData } from '../../api/store'
-import { DataTable, Table } from '../../components/DataTable'
-import { downloadExcel, readExcel } from '../../components/excel'
+import { DataTable } from '../../components/DataTable'
+import { downloadExcel } from '../../components/excel'
 import { can, HOME, shown } from '../../navigation/modules'
-import { base64, Btn, Check, Form, FormView, Page, plural, PopUp, ReportLink, Status, useParam } from '../../components/kit'
-import { checkUpload, fieldText, masterDef, PRICES, rowProblems, uploadRows, type FieldDef, type MasterDef, type UploadRow } from '../../domain/masters'
+import { base64, Btn, byField, Check, Form, FormView, Page, plural, PopUp, ReportLink, RowBtn, Status, toWrong, useParam } from '../../components/kit'
+import { fieldText, masterDef, PRICES, rowProblems, type FieldDef, type MasterDef } from '../../domain/masters'
 import type { Row } from '../../domain/types'
 import { missingPages, PAGES, withoutLogin } from '../../domain/vendor'
 import { why } from '../../login/server'
@@ -18,6 +18,9 @@ import { chosen, GstCertificate, SendPassword, Shared, ShareWith, VendorPages, t
 
 /** Masters whose number is shown, with the name of that number. */
 const CODE: Record<string, string> = { vendor: 'Vendor ID', item: 'Item Code', article: 'Item Code', cup: 'Cup Code', colour: 'Colour Code' }
+
+/** The field whose values are buttons above the list. */
+const QUICK: Record<string, string> = { vendor: 'Work', item: 'Item Type', article: 'Type' }
 
 /** Year first, so that a list sorts right. */
 const when = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : '')
@@ -31,7 +34,6 @@ const Master = ({ def }: { def: MasterDef }) => {
   const s = useData()
   const [open, setOpen] = useParam('open')
   const editing = open === 'new' ? 'new' : s.masters[def.key].find(r => r.id === open)
-  const [uploading, setUploading] = useState(false)
   const [deleting, setDeleting] = useState<Row>()
   const [sending, setSending] = useState<Row>()
   const [sent, setSent] = useState<Sent>()
@@ -40,26 +42,28 @@ const Master = ({ def }: { def: MasterDef }) => {
   const vendor = def.key === 'vendor'
   const rows = s.masters[def.key]
   const plain = (f: FieldDef, r: Row) => f.kind === 'number' && r[f.key] ? Number(r[f.key]) : fieldText(s, f, r)
+  /** The Excel button of the list gives the columns of the list. This one also has the other pages of a vendor. */
+  const allDetails = () => downloadExcel(`${def.name} all details`, def.fields.map(f => ({ key: f.key, label: f.label })), rows.map(r => Object.fromEntries(def.fields.map(f => [f.key, fieldText(s, f, r)]))))
+    .then(() => say('The file has the bank and owner details of all vendors. Keep it safe.'), () => say('Excel file could not be made. Try again.', true))
   return (
     <Page about={def.note ? `${def.no}. ${def.note}` : def.no} action={<>
-      {(may('add') || may('update')) && <Btn onClick={() => setUploading(true)}>Upload Excel</Btn>}
-      {may('add') && <Btn kind="primary" onClick={() => setOpen('new')}>Add new</Btn>}
+      {vendor && may('update') && <Btn icon={<Download size={16} />} onClick={allDetails}>Excel with all details</Btn>}
+      {may('add') && <Btn kind="primary" icon={<Plus size={18} />} onClick={() => setOpen('new')}>Add new</Btn>}
     </>}>
       {def.key === 'msl' && shown('/reports/msl-check') && <div className="report-links"><ReportLink id="msl-check" /><ReportLink id="all-godown" /></div>}
-      <DataTable name={def.name} rows={rows} id={r => r.id} empty="This master is empty." onOpen={may('update') ? r => setOpen(r.id) : undefined}
+      <DataTable tick quick={QUICK[def.key]} first={may('add') && <Btn kind="primary" icon={<Plus size={18} />} onClick={() => setOpen('new')}>Add new</Btn>} name={def.name} rows={rows} id={r => r.id} empty="This master is empty." onOpen={may('update') ? r => setOpen(r.id) : undefined}
         action={may('update') || may('delete') ? r => <>
-          {may('update') && <Btn icon={<Pencil size={16} />} onClick={() => setOpen(r.id)}>Update</Btn>}
-          {vendor && may('update') && <Btn icon={<KeyRound size={16} />} onClick={() => setSending(r)}>Send password</Btn>}
-          {may('delete') && <Btn kind="danger" icon={<Trash2 size={16} />} onClick={() => setDeleting(r)}>Delete</Btn>}
+          {may('update') && <RowBtn label="Update" icon={<Pencil size={16} />} onClick={() => setOpen(r.id)} />}
+          {vendor && may('update') && <RowBtn short label="Send password" icon={<KeyRound size={16} />} onClick={() => setSending(r)} />}
+          {may('delete') && <RowBtn short danger label="Delete" icon={<Trash2 size={16} />} onClick={() => setDeleting(r)} />}
         </> : undefined}
-        cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.itemCode ?? r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice' || f.kind === 'name', val: (r: Row) => plain(f, r) })), ...(vendor ? [{ label: 'Coordinator', val: (r: Row) => r.c1Name }, { label: 'Coordinator Mobile', val: (r: Row) => r.c1Phone },
+        cols={[...(CODE[def.key] ? [{ label: CODE[def.key], val: (r: Row) => r.itemCode ?? r.id }] : []), ...cols.map(f => ({ label: f.label, num: f.kind === 'number', filter: f.kind === 'ref' || f.kind === 'choice' || f.kind === 'name', val: (r: Row) => plain(f, r), ...(f.key === 'active' && { cell: (r: Row) => r.active && <Status tone={r.active === 'Active' ? 'good' : 'plain'}>{r.active}</Status> }) })), ...(vendor ? [{ label: 'Coordinator', val: (r: Row) => r.c1Name }, { label: 'Coordinator Mobile', val: (r: Row) => r.c1Phone },
           // Only those who may update get the bank and the owner from the server
           ...(may('update') ? [{ label: 'Still to fill', val: (r: Row) => missingPages(r).join(', ') }] : []), { label: 'No password yet', val: (r: Row) => withoutLogin(r).map(p => p.name).join(', ') }, { label: 'Password sent', val: (r: Row) => when(r.passwordSent) || 'Not sent' }] : []), { label: 'Saved by', filter: true, val: (r: Row) => r.savedBy }, { label: 'Saved on', val: (r: Row) => when(r.savedOn) }]} />
       {editing === 'new' && !may('add') || editing && editing !== 'new' && !may('update') ? null : def.key === 'article' && editing === 'new' ? <NewArticle def={def} onClose={() => setOpen('')} /> : editing && def.key === 'item' ? <ItemForm key={open} def={def} row={editing} onClose={() => setOpen('')} /> : editing && <Edit key={open} def={def} row={editing} onSent={setSent} onClose={() => setOpen('')} />}
       {deleting && <Delete def={def} row={deleting} onClose={() => setDeleting(undefined)} />}
       {sending && <SendPassword row={sending} onSent={setSent} onClose={() => setSending(undefined)} />}
       {sent && <Shared {...sent} onClose={() => setSent(undefined)} />}
-      {uploading && <Upload def={def} onClose={() => setUploading(false)} />}
     </Page>
   )
 }
@@ -67,6 +71,8 @@ const Master = ({ def }: { def: MasterDef }) => {
 const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new'; onSent: (sent: Sent) => void; onClose: () => void }) => {
   const s = useData()
   const [v, setV] = useState<Record<string, string>>(row === 'new' ? Object.fromEntries(def.fields.flatMap(f => (f.start ? [[f.key, f.start]] : []))) : row)
+  const [wrong, setWrong] = useState<Record<string, string>>({})
+  const change = (key: string, x: string) => { setV(old => ({ ...old, [key]: x })); setWrong(({ [key]: _, ...rest }) => rest) }
   const [busy, setBusy] = useState(false)
   const [everywhere, setEverywhere] = useState(false)
   const [page, setPage] = useState<string>(PAGES[0])
@@ -76,12 +82,14 @@ const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new';
   const article = def.key === 'article' && row !== 'new' ? row : undefined
   const alike = article ? s.masters.article.filter(r => r.id !== article.id && r.name === article.name && r.type === article.type && r.size === article.size) : []
   const save = async () => {
-    const [first, ...more] = rowProblems(def, v, s.masters[def.key])
+    const problems = rowProblems(def, v, s.masters[def.key]), [first] = problems
     if (first) {
-      const at = first.page ?? PAGES[0]
-      setPage(at) // the first page with a problem, and only its problems
-      return say([first, ...more.filter(p => (p.page ?? PAGES[0]) === at)].map(p => p.text).join('. '), true)
+      const at = first.page ?? PAGES[0], here = problems.filter(p => (p.page ?? PAGES[0]) === at)
+      setPage(at) // the first page with a problem
+      setWrong(byField(problems)); toWrong()
+      return say(here.length === 1 ? first.text : `${here.length} fields are not right yet. They are marked.`, true)
     }
+    setWrong({})
     const to = vendor && row === 'new' ? chosen(v, off) : undefined
     if (to && !to.length) return say('Tick who gets a password', true)
     const rows = [v, ...(everywhere ? alike.map(r => ({ ...r, ...Object.fromEntries(PRICES.map(k => [k, v[k] ?? ''])) })) : [])]
@@ -95,10 +103,10 @@ const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new';
     } catch (e) { say(why(e), true); setBusy(false) }
   }
   return (
-    <FormView title={row === 'new' ? `Add to ${def.name}` : `Edit ${def.name}`} onClose={onClose}>
+    <FormView small={def.fields.length < 4} title={row === 'new' ? `Add to ${def.name}` : `Update ${vendor ? row.name : article ? `${row.name}, size ${row.size}` : def.name}`} onClose={onClose}>
       <Form submit={busy ? 'Saving…' : 'Save'} disabled={busy} onSubmit={save}>
-        {vendor ? <VendorPages fields={def.fields} v={v} onChange={setV} page={page} onPage={setPage} bank={<GstCertificate row={v} file={file} onFile={setFile} />} />
-          : <div className={def.fields.length > 7 ? 'grid' : undefined}>{def.fields.map(f => <FieldInput key={f.key} f={f} master={def.key} value={v[f.key]} onChange={x => setV({ ...v, [f.key]: x })} />)}</div>}
+        {vendor ? <VendorPages fields={def.fields} v={v} onChange={change} wrong={wrong} page={page} onPage={setPage} bank={<GstCertificate row={v} file={file} onFile={setFile} />} />
+          : <div className={def.fields.length > 7 ? 'grid' : undefined}>{def.fields.map((f, i) => <FieldInput key={f.key} f={f} auto={!i && def.fields.length < 4} master={def.key} value={v[f.key]} error={wrong[f.key]} onChange={x => change(f.key, x)} />)}</div>}
         {vendor && (row === 'new' ? <ShareWith row={v} off={off} onOff={setOff} /> : <p className="hint">Passwords stay as they are. For a new person, save first and then press Send password in the list. A new mobile number of a coordinator or the owner ends that person&apos;s old login.</p>)}
         {article && <p className="hint">Barcode, Size, MRP, WSP and Box MRP are only for this size. Article Name, Type, Brand, Article Category and HSN Code change on the whole article. All other details change on every size of {article.itemCode}.</p>}
         {!!alike.length && <Check checked={everywhere} onChange={setEverywhere}>Use these prices for size {article!.size} in all colours and cups of {article!.name}</Check>}
@@ -136,55 +144,5 @@ const Delete = ({ def, row, onClose }: { def: MasterDef; row: Row; onClose: () =
       {error && <p className="note bad" role="alert">{error}</p>}
       <div className="form-end"><Btn onClick={onClose}>Cancel</Btn><Btn kind="danger" disabled={busy} onClick={go}>{busy ? 'Deleting…' : `Delete ${article ? plural(rows.length, 'line') : ''}`}</Btn></div>
     </PopUp>
-  )
-}
-
-const TONE = { New: 'good', Changed: 'wait', Same: 'plain', Wrong: 'bad' } as const
-
-/** Choose a file, see the check report, then save. */
-const Upload = ({ def, onClose }: { def: MasterDef; onClose: () => void }) => {
-  const s = useData()
-  const [rows, setRows] = useState<UploadRow[]>()
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const store = async () => {
-    setBusy(true); setError('')
-    try { const done = await saveRows(def.key, uploadRows(s, def.key, rows!)); say(`${plural(done.length, 'line')} saved in the database`); onClose() } catch (e) { setError(why(e)); setBusy(false) }
-  }
-  const pick = async (file: File | undefined) => {
-    setRows(undefined); setError('')
-    if (!file) return
-    let sheet: unknown[][]
-    try { sheet = await readExcel(file) } catch { return setError('This file could not be read. Save it as .xlsx and try again.') }
-    const may = (right: 'add' | 'update') => can(`/masters/${def.key}`, right)
-    try {
-      setRows(checkUpload(s, def.key, sheet).map(r => (r.result === 'New' && !may('add') ? { ...r, result: 'Wrong', message: 'You do not have the right to add' }
-        : r.result === 'Changed' && !may('update') ? { ...r, result: 'Wrong', message: 'You do not have the right to update' } : r)))
-    } catch (e) { setError((e as Error).message) }
-  }
-  const sheet = () => downloadExcel(def.name, def.fields.map(f => ({ key: f.key, label: f.label })), s.masters[def.key].map(r => Object.fromEntries(def.fields.map(f => [f.key, fieldText(s, f, r)]))))
-    .catch(() => setError('Excel file could not be made. Try again.'))
-  const n = (r: UploadRow['result']) => rows?.filter(x => x.result === r).length ?? 0
-  const save = n('New') + n('Changed')
-  return (
-    <FormView title={`Upload ${def.name}`} onClose={onClose}>
-      {def.key === 'vendor' ? <>
-        <p>Columns needed: {def.fields.filter(f => !f.optional).map(f => f.label).join(', ')}. The other columns may stay blank. New vendors from Excel get their password when you press Send password in the list.</p>
-        <p><Btn onClick={sheet}>Download the sheet with all columns</Btn></p>
-        <p className="hint">It has all vendors with their bank and owner details, so keep it safe.</p>
-      </> : <p>Columns needed: {def.fields.map(f => f.optional ? `${f.label} (optional)` : f.label).join(', ')}. The Excel button of the list gives a sheet with these names.</p>}
-      <div className="field"><label htmlFor="file">Excel file (.xlsx)</label><input id="file" type="file" accept=".xlsx" onChange={e => pick(e.target.files?.[0])} /></div>
-      {error && <p className="note bad" role="alert">{error}</p>}
-      {rows && <>
-        <h3>Check before saving</h3>
-        <p>{n('New')} new, {n('Changed')} changed, {n('Same')} same, {n('Wrong')} wrong. Wrong lines are not saved.</p>
-        <Table rows={[...rows].sort((a, b) => Number(b.result === 'Wrong') - Number(a.result === 'Wrong')).slice(0, 200)} id={r => String(r.line)} empty="The sheet has no lines." cols={[
-          { label: 'Excel row', num: true, cell: r => r.line }, { label: 'Result', cell: r => <Status tone={TONE[r.result]}>{r.result}</Status> },
-          { label: 'Line', cell: r => def.fields.map(f => r.cells[f.key]).filter(Boolean).join(', ') }, { label: 'Problem or change', cell: r => r.message },
-        ]} />
-        {rows.length > 200 && <p className="hint">First 200 lines are shown.</p>}
-        <div className="form-end"><Btn kind="primary" disabled={!save || busy} onClick={store}>{busy ? 'Saving…' : `Save ${plural(save, 'line')}`}</Btn></div>
-      </>}
-    </FormView>
   )
 }

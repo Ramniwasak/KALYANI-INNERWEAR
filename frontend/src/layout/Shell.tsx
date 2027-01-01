@@ -6,27 +6,27 @@ import InputAdornment from '@mui/material/InputAdornment'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import OutlinedInput from '@mui/material/OutlinedInput'
-import Tab from '@mui/material/Tab'
-import Tabs from '@mui/material/Tabs'
 import Tooltip from '@mui/material/Tooltip'
-import { Bell, ChevronDown, Clock, House, LayoutGrid, Layers, ListTodo, PanelLeftClose, PanelLeftOpen, ScanBarcode, Search, Star, User, X } from 'lucide-react'
+import useMediaQuery from '@mui/material/useMediaQuery'
+import { Bell, ChevronDown, Clock, House, Layers, ListTodo, LogOut, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, ScanBarcode, Search, Star, Users, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useFiles } from '../api/files'
 import { resetSample, useData } from '../api/store'
+import { WIDE } from '../app/tokens'
 import { Btn, PopUp, ToastBox } from '../components/kit'
 import { usePerson } from '../login/Gate'
+import logo from '../login/logo.png'
 import { alertsOf } from '../modules/dashboard/alerts'
-import { choose, HOME, linesOf, MODULES, placeOf, shown, TASKS, type MainTab, type PageDef, type Place, type SubTab } from '../navigation/modules'
+import { choose, HOME, placeOf, PLACES, shown, TASKS, type Place } from '../navigation/modules'
 import { search, type Hit } from './search'
+import { ModuleTree, Sidebar } from './Sidebar'
 import { closePage, mayLeave, setSideMenu, useQuestion, useWorkspace, visit } from './workspace'
 
 /** The browser offers this when the software can be installed as an app. */
 interface InstallEvent extends Event { prompt: () => Promise<unknown> }
 let install: InstallEvent | null = null
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e as InstallEvent })
-
-const first = (main: MainTab, sub: SubTab = main.subs[0]): Place => ({ main, sub, page: sub.pages[0] })
 
 const GlobalSearch = ({ onDone, auto }: { onDone?: () => void; auto?: boolean }) => {
   const s = useData()
@@ -47,27 +47,29 @@ const GlobalSearch = ({ onDone, auto }: { onDone?: () => void; auto?: boolean })
 const LinkMenu = ({ label, icon, paths, empty }: { label: string; icon: ReactNode; paths: string[]; empty: string }) => {
   const [at, setAt] = useState<Element | null>(null)
   return <>
-    <Tooltip title={label}><IconButton color="inherit" aria-label={label} aria-haspopup="menu" onClick={e => setAt(e.currentTarget)}>{icon}</IconButton></Tooltip>
+    <Tooltip title={label}><IconButton aria-label={label} aria-haspopup="menu" onClick={e => setAt(e.currentTarget)}>{icon}</IconButton></Tooltip>
     <Menu anchorEl={at} open={!!at} onClose={() => setAt(null)}>
       {paths.length ? paths.map(p => { const x = placeOf(p); return x && <MenuItem key={p} component={Link} to={p} onClick={() => setAt(null)}>{x.page.name}<small className="menu-where">{x.main.name}</small></MenuItem> }) : <MenuItem disabled>{empty}</MenuItem>}
     </Menu>
   </>
 }
 
-const UserMenu = () => {
+const Profile = () => {
   const [at, setAt] = useState<Element | null>(null)
   const [reset, setReset] = useState(false)
   const person = usePerson()
   const close = () => setAt(null)
   return <>
-    <Tooltip title="User and settings"><IconButton color="inherit" aria-label="User and settings" aria-haspopup="menu" onClick={e => setAt(e.currentTarget)}><User size={21} /></IconButton></Tooltip>
-    <Menu anchorEl={at} open={!!at} onClose={close}>
-      <MenuItem disabled>{person.user}{person.admin && ' (main admin)'}</MenuItem>
-      {shown('/users') && <MenuItem component={Link} to="/users" onClick={close}>Manage users</MenuItem>}
+    <button className="profile" aria-label={`Profile of ${person.user}`} aria-haspopup="menu" aria-expanded={!!at} onClick={e => setAt(e.currentTarget)}>
+      <i aria-hidden="true">{person.user.slice(0, 1).toUpperCase()}</i><span className="desk-only">Profile</span><ChevronDown size={16} className="desk-only" />
+    </button>
+    <Menu anchorEl={at} open={!!at} onClose={close} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }} slotProps={{ paper: { sx: { minWidth: 220 } } }}>
+      <li className="profile-name" role="presentation"><b>{person.user}</b><small>{person.admin ? 'Main admin' : 'User'}</small></li>
+      {shown('/users') && <MenuItem component={Link} to="/users" onClick={close}><Users size={18} />Manage users</MenuItem>}
       {install && <MenuItem onClick={() => { install!.prompt(); install = null; close() }}>Install as an app</MenuItem>}
       {shown('/stitching') && <MenuItem component={Link} to="/vendor" onClick={close}>Vendor login</MenuItem>}
       {shown('/') && <MenuItem onClick={() => { close(); setReset(true) }}>Reset sample data</MenuItem>}
-      <MenuItem onClick={() => { close(); person.logout() }}>Logout</MenuItem>
+      <MenuItem onClick={() => { close(); person.logout() }}><LogOut size={18} />Logout</MenuItem>
     </Menu>
     {reset && <PopUp title="Reset sample data?" onClose={() => setReset(false)}>
       <p>Everything you entered in this browser will be removed, and the first sample data comes back. Your ERP files and the masters stay.</p>
@@ -76,29 +78,25 @@ const UserMenu = () => {
   </>
 }
 
-const isNow = (page: PageDef, now?: Place) => page === now?.page || (!!page.tabs && page.tabs === now?.page.tabs)
-
-const Count = ({ n }: { n: number | undefined }) => (n ? <b className="badge">{n}</b> : null)
-
-/** All modules, for the phone. */
-const AllModules = ({ onDone, now }: { onDone: () => void; now?: Place }) => {
-  const s = useData()
-  return <nav className="all-modules" aria-label="All modules">{MODULES.map(main => (
-    <details key={main.name} open={main === now?.main}><summary>{main.name}<ChevronDown size={18} /></summary>
-      {main.subs.map(sub => <div key={sub.name}>{(sub.pages.length > 1 || sub.name !== sub.pages[0].name) && <p>{sub.name}</p>}
-        {linesOf(sub).map(page => <Link key={page.path} to={page.path} aria-current={isNow(page, now) ? 'page' : undefined} onClick={() => { choose({ main, sub, page }); onDone() }}>{page.tabs ?? page.name}<Count n={page.count?.(s)} /></Link>)}</div>)}
-    </details>
-  ))}</nav>
+const Crumbs = ({ at }: { at: Place }) => {
+  const first = (match: (p: Place) => boolean) => { const p = PLACES.find(match)!; return { to: p.page.path, onClick: () => choose(p) } }
+  return <nav className="crumbs desk-only" aria-label="Breadcrumb"><ol>
+    {at.main.name !== at.page.name && <li><Link {...first(p => p.main === at.main)}>{at.main.name}</Link></li>}
+    {at.sub.name !== at.page.name && at.main.subs.length > 1 && <li><Link {...first(p => p.sub === at.sub)}>{at.sub.name}</Link></li>}
+    <li aria-current="page">{at.page.name}</li>
+  </ol></nav>
 }
 
 export const Shell = ({ children }: { children: ReactNode }) => {
   const s = useData()
-  usePerson() // the tabs follow the rights of the person, so they are drawn again when those change
+  usePerson() // the menu follows the rights of the person, so it is drawn again when those change
   const { pathname, search: query } = useLocation()
   const go = useNavigate()
   const w = useWorkspace()
   const question = useQuestion()
-  const [sheet, setSheet] = useState<'menu' | 'open' | 'search'>()
+  const room = useMediaQuery(WIDE, { noSsr: true })
+  const [sheet, setSheet] = useState<'menu' | 'open'>()
+  const [finding, setFinding] = useState(false)
   const main = useRef<HTMLElement>(null)
   const scroll = useRef(new Map<string, number>())
   const now = placeOf(pathname)
@@ -114,60 +112,51 @@ export const Shell = ({ children }: { children: ReactNode }) => {
     window.addEventListener('scroll', keep, { passive: true })
     return () => window.removeEventListener('scroll', keep)
   }, [pathname])
-  useEffect(() => { setSheet(undefined) }, [pathname])
+  useEffect(() => { setSheet(undefined); setFinding(false) }, [pathname])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFinding(true) } }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
 
-  const open = (p: Place) => { choose(p); go(p.page.path) }
   const close = async (path: string) => { if (await mayLeave(path)) { const next = closePage(path); if (next) go(next) } }
-  const task = (p: Place) => p.page.count?.(s)
-  const side = !!now && now.sub.pages.length > 1
 
   return (
     <div className="office">
       <button className="skip" onClick={() => main.current?.focus()}>Go to the page</button>
-      <header className="topbar">
-        <Link to={HOME} className="brand">Kalyani Production</Link>
-        <div className="desk-only wide-search"><GlobalSearch /></div>
-        <div className="top-icons">
-          <span className="phone-only"><IconButton color="inherit" aria-label="Search" onClick={() => setSheet('search')}><Search size={21} /></IconButton></span>
-          <span className="desk-only"><LinkMenu label="Favourites" icon={<Star size={21} />} paths={w.favourites} empty="Press the star on a page to keep it here" /></span>
-          <span className="desk-only"><LinkMenu label="Recent pages" icon={<Clock size={21} />} paths={w.recent} empty="No page opened yet" /></span>
-          {shown('/notifications') && <Tooltip title="Notifications"><IconButton color="inherit" component={Link} to="/notifications" aria-label={`Notifications, ${alerts.length}`}><Badge badgeContent={alerts.length} color="error"><Bell size={21} /></Badge></IconButton></Tooltip>}
-          <UserMenu />
-        </div>
-      </header>
-      <nav className="level-1 desk-only" aria-label="Main tabs">
-        <Tabs value={now ? MODULES.indexOf(now.main) : false} variant="scrollable" scrollButtons="auto" onChange={(_, i: number) => {
-          const m = MODULES[i], last = w.recent.map(placeOf).find(p => p?.main === m)
-          open(last ?? first(m))
-        }}>{MODULES.map(m => <Tab key={m.name} label={m.name} />)}</Tabs>
-      </nav>
-      {now && <nav className="level-2 desk-only" aria-label={`${now.main.name} sub-tabs`}>
-        {now.main.subs.map(sub => { const n = sub.pages.reduce((k, p) => k + (p.count?.(s) ?? 0), 0); return <Link key={sub.name} to={sub.pages[0].path} aria-current={sub === now.sub ? 'true' : undefined} onClick={() => choose({ main: now.main, sub, page: sub.pages[0] })}>{sub.name}<Count n={n} /></Link> })}
-      </nav>}
-      {w.open.length > 0 && <div className="open-pages desk-only" role="group" aria-label="Open pages">{w.open.map(o => {
-        const p = placeOf(o.path)!, dirty = w.dirty.includes(o.path)
-        return <span key={o.path} className={o.path === pathname ? 'open-page on' : 'open-page'}><Link to={o.path + o.search} aria-current={o.path === pathname ? 'page' : undefined}>{p.page.name}{dirty && <em title="Not saved"> not saved</em>}</Link><button aria-label={`Close ${p.page.name}`} onClick={() => close(o.path)}><X size={15} /></button></span>
-      })}</div>}
-      <div className={side && w.sideMenu ? 'body with-side' : 'body'}>
-        {side && (w.sideMenu ? <nav className="level-3 desk-only" aria-label={`Pages of ${now.sub.name}`}>
-          {linesOf(now.sub).map(page => <Link key={page.path} to={page.path} aria-current={isNow(page, now) ? 'page' : undefined} onClick={() => choose({ ...now, page })}>{page.tabs ?? page.name}<Count n={task({ ...now, page })} /></Link>)}
-          <button onClick={() => setSideMenu(false)}><PanelLeftClose size={17} />Hide this menu</button>
-        </nav> : <button className="show-side desk-only" aria-label={`Show pages of ${now.sub.name}`} onClick={() => setSideMenu(true)}><PanelLeftOpen size={18} /></button>)}
+      <Sidebar now={now} wide={room && w.sideMenu} />
+      <div className="work">
+        <header className="topbar">
+          {room && <Tooltip title={w.sideMenu ? 'Make the menu small' : 'Show the menu'}><IconButton aria-label="Menu at the left" aria-expanded={w.sideMenu} onClick={() => setSideMenu(!w.sideMenu)}>{w.sideMenu ? <PanelLeftClose size={20} /> : <PanelLeftOpen size={20} />}</IconButton></Tooltip>}
+          <Link to={HOME} className="phone-only bar-logo" aria-label="Kalyani Production, first page"><img src={logo} width="442" height="198" alt="" /></Link>
+          {now && <Crumbs at={now} />}
+          <div className="top-icons">
+            <Tooltip title="Search a page or vendor (Ctrl + K)"><IconButton aria-label="Search" onClick={() => setFinding(true)}><Search size={20} /></IconButton></Tooltip>
+            <span className="desk-only"><LinkMenu label="Favourites" icon={<Star size={20} />} paths={w.favourites} empty="Press the star on a page to keep it here" /></span>
+            <span className="desk-only"><LinkMenu label="Recent pages" icon={<Clock size={20} />} paths={w.recent} empty="No page opened yet" /></span>
+            {shown('/notifications') && <Tooltip title="Notifications"><IconButton component={Link} to="/notifications" aria-label={`Notifications, ${alerts.length}`}><Badge badgeContent={alerts.length} color="error"><Bell size={20} /></Badge></IconButton></Tooltip>}
+            <Profile />
+          </div>
+        </header>
+        {w.open.length > 0 && <div className="open-pages desk-only" role="group" aria-label="Open pages">{w.open.map(o => {
+          const p = placeOf(o.path)!, dirty = w.dirty.includes(o.path)
+          return <span key={o.path} className={o.path === pathname ? 'open-page on' : 'open-page'}><Link to={o.path + o.search} aria-current={o.path === pathname ? 'page' : undefined}>{p.page.name}{dirty && <em title="Not saved"> not saved</em>}</Link><button aria-label={`Close ${p.page.name}`} onClick={() => close(o.path)}><X size={14} /></button></span>
+        })}</div>}
         <main ref={main} tabIndex={-1}>{children}</main>
       </div>
       <nav className="bottom-bar phone-only" aria-label="Bottom bar">
-        <Link to={HOME} aria-current={pathname === HOME ? 'page' : undefined}><House size={21} />Home</Link>
-        {shown('/pending') && <Link to="/pending" aria-current={pathname === '/pending' ? 'page' : undefined}><Badge badgeContent={waiting} color="primary" max={99}><ListTodo size={21} /></Badge>Pending</Link>}
+        <Link to={HOME} aria-current={pathname === HOME ? 'page' : undefined}><House size={20} />Home</Link>
+        {shown('/pending') && <Link to="/pending" aria-current={pathname === '/pending' ? 'page' : undefined}><Badge badgeContent={waiting} color="primary" max={99}><ListTodo size={20} /></Badge>Pending</Link>}
         {SCAN_PAGES.every(shown) && <ScanMenu />}
-        <button aria-expanded={sheet === 'open'} onClick={() => setSheet('open')}><Layers size={21} />Open</button>
-        <button aria-expanded={sheet === 'menu'} onClick={() => setSheet('menu')}><LayoutGrid size={21} />Menu</button>
+        <button aria-expanded={sheet === 'open'} onClick={() => setSheet('open')}><Layers size={20} />Open</button>
+        <button aria-expanded={sheet === 'menu'} onClick={() => setSheet('menu')}><MenuIcon size={20} />Menu</button>
       </nav>
-      <Drawer anchor="bottom" open={!!sheet} onClose={() => setSheet(undefined)} slotProps={{ paper: { className: `sheet ${sheet === 'open' ? '' : 'tall'}` } }}>
-        <header className="popup-head"><h2>{sheet === 'open' ? 'Open pages' : sheet === 'search' ? 'Search' : 'All modules'}</h2><IconButton aria-label="Close" onClick={() => setSheet(undefined)}><X size={20} /></IconButton></header>
-        {sheet === 'menu' && <AllModules now={now} onDone={() => setSheet(undefined)} />}
-        {sheet === 'search' && <div className="popup-body"><GlobalSearch auto onDone={() => setSheet(undefined)} /></div>}
+      <Drawer anchor="bottom" open={!!sheet} onClose={() => setSheet(undefined)} slotProps={{ paper: { className: `sheet ${sheet === 'menu' ? 'tall' : ''}` } }}>
+        <header className="popup-head"><h2>{sheet === 'open' ? 'Open pages' : 'Menu'}</h2><IconButton aria-label="Close" onClick={() => setSheet(undefined)}><X size={20} /></IconButton></header>
+        {sheet === 'menu' && <ModuleTree now={now} onDone={() => setSheet(undefined)} />}
         {sheet === 'open' && <ul className="sheet-open">{w.open.map(o => <li key={o.path}><Link to={o.path + o.search} onClick={() => setSheet(undefined)} aria-current={o.path === pathname ? 'page' : undefined}>{placeOf(o.path)!.page.name}{w.dirty.includes(o.path) && <em> not saved</em>}</Link><IconButton aria-label={`Close ${placeOf(o.path)!.page.name}`} onClick={() => close(o.path)}><X size={18} /></IconButton></li>)}</ul>}
       </Drawer>
+      {finding && <PopUp title="Search" onClose={() => setFinding(false)}><GlobalSearch auto onDone={() => setFinding(false)} /></PopUp>}
       {question && <PopUp title={question.title} onClose={() => question.answer(false)}><p>{question.text}</p><div className="form-end"><Btn onClick={() => question.answer(false)}>{question.no}</Btn><Btn kind="danger" onClick={() => question.answer(true)}>{question.yes}</Btn></div></PopUp>}
       <ToastBox />
     </div>

@@ -1,4 +1,3 @@
-import { sizeKey } from './formats'
 import type { Row, Sku, State } from './types'
 import { VENDOR_DETAILS, vendorProblems } from './vendor'
 
@@ -20,8 +19,6 @@ export interface FieldDef {
   suggest?: boolean
   /** The field of the level above. Only what stands under its value can be chosen. */
   under?: string
-  /** An earlier name of this column in Excel sheets. */
-  was?: string
   /** The value of a new row. */
   start?: string
 }
@@ -36,8 +33,8 @@ const FORMS = {
   pin: [/^[1-9]\d{5}$/, 'must have 6 digits'],
 } as const
 
-/** Something that stops a save, and the page where it is. */
-export interface Problem { page?: string; text: string }
+/** Something that stops a save, with the page and the field where it is. */
+export interface Problem { page?: string; key?: string; text: string }
 
 /** Bra or panty -> its sizes. The server has the same lists (SIZES in backend/masters/models.py). */
 export const SIZES: Record<string, string[]> = {
@@ -53,7 +50,7 @@ export interface MasterDef {
   name: string
   group: 'Production' | 'Finished goods' | 'Article details' | 'Main masters'
   fields: FieldDef[]
-  /** Fields that together must not repeat. Also used to match rows in an Excel upload. */
+  /** Fields that together must not repeat. */
   unique: string[]
   note?: string
   readOnly?: boolean
@@ -112,7 +109,7 @@ export const MASTERS: MasterDef[] = [
     note: 'Every colour of an item has its own line and its own Item Code, which comes by itself. In Add new, tick all colours at once.',
     fields: [{ key: 'name', label: 'Item Name' }, ref('colour', 'Colour Name', 'colour', true),
       ref('itemType', 'Item Type', 'itemType', true), { ...ref('category', 'Category', 'category'), under: 'itemType' },
-      { key: 'subCategory1', label: 'Sub Category', kind: 'name', to: 'subCategory', under: 'category', optional: true, was: 'Sub Category 1' },
+      { key: 'subCategory1', label: 'Sub Category', kind: 'name', to: 'subCategory', under: 'category', optional: true },
       text('technicalName', 'Technical Name'), text('refCode', 'Ref Code'), text('hsnCode', 'HSN Code'), ref('unit', 'Unit', 'unit'),
       text('gsm', 'GSM'), text('width', 'Width'), { ...num('issuePrice', 'M_Issue_Price'), optional: true }, { ...num('gst', 'Gst(%)'), optional: true },
       ref('warehouse', 'Warehouse', 'warehouse', true),
@@ -188,14 +185,6 @@ export const withLevel = (s: State, item: Record<string, string>, key: string, v
   if (next.category !== item.category && !s.masters.subCategory.some(r => r.category === next.category && r.name === next.subCategory1)) next.subCategory1 = ''
   return next
 }
-/** Levels of an item that do not fit together. The server checks the same (backend/masters/levels.py). */
-const levelErrors = (s: State, item: Record<string, string>): string[] => {
-  const category = find(s, 'category', item.category), sub = (item.subCategory1 ?? '').toLowerCase()
-  return [
-    ...(item.itemType && category?.itemType && category.itemType !== item.itemType ? [`Category "${category.name}" is under the Item Type "${label(s, 'itemType', category.itemType)}"`] : []),
-    ...(sub && category && !s.masters.subCategory.some(r => r.category === category.id && r.name.toLowerCase() === sub) ? [`Sub Category "${item.subCategory1}" is not under the Category "${category.name}"`] : []),
-  ]
-}
 /** One item in every ticked colour. Without a tick it is one line without a colour. */
 export const itemLines = (same: Record<string, string>, colours: string[]): Record<string, string>[] => (colours.length ? colours : ['']).map(colour => ({ ...same, colour }))
 
@@ -210,7 +199,7 @@ export const rowProblems = (def: MasterDef, row: Record<string, string>, others:
   const errors: Problem[] = []
   for (const f of def.fields) {
     const v = (row[f.key] ?? '').trim()
-    const bad = (text: string) => errors.push({ page: f.page, text: `${f.label} ${text}` })
+    const bad = (text: string) => errors.push({ page: f.page, key: f.key, text: `${f.label} ${text}` })
     if (!v) {
       if (!f.optional) bad('is blank')
     } else if (f.kind === 'number' && !(Number(v) >= 0)) bad('must be a number, 0 or more')
@@ -225,97 +214,8 @@ export const rowProblems = (def: MasterDef, row: Record<string, string>, others:
   if (!errors.length) {
     const same = indexOf(others, 'problem', keyOf).get(keyOf(row))
     // Only when the row found is this row itself, another one can still stand behind it
-    if (same && (same.id !== row.id || others.some(o => o.id !== row.id && keyOf(o) === keyOf(row)))) errors.push({ text: 'Already in this master' })
+    if (same && (same.id !== row.id || others.some(o => o.id !== row.id && keyOf(o) === keyOf(row)))) errors.push({ key: def.unique[0], text: 'Already in this master' })
   }
   return errors
 }
 export const rowErrors = (...given: Parameters<typeof rowProblems>): string[] => rowProblems(...given).map(p => p.text)
-
-/** A date from Excel, as a real date or typed as 25-12-1990, in the way it is kept: 1990-12-25. */
-const dateOf = (raw: unknown): string => {
-  if (raw instanceof Date) return raw.toISOString().slice(0, 10)
-  const text = String(raw ?? '').trim(), m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(text)
-  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : text
-}
-
-export interface UploadRow {
-  line: number
-  cells: Record<string, string>
-  row: Record<string, string>
-  result: 'New' | 'Changed' | 'Same' | 'Wrong'
-  message: string
-  existing?: string
-}
-
-/** The rows of a checked sheet that are to be saved. */
-export const uploadRows = (s: State, key: string, rows: UploadRow[]): Record<string, string>[] => rows.filter(r => r.result === 'New' || r.result === 'Changed').map(r =>
-  // An optional cell left blank keeps the old value.
-  r.existing ? merged(s, key, r.existing, r.row) : r.row)
-
-const merged = (s: State, key: string, id: string, row: Record<string, string>): Record<string, string> => {
-  const old = find(s, key, id)!
-  // The levels of an item go together: with another category, its old item type and sub category do not stay.
-  const start = key === 'item' && row.category && row.category !== old.category ? { ...old, itemType: '', subCategory1: '' } : old
-  return { ...start, ...Object.fromEntries(Object.entries(row).filter(([, v]) => v)) }
-}
-
-/** Compares the rows of an Excel sheet with a master. Nothing is saved here. */
-export const checkUpload = (s: State, key: string, sheet: unknown[][]): UploadRow[] => {
-  const def = masterDef(key)
-  const norm = (v: unknown) => String(v ?? '').trim()
-  const head = (sheet[0] ?? []).map(h => norm(h).toLowerCase())
-  const missing = def.fields.filter(f => !f.optional && !head.includes(f.label.toLowerCase()))
-  if (missing.length) throw new Error(`The sheet has no column named: ${missing.map(f => f.label).join(', ')}`)
-  const seen = new Set<string>()
-  const keyOf = (r: Record<string, string>) => def.unique.map(k => (r[k] ?? '').toLowerCase()).join('|')
-  // Everything that is looked up for each line of the sheet
-  const there = indexOf(s.masters[key], 'upload', keyOf)
-  const names = new Map(def.fields.filter(f => f.kind === 'ref' || f.kind === 'refs').map(f => [f.to!, new Map<string, Row>()]))
-  for (const [to, by] of names) for (const r of s.masters[to]) for (const k of [r.name.toLowerCase(), r.id.toLowerCase()]) if (!by.has(k)) by.set(k, r)
-  const out: UploadRow[] = []
-  sheet.slice(1).forEach((line, i) => {
-    if (!line.some(c => norm(c))) return
-    const cells: Record<string, string> = {}
-    const row: Record<string, string> = {}
-    const errors: string[] = []
-    for (const f of def.fields) {
-      let at = head.indexOf(f.label.toLowerCase())
-      if (at < 0 && f.was) at = head.indexOf(f.was.toLowerCase())
-      const raw = at < 0 ? '' : f.kind === 'date' ? dateOf(line[at]) : norm(line[at])
-      // Excel drops the zeros in front of a number, and the last digits of a long one.
-      if (f.check === 'account' && typeof line[at] === 'number') errors.push(`${f.label} must be kept as text in Excel, or its zeros are lost`)
-      cells[f.key] = raw
-      row[f.key] = raw
-      if (!raw) continue
-      const lookup = (text: string) => names.get(f.to!)!.get(text.toLowerCase()) ?? (f.to === 'size' ? s.masters.size.find(r => sizeKey(r.name) === sizeKey(text)) : undefined)
-      if (f.kind === 'ref' || f.kind === 'refs') {
-        const hits = (f.kind === 'refs' ? raw.split(',') : [raw]).map(t => t.trim()).filter(Boolean).map(t => ({ t, hit: lookup(t) }))
-        hits.filter(h => !h.hit).forEach(h => errors.push(`${f.label} "${h.t}" is not in the master`))
-        row[f.key] = hits.map(h => h.hit?.id ?? '').join(',')
-      } else if (f.kind === 'choice') {
-        const hit = f.choices!.find(c => c.toLowerCase() === raw.toLowerCase())
-        if (hit) row[f.key] = hit
-        else errors.push(`${f.label} must be ${f.choices!.join(' or ')}`)
-      }
-    }
-    let existing = there.get(keyOf(row))
-    if (key === 'item' && !row.colour && !existing && !errors.length) {
-      // No colour in the sheet: fine as long as the item is there in one colour only
-      const alike = s.masters.item.filter(r => r.name.toLowerCase() === row.name.toLowerCase())
-      if (alike.length > 1) errors.push(`Colour Name is blank, and this item is there in ${alike.length} colours`)
-      if (alike.length === 1) { existing = alike[0]; row.colour = existing.colour }
-    }
-    if (key === 'item') errors.push(...levelErrors(s, existing ? merged(s, key, existing.id, row) : row))
-    if (!errors.length) errors.push(...rowErrors(def, { ...row, id: existing?.id ?? '' }, []))
-    if (!errors.length && seen.has(keyOf(row))) errors.push('Same row is two times in the sheet')
-    seen.add(keyOf(row))
-    // An optional cell left blank keeps the old value.
-    const changes = existing ? def.fields.filter(f => row[f.key] && row[f.key] !== existing[f.key] && !(f.kind === 'number' && Number(row[f.key]) === Number(existing[f.key]))) : []
-    out.push({
-      line: i + 2, cells, row, existing: existing?.id,
-      result: errors.length ? 'Wrong' : !existing ? 'New' : changes.length ? 'Changed' : 'Same',
-      message: errors.length ? errors.join('. ') : changes.map(f => `${f.label}: ${fieldText(s, f, existing!)} → ${cells[f.key]}`).join(', '),
-    })
-  })
-  return out
-}

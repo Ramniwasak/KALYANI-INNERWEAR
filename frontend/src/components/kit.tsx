@@ -5,7 +5,7 @@ import IconButton from '@mui/material/IconButton'
 import OutlinedInput from '@mui/material/OutlinedInput'
 import NativeSelect from '@mui/material/NativeSelect'
 import Tooltip from '@mui/material/Tooltip'
-import { ArrowLeft, ScanBarcode, Star, X } from 'lucide-react'
+import { ArrowLeft, CircleAlert, CircleCheck, Inbox, Info, ScanBarcode, Star, X } from 'lucide-react'
 import { createContext, lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEventHandler, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
@@ -16,7 +16,7 @@ import { label } from '../domain/masters'
 import { report } from '../domain/reports'
 import { NO_SIZE, type Qty, type Row, type Sku, type State } from '../domain/types'
 import { mayLeave, setDirty, toggleFavourite, useWorkspace } from '../layout/workspace'
-import { choose, placeOf, PLACES, shown, tabsOf } from '../navigation/modules'
+import { placeOf, shown, tabsOf } from '../navigation/modules'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const showDate = (iso: string | undefined | null): string => {
@@ -46,6 +46,16 @@ export const Btn = ({ kind, children, onClick, disabled, type = 'button', icon, 
     variant={kind === 'primary' || pressed ? 'contained' : kind === 'quiet' ? 'text' : 'outlined'} color={kind === 'danger' ? 'error' : 'primary'}>{children}</Button>
 )
 
+/** An action on one line of a list. On a computer `short` shows only the icon, with its name when the mouse is on it. */
+export const RowBtn = ({ label, icon, onClick, danger, short }: { label: string; icon: ReactNode; onClick: () => void; danger?: boolean; short?: boolean }) => (
+  <Tooltip title={short ? label : ''}><Button className={short ? 'short' : undefined} variant="text" color={danger ? 'error' : 'primary'} startIcon={icon} aria-label={label} onClick={onClick}><span>{label}</span></Button></Tooltip>
+)
+
+/** Lines in place of a list that is still being read. */
+export const Loading = () => <div className="loading" role="status" aria-label="Opening">{[0, 1, 2, 3, 4, 5].map(i => <i key={i} />)}</div>
+
+export const Empty = ({ children, action }: { children: ReactNode; action?: ReactNode }) => <div className="empty"><Inbox size={28} strokeWidth={1.5} aria-hidden="true" /><p>{children}</p>{action}</div>
+
 /** Yellow triangle = report, orange circle = joined report. Same shapes as the workflow diagram. */
 export const Shape = ({ kind }: { kind: 'triangle' | 'circle' }) => (
   <svg className="shape" viewBox="0 0 20 18" aria-hidden="true">
@@ -63,7 +73,10 @@ const STEP_QUERY: Record<string, string> = { '/mr': 'MR pending', '/qc': 'QC pen
 /** Forms and record details open here, in place of the page. So the open pages above stay usable, and typed work is kept. */
 const Slot = createContext<HTMLElement | null>(null)
 
-/** Breadcrumb, heading, favourite star and actions of a page. */
+/** Closes the form or box that is around. A Form shows Cancel with it. */
+const Closer = createContext<(() => void) | undefined>(undefined)
+
+/** Heading, favourite star and actions of a page. What the page is for stands behind the (i). */
 export const Page = ({ title, about, action, children }: { title?: string; about?: ReactNode; action?: ReactNode; children: ReactNode }) => {
   const { pathname } = useLocation()
   const { favourites } = useWorkspace()
@@ -75,85 +88,95 @@ export const Page = ({ title, about, action, children }: { title?: string; about
   useLayoutEffect(() => { if (slot.parentNode !== host.current) host.current!.append(slot) }, [slot])
   useEffect(() => { document.title = `${heading} · Kalyani Production` }, [heading])
   const star = favourites.includes(pathname)
-  const first = (match: (p: (typeof PLACES)[number]) => boolean) => { const p = PLACES.find(match)!; return { to: p.page.path, onClick: () => choose(p) } }
+  const [info, setInfo] = useState(false)
   return (
     <div className="page">
-      {at && <nav className="crumbs" aria-label="Breadcrumb"><ol>
-        <li><Link {...first(p => p.main === at.main)}>{at.main.name}</Link></li>
-        {at.sub.name !== at.page.name && <li><Link {...first(p => p.sub === at.sub)}>{at.sub.name}</Link></li>}
-        <li aria-current="page">{at.page.name}</li>
-      </ol></nav>}
       <div ref={host} className="form-slot" />
       <div className="page-content">
         <header className="page-head">
           <div className="page-title">
             <h1>{heading}</h1>
-            {at && <Tooltip title={star ? 'Remove from favourites' : 'Add to favourites'}><IconButton aria-label="Favourite" aria-pressed={star} onClick={() => toggleFavourite(pathname)}><Star size={20} fill={star ? '#f5b800' : 'none'} color={star ? '#b98900' : 'currentColor'} /></IconButton></Tooltip>}
+            {at && <Tooltip title={star ? 'Remove from favourites' : 'Add to favourites'}><IconButton aria-label="Favourite" aria-pressed={star} onClick={() => toggleFavourite(pathname)}><Star size={18} fill={star ? 'currentColor' : 'none'} /></IconButton></Tooltip>}
+            {about && <Tooltip title="About this page"><IconButton aria-label="About this page" aria-expanded={info} onClick={() => setInfo(!info)}><Info size={18} /></IconButton></Tooltip>}
           </div>
           {action && <div className="actions">{action}</div>}
         </header>
         {tabs.length > 1 && <nav className="page-tabs" aria-label={at!.page.tabs}>{tabs.map(p => <Link key={p.path} to={p.path} aria-current={p === at!.page ? 'page' : undefined}>{p.name}</Link>)}</nav>}
-        {about && <p className="about">{about}</p>}
-        {at?.page.reports && <div className="report-links">{at.page.reports.map(id => <ReportLink key={id} id={id} query={id === 'step-pending' ? `?step=${encodeURIComponent(STEP_QUERY[pathname])}` : ''} />)}</div>}
+        {about && info && <p className="about">{about}</p>}
+        {at?.page.reports?.some(id => shown(`/reports/${id}`)) && <div className="report-links">{at.page.reports!.map(id => <ReportLink key={id} id={id} query={id === 'step-pending' ? `?step=${encodeURIComponent(STEP_QUERY[pathname])}` : ''} />)}</div>}
         <Slot.Provider value={slot}>{children}</Slot.Provider>
       </div>
     </div>
   )
 }
 
-/** A form or a record. Inside a page it takes the place of the page. Outside a page, as in the vendor login, it is a dialog. */
-export const FormView = ({ title, onClose, children, action }: { title: string; onClose: () => void; children: ReactNode; action?: ReactNode }) => {
+/** A form or a record. Inside a page it takes the place of the page. Outside a page, as in the vendor login, it is a dialog.
+ * `small` is for a form with a few fields: a box over the page, so the list behind it stays in sight. */
+export const FormView = ({ title, onClose, children, action, small, plain, mark }: { title: string; onClose: () => void; children: ReactNode; action?: ReactNode; small?: boolean; plain?: boolean; mark?: ReactNode }) => {
   const slot = useContext(Slot)
   const { pathname } = useLocation()
   const top = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { if (slot) { top.current?.focus({ preventScroll: true }); window.scrollTo(0, 0) } }, [slot, title])
+  const inPage = !!slot && !small
+  useEffect(() => { if (inPage) { top.current?.focus({ preventScroll: true }); window.scrollTo(0, 0) } }, [inPage, title])
   const close = async () => { if (await mayLeave(pathname)) { setDirty(pathname, false); onClose() } }
-  if (!slot) return <PopUp title={title} onClose={onClose}>{children}</PopUp>
+  if (!inPage) return <PopUp title={title} onClose={slot ? close : onClose}>{children}</PopUp>
   return createPortal(
     <section className="form-view" aria-label={title}>
       <header className="page-head">
-        <div className="page-title"><IconButton aria-label="Back to the list" onClick={close}><ArrowLeft size={22} /></IconButton><h1 ref={top} tabIndex={-1}>{title}</h1></div>
+        <div className="page-title"><IconButton aria-label="Back to the list" onClick={close}><ArrowLeft size={20} /></IconButton><h1 ref={top} tabIndex={-1}>{title}</h1>{mark}</div>
         {action && <div className="actions">{action}</div>}
       </header>
-      <Slot.Provider value={null}><div className="panel form-panel">{children}</div></Slot.Provider>
+      <Slot.Provider value={null}><Closer.Provider value={close}>{plain ? children : <div className="panel form-panel">{children}</div>}</Closer.Provider></Slot.Provider>
     </section>, slot)
 }
 
 export const PopUp = ({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) => (
   <Dialog open onClose={onClose} fullWidth maxWidth={wide ? 'md' : 'sm'} aria-label={title}>
     <header className="popup-head"><h2>{title}</h2><IconButton aria-label="Close" onClick={onClose}><X size={20} /></IconButton></header>
-    <div className="popup-body">{children}</div>
+    <Closer.Provider value={onClose}><div className="popup-body">{children}</div></Closer.Provider>
   </Dialog>
 )
 
+/** Fields that belong together, with a heading. */
+export const Section = ({ title, children }: { title: string; children: ReactNode }) => <section className="form-section"><h2>{title}</h2><div>{children}</div></section>
+
 export const ToastBox = () => {
   const toast = useToast()
-  return createPortal(<div className="toast-area" role="status" aria-live="polite">{toast && <p key={toast.id} className={toast.bad ? 'toast bad' : 'toast'}>{toast.text}</p>}</div>, document.body)
+  return createPortal(<div className="toast-area" role="status" aria-live="polite">{toast && <p key={toast.id} className={toast.bad ? 'toast bad' : 'toast'}>{toast.bad ? <CircleAlert size={18} /> : <CircleCheck size={18} />}<span>{toast.text}</span></p>}</div>, document.body)
 }
 
 /** `data-keep` marks what the user types here as unsaved work until it is saved. */
-export const Form = ({ onSubmit, submit, children, disabled }: { onSubmit: () => void; submit: string; children: ReactNode; disabled?: boolean }) => (
-  <form noValidate data-keep="" onSubmit={(e: FormEvent) => { e.preventDefault(); e.stopPropagation(); onSubmit() }}>
-    {children}
-    <div className="form-end"><Btn type="submit" kind="primary" disabled={disabled}>{submit}</Btn></div>
-  </form>
-)
-
-export const Field = ({ label, children, hint }: { label: string; children: (id: string) => ReactNode; hint?: ReactNode }) => {
-  const id = useId()
-  return <div className="field"><label htmlFor={id}>{label}</label>{children(id)}{hint && <small>{hint}</small>}</div>
+export const Form = ({ onSubmit, submit, children, disabled }: { onSubmit: () => void; submit: string; children: ReactNode; disabled?: boolean }) => {
+  const cancel = useContext(Closer)
+  return (
+    <form noValidate data-keep="" onSubmit={(e: FormEvent) => { e.preventDefault(); e.stopPropagation(); onSubmit() }}>
+      {children}
+      <div className="form-end">{cancel && <Btn onClick={cancel}>Cancel</Btn>}<Btn type="submit" kind="primary" disabled={disabled}>{submit}</Btn></div>
+    </form>
+  )
 }
 
-export const Text = ({ label, value, onChange, type = 'text', hint, auto, suggest, max }: { label: string; value: string; onChange: (v: string) => void; type?: string; hint?: ReactNode; auto?: boolean; suggest?: string[]; max?: string }) => (
-  <Field label={label} hint={hint}>{id => <><OutlinedInput size="small" fullWidth id={id} type={type} autoFocus={auto} autoComplete="off" slotProps={{ input: { list: suggest && `${id}-list`, max } }} value={value} onChange={e => onChange(e.target.value)} />{suggest && <datalist id={`${id}-list`}>{suggest.map(x => <option key={x} value={x} />)}</datalist>}</>}</Field>
+/** `need`: it must be filled. `error`: what is wrong with it, shown in place of the hint. */
+interface Told { label: string; hint?: ReactNode; need?: boolean; error?: string }
+export const Field = ({ label, children, hint, need, error }: Told & { children: (id: string) => ReactNode }) => {
+  const id = useId()
+  return <div className={error ? 'field wrong' : 'field'}><label htmlFor={id}>{label}{need && <span className="need" title="Must be filled" aria-label="must be filled"> *</span>}</label>{children(id)}{error ? <small className="bad-text" id={`${id}-wrong`}>{error}</small> : hint && <small>{hint}</small>}</div>
+}
+/** Goes to the first field that has an error, after it was drawn. */
+export const toWrong = () => setTimeout(() => [...document.querySelectorAll<HTMLElement>('.field.wrong :is(input, select, textarea)')].find(x => x.offsetParent)?.focus(), 50)
+/** Errors by field, from the problems of a row. The first problem of a field counts. */
+export const byField = (problems: { key?: string; text: string }[]): Record<string, string> => Object.fromEntries([...problems].reverse().flatMap(p => (p.key ? [[p.key, p.text]] : [])))
+
+export const Text = ({ value, onChange, type = 'text', auto, suggest, max, ...told }: Told & { value: string; onChange: (v: string) => void; type?: string; auto?: boolean; suggest?: string[]; max?: string }) => (
+  <Field {...told}>{id => <><OutlinedInput size="small" fullWidth id={id} type={type} error={!!told.error} autoFocus={auto} autoComplete="off" slotProps={{ input: { list: suggest && `${id}-list`, max, 'aria-describedby': told.error && `${id}-wrong` } }} value={value} onChange={e => onChange(e.target.value)} />{suggest && <datalist id={`${id}-list`}>{suggest.map(x => <option key={x} value={x} />)}</datalist>}</>}</Field>
 )
-export const Num = ({ label, value, onChange, unit, hint }: { label: string; value: string; onChange: (v: string) => void; unit?: string; hint?: ReactNode }) => (
-  <Field label={unit ? `${label} (${unit})` : label} hint={hint}>{id => <OutlinedInput size="small" fullWidth id={id} type="number" slotProps={{ input: { inputMode: 'decimal', min: 0, step: 'any' } }} value={value} onChange={e => onChange(e.target.value)} />}</Field>
+export const Num = ({ value, onChange, unit, ...told }: Told & { value: string; onChange: (v: string) => void; unit?: string }) => (
+  <Field {...told} label={unit ? `${told.label} (${unit})` : told.label}>{id => <OutlinedInput size="small" fullWidth id={id} type="number" error={!!told.error} slotProps={{ input: { inputMode: 'decimal', min: 0, step: 'any', 'aria-describedby': told.error && `${id}-wrong` } }} value={value} onChange={e => onChange(e.target.value)} />}</Field>
 )
 /** The phone's own list opens on a phone, so choosing is easy with one hand. */
-export const Select = ({ label, value, onChange, options, hint, blank = 'Select' }: { label: string; value: string; onChange: (v: string) => void; options: { id: string; name?: string }[]; hint?: ReactNode; blank?: string }) => (
-  <Field label={label} hint={hint}>{id => (
-    <NativeSelect fullWidth input={<OutlinedInput size="small" />} inputProps={{ id }} value={value} onChange={e => onChange(e.target.value)}>
+export const Select = ({ value, onChange, options, blank = 'Select', ...told }: Told & { value: string; onChange: (v: string) => void; options: { id: string; name?: string }[]; blank?: string }) => (
+  <Field {...told}>{id => (
+    <NativeSelect fullWidth error={!!told.error} className={value ? '' : 'unset'} input={<OutlinedInput size="small" />} inputProps={{ id, 'aria-describedby': told.error && `${id}-wrong` }} value={value} onChange={e => onChange(e.target.value)}>
       <option value="">{blank}</option>
       {options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
     </NativeSelect>
@@ -282,6 +305,10 @@ export const Labels = ({ labels, onClose }: { labels: LabelData[]; onClose: () =
 }
 
 export const Status = ({ tone, children }: { tone: 'wait' | 'good' | 'bad' | 'plain'; children: ReactNode }) => <span className={`status ${tone}`}>{children}</span>
+
+/** Where something stands on its way, from top to bottom. */
+export interface StepDef { name: string; state: 'done' | 'next' | 'later' | 'bad'; more?: ReactNode }
+export const Steps = ({ steps }: { steps: StepDef[] }) => <ol className="steps-way">{steps.map(x => <li key={x.name} className={x.state} aria-current={x.state === 'next' ? 'step' : undefined}><b>{x.name}</b>{x.more && <small>{x.more}</small>}</li>)}</ol>
 
 export const Facts = ({ facts }: { facts: [string, ReactNode][] }) => (
   <dl className="facts">{facts.filter(([, v]) => v !== '' && v !== null && v !== undefined).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>

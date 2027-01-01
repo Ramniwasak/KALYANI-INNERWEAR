@@ -40,8 +40,9 @@ Everything is in `frontend/src`.
 | --- | --- |
 | `navigation/modules.ts` | The three levels of tabs: main tab, sub-tab, page, with counts and reports |
 | `app/pages.tsx` | Which screen opens for each page |
-| `app/theme.ts`, `app/styles.css` | Colours, sizes and layout |
-| `layout/` | Top bar, tabs, open pages, search, phone menu |
+| `app/tokens.ts` | The design system: every colour, size and shadow, in one place |
+| `app/theme.ts`, `app/styles.css` | The tokens given to Material UI, and the layout |
+| `layout/` | Menu at the left, top bar, open pages, search, phone menu |
 | `components/` | Shared parts: data table, forms, scan box, camera, records, Excel |
 | `modules/` | Screens, one folder for each module |
 | `domain/` | Rules without any screen: `actions.ts` (every change), `logic.ts` (BOM, balances, shortages), `reports.ts`, `godown.ts` (All godown report), `files.ts` (ERP files), `types.ts` (shape of the data) |

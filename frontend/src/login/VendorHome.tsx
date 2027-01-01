@@ -4,6 +4,7 @@ import { say } from '../api/store'
 import { Btn, Facts, Field, PopUp, ToastBox } from '../components/kit'
 import { PriceList } from '../modules/vendor/PriceList'
 import { VendorOrders } from '../modules/vendor/VendorOrders'
+import { Brand } from './Brand'
 import logo from './logo.png'
 import { api, why, type Vendor } from './server'
 
@@ -14,17 +15,17 @@ export const VendorHome = ({ vendor, logout }: { vendor: Vendor; logout: () => v
   const [seen, setSeen] = useState(false) // the price page is loaded when it is opened first, and then keeps what is typed
   useEffect(() => { document.title = `${vendor.name} · Kalyani` }, [vendor.name])
   if (open === 'password') return <main className="gate">
-    <img src={logo} width="442" height="198" alt="Kalyani, Comfort Within" />
+    <Brand />
     <ChangePassword phone={vendor.phone} onClose={ok => { setOpen(undefined); if (ok) say('Your new password is saved. Use it from the next login.') }} />
   </main>
   return (
     <div className="vendor">
-      <header className="vendor-bar"><img src={logo} width="442" height="198" alt="Kalyani" /><span>{vendor.name}{vendor.person !== vendor.name && <small>{vendor.person}</small>}</span><Btn onClick={() => setOpen('details')}>My details</Btn><Btn onClick={logout}>Logout</Btn></header>
-      <main>
-        {vendor.work === 'Raw material' && <nav className="vendor-tabs" aria-label="Pages">
+      <header className="vendor-bar"><img src={logo} width="442" height="198" alt="Kalyani" /><div className="vendor-who"><b>{vendor.name}</b>{vendor.person !== vendor.name && <small>{vendor.person}</small>}</div><Btn onClick={() => setOpen('details')}>My details</Btn><Btn onClick={logout}>Logout</Btn></header>
+      {vendor.work === 'Raw material' && <nav className="vendor-tabs" aria-label="Pages">
           <button aria-current={tab === 'orders' ? 'page' : undefined} onClick={() => setTab('orders')}>Your orders</button>
           <button aria-current={tab === 'prices' ? 'page' : undefined} onClick={() => { setTab('prices'); setSeen(true) }}>Your prices</button>
         </nav>}
+      <main>
         <div hidden={tab !== 'orders'}><VendorOrders vendor={vendor} /></div>
         {seen && <div hidden={tab !== 'prices'}><PriceList /></div>}
       </main>

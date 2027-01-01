@@ -41,11 +41,11 @@ const field = (key: string) => VENDOR_DETAILS.find(f => f.key === key)!
 export const vendorProblems = (row: Record<string, string>): Problem[] => {
   const has = (key: string) => !!row[key]?.trim()
   const out: Problem[] = []
-  const want = (...keys: string[]) => keys.filter(k => !has(k)).forEach(k => out.push({ page: field(k).page, text: `${field(k).label} is blank` }))
+  const want = (...keys: string[]) => keys.filter(k => !has(k)).forEach(k => out.push({ page: field(k).page, key: k, text: `${field(k).label} is blank` }))
   for (const keys of COORDINATORS.slice(1)) if (keys.some(has)) want(keys[0], keys[1])
   if (has('accountNo') || has('ifsc')) want('accountName', 'accountNo', 'ifsc')
   const clean = (key: string) => (row[key] ?? '').replace(/\s/g, '').toUpperCase()
-  if (has('gstNo') && has('panNo') && clean('gstNo').slice(2, 12) !== clean('panNo')) out.push({ page: field('panNo').page, text: 'PAN No and GST No do not fit' })
+  if (has('gstNo') && has('panNo') && clean('gstNo').slice(2, 12) !== clean('panNo')) out.push({ page: field('panNo').page, key: 'panNo', text: 'PAN No and GST No do not fit' })
   if (VENDOR_DETAILS.some(f => f.page === 'Owner' && has(f.key))) want('ownerName')
   return out
 }

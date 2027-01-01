@@ -49,8 +49,8 @@ class SafeTests(TestCase):
         big = {'user': 'boss', 'password': 'x' * 70_000}
         self.assertEqual(Client().post('/api/login', big, content_type='application/json').status_code, 413)
         self.login('boss')
-        rows = [{'name': f'Colour {"long " * 30}{n}'} for n in range(500)]
-        self.assertEqual(self.client.post('/api/masters/colour', {'rows': rows}, content_type='application/json').status_code, 200)
+        row = {'name': 'Pink', 'more': 'x' * 70_000}  # as big as a certificate
+        self.assertEqual(self.client.post('/api/masters/colour', {'rows': [row]}, content_type='application/json').status_code, 200)
 
     def test_headers(self):
         r = self.client.get('/api/me')

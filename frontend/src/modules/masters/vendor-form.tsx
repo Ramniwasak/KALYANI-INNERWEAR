@@ -14,18 +14,18 @@ import { FieldInput } from './field-input'
 type Values = Record<string, string>
 
 /** The four pages of a vendor. They are one form with one Save, so nothing typed is lost between them. */
-export const VendorPages = ({ fields, v, onChange, page, onPage, bank }: { fields: FieldDef[]; v: Values; onChange: (v: Values) => void; page: string; onPage: (page: string) => void; bank: ReactNode }) => {
+export const VendorPages = ({ fields, v, onChange, wrong, page, onPage, bank }: { fields: FieldDef[]; v: Values; onChange: (key: string, value: string) => void; wrong: Record<string, string>; page: string; onPage: (page: string) => void; bank: ReactNode }) => {
   const here = fields.filter(f => (f.page ?? PAGES[0]) === page)
   const next = PAGES[PAGES.indexOf(page as typeof PAGES[number]) + 1]
   return <>
     <Tabs className="form-pages" value={page} onChange={(_, to: string) => onPage(to)} variant="scrollable" scrollButtons={false} aria-label="Pages of the vendor">
-      {PAGES.map((p, i) => <Tab key={p} id={`vendor-tab-${i}`} aria-controls="vendor-page" value={p} label={p} />)}
+      {PAGES.map((p, i) => <Tab key={p} id={`vendor-tab-${i}`} aria-controls="vendor-page" value={p} label={fields.some(f => (f.page ?? PAGES[0]) === p && wrong[f.key]) ? <span>{p} <b className="bad-text">!</b></span> : p} />)}
     </Tabs>
     <div id="vendor-page" role="tabpanel" aria-labelledby={`vendor-tab-${PAGES.indexOf(page as typeof PAGES[number])}`}>
       {[...new Set(here.map(f => f.part))].map(part => (
         <fieldset key={part ?? ''} className="form-part">
           {part && part !== page && <legend>{part}</legend>}
-          <div className="grid">{here.filter(f => f.part === part).map(f => <FieldInput key={f.key} f={f} master="vendor" value={v[f.key]} onChange={x => onChange({ ...v, [f.key]: x })} />)}</div>
+          <div className="grid">{here.filter(f => f.part === part).map(f => <FieldInput key={f.key} f={f} master="vendor" value={v[f.key]} error={wrong[f.key]} onChange={x => onChange(f.key, x)} />)}</div>
           {part === 'Business' && bank}
         </fieldset>
       ))}

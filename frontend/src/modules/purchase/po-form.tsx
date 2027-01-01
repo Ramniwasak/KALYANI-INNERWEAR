@@ -5,7 +5,7 @@ import TextField from '@mui/material/TextField'
 import { Trash2 } from 'lucide-react'
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import { say, saved } from '../../api/store'
-import { Field, Form, FormView, Num, Select, Text } from '../../components/kit'
+import { Field, Form, FormView, Num, Section, Select, Text } from '../../components/kit'
 import { today } from '../../domain/actions'
 import { amountOf, startRate, qtyByUnit, showPaisa, totalsOf, withColour, type Po, type PoItem, type PoLists, type TypedLine } from '../../domain/po'
 import { api, why } from '../../login/server'
@@ -59,12 +59,13 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
   return (
     <FormView title={order ? `Update ${order.id}` : 'New Purchase order'} onClose={onClose}>
       <div className="po-form" onKeyDown={noEnter}><Form submit={busy ? 'Saving…' : 'Save'} disabled={busy} onSubmit={save}>
-        <div className="grid">
-          <Text label="Order Date" type="date" {...p('date')} />
-          <Select label="Party Name" value={v.vendor} onChange={pickVendor} options={vendors} hint={vendors.length ? undefined : 'No vendor with the work "Raw material" yet. Add one in Masters > Vendor.'} />
-          <Text label="Delivery Date (optional)" type="date" {...p('delivery')} />
-          <Text label="Po Remarks (optional)" {...p('remarks')} />
-        </div>
+        <Section title="Order"><div className="grid">
+          <Text label="Order Date" need type="date" {...p('date')} />
+          <Select label="Party Name" need value={v.vendor} onChange={pickVendor} options={vendors} hint={vendors.length ? undefined : 'No vendor with the work "Raw material" yet. Add one in Masters > Vendor.'} />
+          <Text label="Delivery Date" type="date" {...p('delivery')} />
+          <Text label="Po Remarks" {...p('remarks')} />
+        </div></Section>
+        <Section title="Items">
         <div className="po-lines" role="group" aria-label="Items"><table>
           <thead><tr><th>No</th><th className="po-item">Item</th><th className="po-article">For Article</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate</th><th className="num">Gst(%)</th><th className="num">Amount</th><th>Item Remarks</th><th><span className="sr">Remove</span></th></tr></thead>
           <tbody>{lines.map((l, i) => {
@@ -85,14 +86,15 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
               <td data-label="Rate">{box(l, n, 'rate', 'Rate')}{asked && <small className={Number(asked) === Number(l.rate) ? '' : 'bad-text'}>Vendor price {asked}</small>}</td><td data-label="Gst(%)">{box(l, n, 'gst', 'Gst')}</td>
               <td className="num po-amount" data-label="Amount">{showPaisa(amountOf(l))}</td>
               <td data-label="Item Remarks">{box(l, n, 'remarks', 'Item Remarks')}</td>
-              <td className="po-remove">{!isBlank(l) && <IconButton aria-label={`Remove line ${n}`} onClick={() => setLines(ls => withEnd(ls.filter(x => x.key !== l.key)))}><Trash2 size={18} /></IconButton>}</td>
+              <td className="po-remove">{!isBlank(l) && <IconButton aria-label={`Remove line ${n}`} onClick={() => setLines(ls => withEnd(ls.filter(x => x.key !== l.key)))}><Trash2 size={16} /></IconButton>}</td>
             </tr>
           })}</tbody>
         </table></div>
+        </Section>
         <div className="po-end">
           <div>
             {earlier.length > 0 && <Select label="Terms Conditions" blank="Choose from earlier POs" value={earlier.includes(v.terms) ? v.terms : ''} onChange={terms => setV(old => ({ ...old, terms }))} options={earlier.map(t => ({ id: t, name: t.replace(/\s+/g, ' ').slice(0, 80) }))} />}
-            <Field label={earlier.length ? 'Text of the terms (optional)' : 'Terms Conditions (optional)'}>{id => <OutlinedInput id={id} multiline minRows={4} maxRows={12} fullWidth size="small" value={v.terms} onChange={e => p('terms').onChange(e.target.value)} />}</Field>
+            <Field label={earlier.length ? 'Text of the terms' : 'Terms Conditions'}>{id => <OutlinedInput id={id} multiline minRows={4} maxRows={12} fullWidth size="small" value={v.terms} onChange={e => p('terms').onChange(e.target.value)} />}</Field>
           </div>
           <dl aria-live="polite">
             <dt>Total Qty</dt><dd>{qtyByUnit(typed.map(l => ({ qty: l.qty, unit: byId.get(l.item)?.unit ?? '' }))) || '0'}</dd>

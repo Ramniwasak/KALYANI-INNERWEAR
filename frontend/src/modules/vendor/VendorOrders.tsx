@@ -1,6 +1,7 @@
+import { RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { say } from '../../api/store'
-import { Btn, Form, Num, PopUp, showDate, showNum, Status, Text } from '../../components/kit'
+import { Btn, Empty, Form, Loading, Num, PopUp, showDate, showNum, Status, Text } from '../../components/kit'
 import { balanceOf, inParts, showMoney, withColour, type VendorStatus } from '../../domain/po'
 import { api, why, type Vendor } from '../../login/server'
 
@@ -44,11 +45,12 @@ export const VendorOrders = ({ vendor }: { vendor: Vendor }) => {
     } catch (e) { say(why(e), true); load(); return false }
   }
   return <>
-    <div className="vendor-head"><h1>Your orders</h1><Btn onClick={load}>Refresh</Btn></div>
+    <div className="vendor-head"><h1>Your orders</h1><Btn icon={<RefreshCw size={16} />} onClick={load}>Refresh</Btn></div>
     {error && <p className="note bad" role="alert">{error}</p>}
+    {!orders && !error && <Loading />}
     {orders && <>
       <ul className="vendor-count">{GROUPS.slice(0, 3).map(g => <li key={g.name}><b>{showNum(orders.filter(g.has).length)}</b><span>{g.name}</span><small>{g.about}</small></li>)}</ul>
-      {!orders.length && <p className="empty">{vendor.work === 'Raw material' ? 'You have no order now. A new order from Kalyani shows here.' : `Orders for ${vendor.work.toLowerCase()} do not come here yet. Kalyani will tell you.`}</p>}
+      {!orders.length && <Empty>{vendor.work === 'Raw material' ? 'You have no order now. A new order from Kalyani shows here.' : `Orders for ${vendor.work.toLowerCase()} do not come here yet. Kalyani will tell you.`}</Empty>}
       {GROUPS.map(g => { const some = orders.filter(g.has); return some.length > 0 && <section key={g.name}><h2>{g.name}</h2>{some.map(o => <Card key={o.id} o={o} step={step} />)}</section> })}
     </>}
   </>
@@ -72,18 +74,14 @@ const Card = ({ o, step }: { o: MyOrder; step: (o: MyOrder, what: string, text: 
       {o.vendorStatus === 'Reject' ? <p><Status tone="bad">Rejected</Status> {o.vendorNote}</p>
         : <ol className="track">{STEPS.map((name, i) => <li key={name} className={i <= at ? 'done' : ''} aria-current={i === at ? 'step' : undefined}>{name}{name === 'Dispatch' && part && ' (part)'}</li>)}</ol>}
       {o.vendorStatusBy && <p className="hint">Last change by {o.vendorStatusBy}, {new Date(o.vendorStatusOn).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
-      {o.lines.map(l => (
-        <div key={l.line} className="vendor-line">
-          <p><b>{withColour(l.itemName, l.colour)}</b></p>
-          {(l.technicalName || l.gsm || l.width) && <p className="hint">{[l.technicalName, l.gsm && `GSM ${l.gsm}`, l.width && `Width ${l.width}`].filter(Boolean).join(', ')}</p>}
-          {l.remarks && <p className="hint">{l.remarks}</p>}
-          <dl className="facts">
-            <div><dt>Order</dt><dd>{num(l.qty)} {l.unit}</dd></div>
-            <div><dt>Price</dt><dd>₹ {num4(l.rate)}</dd></div><div><dt>Amount</dt><dd>₹ {showMoney(l.amount)}</dd></div>
-            {at >= 0 && <><div><dt>Sent</dt><dd>{num(l.dispatched)} {l.unit}</dd></div><div><dt>Balance</dt><dd>{num(balanceOf(l))} {l.unit}</dd></div></>}
-          </dl>
-        </div>
-      ))}
+      <div className="table-wrap"><table>
+        <thead><tr><th>Item</th><th className="num">Order</th><th className="num">Price</th><th className="num">Amount</th>{at >= 0 && <><th className="num">Sent</th><th className="num">Balance</th></>}</tr></thead>
+        <tbody>{o.lines.map(l => <tr key={l.line}>
+          <td data-label="Item"><div><b>{withColour(l.itemName, l.colour)}</b><small className="wrap">{[l.technicalName, l.gsm && `GSM ${l.gsm}`, l.width && `Width ${l.width}`, l.remarks].filter(Boolean).join(', ')}</small></div></td>
+          <td data-label="Order" className="num">{num(l.qty)} {l.unit}</td><td data-label="Price" className="num">₹ {num4(l.rate)}</td><td data-label="Amount" className="num">₹ {showMoney(l.amount)}</td>
+          {at >= 0 && <><td data-label="Sent" className="num">{num(l.dispatched)} {l.unit}</td><td data-label="Balance" className="num">{num(balanceOf(l))} {l.unit}</td></>}
+        </tr>)}</tbody>
+      </table></div>
       <p className="vendor-line vendor-total"><span>{[`Amount ₹ ${showMoney(o.subTotal)}`, `GST ₹ ${showMoney(o.gstAmt)}`, Number(o.freight) > 0 && `Freight ₹ ${showMoney(o.freight)}`].filter(Boolean).join(' + ')}</span><b>Total ₹ {showMoney(o.netTotal)}</b></p>
       {o.remarks && <p className="vendor-line">Remarks: {o.remarks}</p>}
       {o.terms && <details><summary>Terms and conditions</summary><p className="po-terms">{o.terms}</p></details>}
