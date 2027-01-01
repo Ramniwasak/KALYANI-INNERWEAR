@@ -6,6 +6,7 @@ import { say } from '../../api/store'
 import { DataTable } from '../../components/DataTable'
 import { Btn, FormView, LoadError, Page, plural, PopUp, RowBtn, showNum, Status, Steps, useParam, type StepDef } from '../../components/kit'
 import { balanceOf, inParts, qtyByUnit, showMoney, withColour, type Po, type PoLists, type PoStatus, type VendorStatus } from '../../domain/po'
+import { cameOf, pendingOf, showQty } from '../../domain/store'
 import { usePerson } from '../../login/Gate'
 import { api, why } from '../../login/server'
 import { Bar, RecordWait, Waiting } from '../../components/wait'
@@ -16,6 +17,7 @@ import { PoSheet, PrintPo } from './po-sheet'
 
 const TONE: Record<PoStatus, 'wait' | 'plain' | 'good' | 'bad'> = { 'Needs approval': 'wait', Approved: 'plain', Sent: 'good', Destroyed: 'bad' }
 const VENDOR_TONE: Record<VendorStatus, 'wait' | 'plain' | 'good' | 'bad'> = { '': 'wait', Accept: 'plain', Process: 'plain', Done: 'good', Dispatch: 'good', Reject: 'bad' }
+const CAME_TONE = { 'Not received': 'wait', 'Part received': 'plain', Received: 'good' } as const
 /** The vendor sees a PO from its approval on. */
 const atVendor = (o: Po) => o.status === 'Approved' || o.status === 'Sent'
 const vendorText = (o: Po) => (!atVendor(o) ? '' : `${o.vendorStatus || 'No answer yet'}${inParts(o.lines) ? ', part sent' : ''}`)
@@ -76,6 +78,7 @@ export const PurchaseOrders = () => {
         cols={[
           { label: 'Order No', val: o => o.id }, { label: 'Order Date', val: o => o.date, date: true }, { label: 'Party Name', val: o => o.vendorName, filter: true }, { label: 'Status', filter: true, order: Object.keys(TONE), val: o => o.status, cell: o => <Status tone={TONE[o.status]}>{o.status}</Status> },
           { label: 'Items', val: o => o.lines.map(l => withColour(l.itemName, l.colour)).join(', '), cell: o => <>{o.lines.slice(0, 3).map((l, i) => <div key={i}>{withColour(l.itemName, l.colour)}</div>)}{o.lines.length > 3 && <small>and {o.lines.length - 3} more</small>}</> },
+          { label: 'Material', filter: true, order: ['Not received', 'Part received', 'Received'], val: o => (atVendor(o) ? cameOf(o.lines) : ''), cell: o => (atVendor(o) ? <Status tone={CAME_TONE[cameOf(o.lines)]}>{cameOf(o.lines)}</Status> : null) },
           { label: 'Total Qty', num: true, val: o => qtyByUnit(o.lines) }, { label: 'Net Total', num: true, val: o => Number(o.netTotal), cell: o => showMoney(o.netTotal) },
           { label: 'Delivery Date', val: o => o.delivery },
           { label: 'Vendor status', filter: true, val: vendorText, cell: o => (vendorText(o) ? <Status tone={VENDOR_TONE[o.vendorStatus]}>{vendorText(o)}</Status> : null) },
@@ -96,6 +99,7 @@ export const PurchaseOrders = () => {
               {current.status === 'Needs approval' && <p className="hint">{may('admin') ? 'Check it, then approve it. It then goes to the Gmail of the vendor at once, and the WhatsApp message opens.' : 'An admin has to approve it.'}</p>}
               {current.status === 'Approved' && <p className="hint">The vendor sees it in the vendor login now. Press Send to vendor for Gmail and WhatsApp.</p>}
             </section>
+            {atVendor(current) && <MaterialPart o={current} />}
             {atVendor(current) && <VendorPart o={current} />}
             {(mayDelete(current) || may('update') && current.status === 'Approved' || may('admin')) && <section className="panel other-steps"><h2>Other steps</h2>
               {may('update') && current.status === 'Approved' && <Btn busy={approving} onClick={() => go(current, 'send')}>Mark as sent</Btn>}
@@ -112,6 +116,17 @@ export const PurchaseOrders = () => {
     </Page>
   )
 }
+
+/** What the store received of this PO, and what is still to come. */
+const MaterialPart = ({ o }: { o: Po }) => (
+  <section className="panel material-part" aria-label="Material received">
+    <h2>Material</h2>
+    <p><Status tone={CAME_TONE[cameOf(o.lines)]}>{cameOf(o.lines)}</Status></p>
+    {o.lines.map((l, i) => <div key={i}><b>{withColour(l.itemName, l.colour)}</b><dl>
+      {([['Ordered', l.qty], ['Received', l.received], ['Pending', pendingOf(l)], ['In QC', l.inQc], ['Accepted', l.accepted], ['Rejected', l.rejected], ['On hold', l.hold]] as const).filter(([name, n]) => Number(n) || name === 'Received' || name === 'Pending').map(([name, n]) => <div key={name}><dt>{name}</dt><dd>{showQty(n ?? 0)} {l.unit}</dd></div>)}
+    </dl></div>)}
+  </section>
+)
 
 const VENDOR_STEPS: VendorStatus[] = ['Accept', 'Process', 'Done', 'Dispatch']
 /** The way of a PO, first here and then at the vendor. */

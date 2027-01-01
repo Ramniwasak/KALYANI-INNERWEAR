@@ -10,6 +10,7 @@ from django.db import connection, models
 from accounts.models import UserRight
 from masters.models import MASTERS
 from purchase.models import TABLES
+from store.models import TABLES as STORE
 
 
 def add_columns(cursor, model):
@@ -24,7 +25,7 @@ class Command(BaseCommand):
     help = __doc__
 
     def handle(self, *args, **options):
-        for model in [get_user_model(), UserRight, *MASTERS.values(), *TABLES]:
+        for model in [get_user_model(), UserRight, *MASTERS.values(), *TABLES, *STORE]:
             table = model._meta.db_table
             with connection.cursor() as cursor:
                 if table not in connection.introspection.table_names(cursor):

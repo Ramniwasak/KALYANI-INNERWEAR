@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     'accounts',
     'masters',
     'purchase',
+    'store',
 ]
 MIDDLEWARE = [
     'accounts.views.Health',

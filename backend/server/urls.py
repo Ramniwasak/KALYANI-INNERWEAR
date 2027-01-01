@@ -5,6 +5,7 @@ from masters import views as masters
 from purchase import prices
 from purchase import vendor as orders
 from purchase import views as purchase
+from store import views as store
 
 urlpatterns = [
     path('', views.page),
@@ -36,4 +37,8 @@ urlpatterns = [
     path('api/orders/delete', purchase.OrderDeleteView.as_view()),
     path('api/orders/mail', purchase.OrderMailView.as_view()),
     path('api/orders/<str:step>', purchase.OrderStepView.as_view()),
+    path('api/store/history', store.HistoryView.as_view()),
+    path('api/store/ledger/<str:month>', store.LedgerView.as_view()),
+    path('api/store/<str:page>', store.ListView.as_view()),
+    path('api/store/<str:page>/<str:step>', store.StepView.as_view()),
 ]

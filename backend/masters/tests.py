@@ -482,11 +482,12 @@ class SameListTests(TestCase):
         sheets = re.search(r'SHEETS = \[(.*?)\]', (source / 'navigation/modules.ts').read_text())[1]
         self.assertEqual(sorted(re.findall(r"'(\w+)'", sheets)), sorted(MASTERS))
         text = (source / 'domain/masters.ts').read_text() + (source / 'domain/vendor.ts').read_text()
-        self.assertEqual(sorted(PAGES), sorted(['/po', '/vendor-price', *(f'/masters/{m}' for m in MASTERS)]))
+        self.assertEqual(sorted(PAGES), sorted(['/po', '/vendor-price', *(f'/store/{p}' for p in ('gate', 'mr', 'qc', 'rejected', 'stock', 'ledger', 'issue', 'scan', 'return')), *(f'/masters/{m}' for m in MASTERS)]))
         tabs = dict(re.findall(r"masters\('([^']+)', '([^']+)'\)", (source / 'navigation/modules.ts').read_text()))
         for page, (tab, sub_tab, sheet) in PAGES.items():
             if not page.startswith('/masters/'):
-                self.assertRegex((source / 'navigation/modules.ts').read_text(), rf"name: '{tab}', subs: \[\s*sub\('{sub_tab}',[^)]*(\)[^)]*)*?page\('{page}', '{sheet}'")
+                whole_tab = re.search(rf"\n  {{ name: '{tab}', subs: \[.*?\n  \]", (source / 'navigation/modules.ts').read_text(), re.S)[0]
+                self.assertRegex(whole_tab, rf"(?s)sub\('{sub_tab}',(?:(?!sub\().)*page\('{page}', '{re.escape(sheet)}'")
                 continue
             key = page.split('/')[-1]
             self.assertIn(key, tabs[sub_tab].split())

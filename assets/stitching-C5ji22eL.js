@@ -1,0 +1,1 @@
+import{V as e,sa as t}from"./index-C7iCjFXv.js";import{n}from"./order-list-DMKQwMGe.js";var r=t(),i=()=>r.jsx(e,{about:`LOTs with the stitching vendors. A new order starts from Material order.`,children:r.jsx(n,{type:`stitch`,empty:`No LOT is sent to a vendor yet. Start from Material order.`})});export{i as Stitching};

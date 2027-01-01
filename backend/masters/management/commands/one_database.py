@@ -17,6 +17,7 @@ from django.utils import timezone
 from accounts.models import UserRight
 from masters.models import MASTERS
 from purchase.models import TABLES
+from store.models import TABLES as STORE
 
 OTHER_NAMES = {'item_code': ['code'], 'vendor_id': ['code'], 'item_name': ['name'], 'fabric_or_material': ['type'],
                'user_name': ['username'], 'password_hash': ['password'], 'is_admin': ['is_superuser'], 'active': ['is_active']}
@@ -125,7 +126,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, second, backups, **options):
         User = get_user_model()
-        ours = {m._meta.db_table for m in [User, UserRight, *MASTERS.values(), *TABLES]}
+        ours = {m._meta.db_table for m in [User, UserRight, *MASTERS.values(), *TABLES, *STORE]}
         here = connection.settings_dict['NAME']
         with connection.cursor() as cursor:
             connection.ensure_connection()

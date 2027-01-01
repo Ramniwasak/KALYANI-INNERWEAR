@@ -17,12 +17,13 @@ from accounts.rights import PAGES, my_rights
 from accounts.vendors import has_login, send_password
 from accounts.views import IsAdmin
 from purchase.models import PurchaseOrder, PurchaseOrderItem, VendorPrice
+from store.models import PAGE_TABLES, Issue
 
 from . import articles, levels, vendor_details, vendor_files
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 20
+LEVEL = 21
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category',
     'itemType': 'Item Type', 'gsm': 'GSM',
@@ -168,6 +169,7 @@ def rename_links(model, names):
         for was, now in names:
             if not model.objects.filter(name=was).exists():
                 PurchaseOrderItem.objects.filter(article=was).update(article=now)
+                Issue.objects.filter(article=was).update(article=now)
     if connection.vendor != 'sqlite':
         return
     for _, other, f in links_to(model):
@@ -281,6 +283,7 @@ def save_rows(master, rows, user, copied=False):
 def links_to(model):
     """Page, table and field of everything that points to this master."""
     tables = [(f'/masters/{k}', m) for k, m in MASTERS.items()] + [('/po', PurchaseOrder), ('/po', PurchaseOrderItem), ('/vendor-price', VendorPrice)]
+    tables += [(page, m) for page, models_ in PAGE_TABLES.items() for m in models_]
     return [(page, m, f) for page, m in tables for f in m._meta.local_fields if isinstance(f, models.ForeignKey) and f.related_model is model]
 
 
@@ -320,6 +323,7 @@ def delete_rows(master, rows, rights):
         gone = sorted(set(names) - set(model.objects.exclude(code__in=asked).values_list('name', flat=True)))
         if gone:  # the last lines of an article
             refuse_used(gone, PurchaseOrderItem.objects.filter(article__in=gone), '/po', 'order_id', rights)
+            refuse_used(gone, Issue.objects.filter(article__in=gone), '/store/issue', 'code', rights)
     try:
         with transaction.atomic():
             model.objects.filter(code__in=asked).delete()

@@ -22,9 +22,9 @@ describe('module list', () => {
     for (const t of TASKS) expect(t.page.count).toBeTypeOf('function')
     expect(ALL.filter(p => p.page.count).map(p => p.page.path).sort()).toEqual([...FLOW_ORDER].sort())
   })
-  it('shows only Masters, Purchase order, Vendor prices and Manage users for now, and nothing that leads to a hidden tab', () => {
-    expect(MODULES.map(m => m.name)).toEqual(['Masters', 'Purchase', 'Manage users'])
-    expect(PLACES.every(p => p.page.path.startsWith('/masters/') || ['/po', '/vendor-price', '/users'].includes(p.page.path))).toBe(true)
+  it('shows only Masters, Purchase order, Vendor prices, Store and Manage users for now, and nothing that leads to a hidden tab', () => {
+    expect(MODULES.map(m => m.name)).toEqual(['Masters', 'Purchase', 'Store', 'Manage users'])
+    expect(PLACES.every(p => /^\/(masters|store)\//.test(p.page.path) || ['/po', '/vendor-price', '/users'].includes(p.page.path))).toBe(true)
     expect(HOME).toBe('/masters/item')
     expect(['/', '/lots?open=NK-1', '/reports/stock', '/notifications', '/gate', '/fg-purchase'].some(shown)).toBe(false)
     expect(shown('/masters/vendor?open=V001')).toBe(true)
@@ -47,6 +47,6 @@ describe('module list', () => {
     setRights({ admin: false, rights: {} })
     expect([PLACES.length, TASKS.length]).toEqual([0, 0])
     setRights({ admin: true, rights: {} })
-    expect(PLACES.length).toBe(SHEETS.length + 3)
+    expect(PLACES.length).toBe(SHEETS.length + 3 + 9)
   })
 })
