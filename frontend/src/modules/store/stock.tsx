@@ -55,7 +55,8 @@ const RollDetail = ({ roll, onClose }: { roll: Roll; onClose: () => void }) => {
       { label: 'Time', cell: m => <span className="nowrap">{showWhen(m.on)}</span> }, { label: 'Document', cell: m => <>{m.document}<small>{m.what}</small></> }, { label: 'Stock type', cell: m => m.place },
       { label: 'Typed', num: true, cell: m => m.entered && <Qty n={m.entered} unit={m.enteredUnit} /> },
       ...(roll.kind ? [{ label: 'GSM', num: true, cell: (m: Movement) => m.gsm }, { label: 'Width (IN)', num: true, cell: (m: Movement) => m.width }] : []),
-      ...(roll.kind ? KINDS.map(k => ({ label: unitName(roll, k), num: true, cell: (m: Movement) => { const out = !Number(m.came), n = inUnit(m, out ? m.went : m.came, m.kind, k); return n ? <span className="nowrap">{out ? '−' : '+'}{showQty(n)}</span> : '–' } }))
+      ...(roll.kind ? KINDS.map(k => ({ label: unitName(roll, k), num: true, cell: (m: Movement) => { const out = !Number(m.came), qty = out ? m.went : m.came, was = kindOf(m, m.enteredUnit)
+        const n = m.entered && was === k && inUnit(m, m.entered, was, m.kind) === qty ? m.entered : inUnit(m, qty, m.kind, k); return n ? <span className="nowrap">{out ? '−' : '+'}{showQty(n)}</span> : '–' } }))
         : [{ label: 'In', num: true, cell: (m: Movement) => (Number(m.came) ? showQty(m.came) : '') }, { label: 'Out', num: true, cell: (m: Movement) => (Number(m.went) ? showQty(m.went) : '') }]),
       { label: 'Balance', num: true, cell: m => <Qty n={m.balance} unit={m.unit} /> }, { label: 'By', cell: m => m.by },
     ]} />}
