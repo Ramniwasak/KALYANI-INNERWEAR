@@ -63,7 +63,7 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
     } catch (e) { say(why(e), true); setBusy(false); load('orders') }
   }
   // Enter in a box must not save a PO that is only half typed.
-  const noEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault() }
+  const noEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.target instanceof HTMLInputElement || (e.target as HTMLElement).role === 'combobox')) e.preventDefault() }
   const box = (l: TypedLine, n: number, key: 'qty' | 'remarks', name: string) => (
     <OutlinedInput size="small" fullWidth type={key === 'remarks' ? 'text' : 'number'} autoComplete="off" value={l[key]} onChange={e => change(l.key, { [key]: e.target.value })}
       slotProps={{ input: { 'aria-label': `${name}, line ${n}`, ...(key !== 'remarks' && { inputMode: 'decimal', min: 0, step: 'any' }) } }} />
@@ -89,8 +89,8 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
                 <div><b>{name}</b>{item && <small>{detail(item)}</small>}</div>
               </td>
               <td className="po-article" data-label="For Article">
-                <Autocomplete options={lists.articles} value={l.article || null} size="small" filterOptions={matchText} onChange={(_, next) => change(l.key, { article: next ?? '' })} isOptionEqualToValue={(a, b) => a === b}
-                  noOptionsText={lists.articles.length ? 'Not in the article master' : 'The article master is empty'} renderInput={x => <TextField {...x} slotProps={{ ...x.slotProps, htmlInput: { ...x.slotProps.htmlInput, 'aria-label': `For Article, line ${n}` } }} />} />
+                <Autocomplete options={lists.articles} value={l.article || null} size="small" className={l.article ? 'has-article' : ''} forcePopupIcon={!l.article} slotProps={{ popper: { style: { width: 280 } } }} filterOptions={matchText} onChange={(_, next) => change(l.key, { article: next ?? '' })} isOptionEqualToValue={(a, b) => a === b}
+                  noOptionsText={lists.articles.length ? 'Not in the article master' : 'The article master is empty'} renderInput={x => <TextField {...x} multiline slotProps={{ ...x.slotProps, htmlInput: { ...x.slotProps.htmlInput, 'aria-label': `For Article, line ${n}` } }} />} />
               </td>
               <td data-label={item ? `Qty (${item.unit})` : 'Qty'}>{box(l, n, 'qty', 'Qty')}</td><td className="po-unit">{item?.unit ?? old?.unit}</td>
               <td className="num po-text" data-label="Rate"><div>{l.rate ? showRate(l.rate) : <button type="button" className="link" onClick={() => setRating(l)}>Set rate</button>}

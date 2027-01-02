@@ -38,7 +38,14 @@ const make = (t: Record<keyof typeof tokens, string>, mode: 'light' | 'dark', ov
     MuiNativeSelect: { styleOverrides: { icon: { right: 6 } } },
     MuiAutocomplete: {
       styleOverrides: {
-        inputRoot: { '&.MuiOutlinedInput-root.MuiInputBase-sizeSmall': { padding: '2px 4px', '& .MuiAutocomplete-input': { padding: '6px', [phone]: { padding: '10px 8px' } } } },
+        // Room for the arrow and the x, or they stand on top of the text
+        root: {
+          '&.MuiAutocomplete-hasPopupIcon .MuiAutocomplete-inputRoot.MuiOutlinedInput-root.MuiInputBase-sizeSmall, &.MuiAutocomplete-hasClearIcon .MuiAutocomplete-inputRoot.MuiOutlinedInput-root.MuiInputBase-sizeSmall': { paddingRight: 36 },
+          '&.MuiAutocomplete-hasPopupIcon.MuiAutocomplete-hasClearIcon .MuiAutocomplete-inputRoot.MuiOutlinedInput-root.MuiInputBase-sizeSmall': { paddingRight: 64 },
+        },
+        inputRoot: {
+          '&.MuiOutlinedInput-root.MuiInputBase-sizeSmall': { padding: '2px 4px', '& .MuiAutocomplete-input': { padding: '6px', [phone]: { padding: '10px 8px' } } },
+        },
         tag: { margin: 2, height: 26, borderRadius: 4 }, option: { fontSize: 14, minHeight: '36px !important', paddingBlock: '6px !important' }, noOptions: { fontSize: 14 }, groupLabel: { fontSize: 12.5, lineHeight: '32px', fontWeight: 600 },
       },
     },
