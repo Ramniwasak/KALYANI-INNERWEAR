@@ -2,6 +2,7 @@ node_modules
 dist
 *.local
 .env*
+!.env.example
 .DS_Store
 
 # ERP exports hold real business data: never commit them

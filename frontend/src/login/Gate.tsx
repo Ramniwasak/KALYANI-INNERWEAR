@@ -2,7 +2,8 @@ import OutlinedInput from '@mui/material/OutlinedInput'
 import { Activity, createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { forgetChat } from '../api/chat'
-import { forgetLive } from '../api/live'
+import { forgetLive, onStale } from '../api/live'
+import { forgetNotices } from '../api/notices'
 import { forgetMasters, onSaved } from '../api/store'
 import { Btn, Field } from '../components/kit'
 import { AppWait, TextWait } from '../components/wait'
@@ -46,7 +47,7 @@ export const Gate = ({ children }: { children: ReactNode }) => {
     last.current = Date.now()
     if (m.user) {
       const next = { user: m.user, admin: m.admin, rights: m.rights ?? {}, vendor: m.vendor }
-      if (person.current !== m.user) { person.current = m.user; forgetLive(); forgetMasters(); forgetChat() }
+      if (person.current !== m.user) { person.current = m.user; forgetLive(); forgetMasters(); forgetChat(); forgetNotices() }
       if (setRights(next)) keepOnlyMine()
       keepKind(m.vendor ? 'vendor' : 'office')
       setMe(next); setState('in')
@@ -72,15 +73,15 @@ export const Gate = ({ children }: { children: ReactNode }) => {
     const maybe = () => { if (!document.hidden && Date.now() - last.current > CHECK_AGAIN) { last.current = Date.now(); check() } }
     maybe()
     document.addEventListener('visibilitychange', maybe)
-    const stop = onSaved(maybe)
-    return () => { document.removeEventListener('visibilitychange', maybe); stop() }
+    const stop = onSaved(maybe), rights = onStale('me', check) // somebody changed the rights of a user
+    return () => { document.removeEventListener('visibilitychange', maybe); stop(); rights() }
   }, [inside, pathname, check])
 
   const logout = async () => {
     if (!await leaveAll()) return
     try { await api('logout', 'POST', {}) } catch { /* the gate already shows why */ }
     forget(); keepKind('')
-    person.current = ''; setMe(null); forgetLive(); forgetMasters(); forgetChat()
+    person.current = ''; setMe(null); forgetLive(); forgetMasters(); forgetChat(); forgetNotices()
     setState(s => (s === 'in' ? 'login' : s))
   }
 

@@ -18,11 +18,12 @@ from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
-from django.db import close_old_connections, transaction
+from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
 from accounts.base import Refused
+from server import jobs
 
 from .live import hub
 from .models import BLOCKED, READY, REMOVED, SCANNING, Document, Member, Message
@@ -175,12 +176,5 @@ def scan_soon(pk):
         Document.objects.filter(pk=pk).update(status=READY)
         return READY
 
-    def run():
-        try:
-            scan_one(pk)
-        except Exception:  # it is tried again at the next start
-            log.exception('The virus check of document %s failed', pk)
-        finally:
-            close_old_connections()
-    transaction.on_commit(lambda: threading.Thread(target=run, daemon=True).start())
+    transaction.on_commit(lambda: jobs.later('scan', pk))
     return SCANNING

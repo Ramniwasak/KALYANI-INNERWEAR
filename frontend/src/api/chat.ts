@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { api, ApiError, getFile, openLine, upload, why } from '../login/server'
+import { api, ApiError, getFile, openLine, socketAddress, upload, why } from '../login/server'
+import { lineIs, stale } from './live'
 
 /**
  * The chats. The list is read once. After that one open line brings each new message, and only the chat it belongs to is
@@ -293,6 +294,7 @@ export const typing = () => {
   const head = s.room?.head
   if (!head?.id || !head.online || Date.now() - typed < 4000) return
   typed = Date.now()
+  if (socket?.readyState === WebSocket.OPEN) return socket.send(JSON.stringify({ type: 'typing', chat: head.id }))
   api(`chat/typing/${head.id}`, 'POST', {}).catch(() => { /* not important */ })
 }
 
@@ -322,12 +324,17 @@ const arrived = (c: ChatHead, m: Message) => {
   else if (mine) setUnread(c.id!, 0)
 }
 
-type Event = { type: 'hello' } | { type: 'message'; chat: ChatHead; message: Message } | { type: 'read'; chat: number; person: string; last: number } | { type: 'typing'; chat: number; person: string }
+type Event = { type: 'hello' | 'ping' } | { type: 'stale'; lists: string[] } | { type: 'notice'; texts: string[] } | { type: 'message'; chat: ChatHead; message: Message } | { type: 'read'; chat: number; person: string; last: number } | { type: 'typing'; chat: number; person: string }
   | { type: 'online'; chat: number; on: boolean; at?: string } | { type: 'delivered'; chat: number; person: string; last: number } | { type: 'changed'; chat: number; message: Message } | { type: 'pinned'; chat: number; pinned: Quote[] } | { type: 'kept'; chat: number; id: number; by: string } | { type: 'status'; order: string } | { type: 'document'; id: number; status: Doc['status']; scanned: boolean }
+let tellNotice: (texts: string[]) => void = () => {}
+/** What somebody else did, in short words. */
+export const onNotice = (fn: typeof tellNotice) => { tellNotice = fn }
 let typingEnds: ReturnType<typeof setTimeout> | undefined
 export const take = (e: Event) => {
   const head = s.room?.head
-  if (e.type === 'hello') { set({ line: 'open' }); loadList(); readRoom(); sendLeft() }
+  if (e.type === 'hello') { set({ line: 'open' }); lineIs(true); loadList(); readRoom(); sendLeft() }
+  else if (e.type === 'stale') stale(e.lists)
+  else if (e.type === 'notice') tellNotice(e.texts)
   else if (e.type === 'message') arrived(e.chat, e.message)
   else if (e.type === 'read') {
     if (e.person === s.me) { const row = s.chats.find(c => c.id === e.chat); if (row && e.last >= row.last) setUnread(e.chat, 0) }
@@ -352,6 +359,43 @@ export const cut = (text: string): [Event[], string] => {
 }
 
 const SILENT = 65_000 // the server gives a sign every 25 seconds
+/** The line as a WebSocket. */
+let socket: WebSocket | undefined
+/** Some networks do not let a WebSocket through. After two tries without a word the line is the other kind: server-sent events. */
+let refused = 0
+const TRIES = 2, OPENS = 10_000
+/** Ends when the line does. `alive` is called for everything that comes. */
+const overSocket = async (stop: AbortSignal, alive: () => void) => {
+  const { ticket } = await api<{ ticket: string }>('chat/ticket', 'POST', {})
+  if (stop.aborted) return
+  const w = new WebSocket(socketAddress(ticket))
+  let spoke = false
+  socket = w
+  await new Promise<void>(ok => {
+    const end = () => { clearTimeout(late); ok() }
+    const late = setTimeout(() => w.close(), OPENS)
+    stop.addEventListener('abort', () => { w.close(); end() })
+    w.onclose = end
+    w.onmessage = e => { clearTimeout(late); spoke = true; refused = 0; alive(); if (socket === w && !stop.aborted) take(JSON.parse(e.data)) }
+  })
+  if (socket === w) socket = undefined
+  if (!spoke && !stop.aborted) refused++
+}
+/** The line as server-sent events. Also for a server that does not know the other kind yet. False: it has no chat at all. */
+const overEvents = async (stop: AbortSignal, alive: () => void) => {
+  const res = await openLine(stop)
+  if (res.status === 404) return false
+  if (!res.ok || !res.body) throw new Error()
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  for (let rest = ''; ;) {
+    const { done, value } = await reader.read()
+    if (done) return true
+    alive()
+    const [events, left] = cut(rest + value)
+    rest = left
+    events.forEach(take)
+  }
+}
 /** Keeps the line open until the returned function is called. After a break it waits longer each time, up to a minute. */
 export const startLine = () => {
   let stop = new AbortController(), ended = false, wait = 1000, sleeping: ReturnType<typeof setTimeout> | undefined, wake = () => {}
@@ -363,29 +407,21 @@ export const startLine = () => {
       stop = new AbortController()
       let quiet: ReturnType<typeof setTimeout> | undefined
       const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => stop.abort(), SILENT) }
+      const heard = () => { alive(); wait = 1000 }
       try {
         alive()
-        const res = await openLine(stop.signal)
-        if (res.status === 404) { set({ line: 'off' }); return }
-        if (!res.ok || !res.body) throw new Error()
-        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
-        for (let rest = ''; ;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          alive(); wait = 1000
-          const [events, left] = cut(rest + value)
-          rest = left
-          events.forEach(take)
-        }
+        if (refused < TRIES) {
+          try { await overSocket(stop.signal, heard) } catch (e) { if (e instanceof ApiError && e.status === 404) { refused = TRIES; continue } throw e }
+        } else if (!await overEvents(stop.signal, heard)) { set({ line: 'off' }); return }
       } catch { /* tried again below */ } finally { clearTimeout(quiet) }
       if (ended) return
-      set({ line: 'closed' })
+      set({ line: 'closed' }); lineIs(false)
       await new Promise<void>(ok => { wake = ok; sleeping = setTimeout(ok, wait + Math.random() * 1000) })
       clearTimeout(sleeping)
       wait = Math.min(60_000, wait * 2)
     }
   })()
-  return () => { ended = true; stop.abort(); wake(); clearTimeout(timer); document.removeEventListener('visibilitychange', back); window.removeEventListener('online', back) }
+  return () => { ended = true; lineIs(false); stop.abort(); wake(); clearTimeout(timer); document.removeEventListener('visibilitychange', back); window.removeEventListener('online', back) }
 }
 /** Another person logs in, or this one logs out. */
 export const forgetChat = () => { clearTimeout(timer); clearTimeout(later); tries = 0; login++; uploads.forEach(u => u.abort()); before = []; forgetPictures(); set({ ...NEW, room: undefined }) }

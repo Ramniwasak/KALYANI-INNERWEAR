@@ -5,7 +5,8 @@ import Tooltip from '@mui/material/Tooltip'
 import { Ban, Image, MessagesSquare, Moon, Paperclip, Search, Sun } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useLocation } from 'react-router-dom'
-import { closeRoom, faceKey, findChats, loadList, moreChats, now, openRoom, showPanel, startLine, useChat, type ChatRow } from '../../api/chat'
+import { closeRoom, faceKey, findChats, loadList, moreChats, now, onNotice, openRoom, showPanel, startLine, useChat, type ChatRow } from '../../api/chat'
+import { notice } from '../../api/notices'
 import { say } from '../../api/store'
 import { Btn, LoadError, Status } from '../../components/kit'
 import { Bar, Waiting } from '../../components/wait'
@@ -16,10 +17,15 @@ import { Avatar, Close, dayName, Night, setDark, Size, time, useDark, useWide } 
 import { MyPicture } from './dialogs'
 import { RoomView } from './Room'
 
-/** The button in the top bar. It also keeps the line for new messages open, as long as somebody is logged in. */
+/** Keeps the line open over which everything new comes, as long as somebody is logged in. */
+const useLine = () => useEffect(() => { onNotice(notice); return startLine() }, [])
+/** For somebody who has no chats. */
+export const Line = () => { useLine(); return null }
+
+/** The button in the top bar. */
 export const ChatButton = ({ children }: { children?: ReactNode }) => {
   const { line, panel, fresh } = useChat()
-  useEffect(startLine, [])
+  useLine()
   useTitle(fresh)
   if (line === 'off') return null
   const name = fresh ? `Chats, ${fresh} with new messages` : 'Chats'

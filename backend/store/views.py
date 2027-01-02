@@ -10,6 +10,7 @@ from chat import lifecycle
 from masters.models import Article, Bin, Category, Item, Vendor
 from masters.views import ONE, stamp
 from purchase.models import PurchaseOrder, PurchaseOrderItem
+from server import notices
 
 from . import giving, quality, receiving
 from .ledger import Work, need, since
@@ -82,4 +83,6 @@ class StepView(Base):
             if page in FOR_A_PO:  # giving material out does not change how far its PO is
                 for order in sorted(filter(None, work.orders)):
                     lifecycle.update(order, work.by)
+                    if (page, step) in notices.STORE and (page != 'mr' or request.data.get('confirm') is True):
+                        notices.later('store', work.by, order, [page, step])
         return Response({'id': code})

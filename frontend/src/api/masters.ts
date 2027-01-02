@@ -4,6 +4,7 @@ import { masterDef } from '../domain/masters'
 import type { Row, State } from '../domain/types'
 import { api, ApiError, type Same } from '../login/server'
 import { sampleState } from '../sample/sample'
+import { onStale } from './live'
 import { browserState, onForget, saved, setMasters } from './store'
 
 /** The masters live in the database of the server. The screens work on the copy that was read last. */
@@ -19,6 +20,8 @@ let saves = 0
 
 /** The next person who logs in starts without the rows of this one. */
 onForget(() => { current = undefined; tag = ''; saves++ })
+/** Somebody else saved a master. Not before the first reading, which the page does by itself. */
+onStale('masters', () => { if (current) loadMasters().catch(() => { /* the next one tells it again */ }) })
 
 /** Reads all masters. False: the database has none yet. */
 export const loadMasters = async (): Promise<boolean> => {

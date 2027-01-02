@@ -1,12 +1,11 @@
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from django.test import Client, TestCase, override_settings
 
 from masters.models import Colour
 
-from . import base
 
 User = get_user_model()
 GOOD = 'green river 42'
@@ -67,7 +66,7 @@ class SafeTests(TestCase):
         self.login('boss')
         for path, key in (('masters', 'masters'), ('orders', 'orders')):
             for kept in (None, (('items', 1),)):  # without and with the sums of MySQL
-                base.KNOWN.clear()
+                caches['lists'].clear()
                 with patch('accounts.base.sums', return_value=kept) as sums:
                     first = self.client.get(f'/api/{path}').json()
                     self.assertIn(key, first)

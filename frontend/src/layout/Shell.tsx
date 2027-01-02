@@ -17,7 +17,7 @@ import { ANDROID_APP, WIDE } from '../app/tokens'
 import { Btn, PopUp, ReadLine, ToastBox } from '../components/kit'
 import { usePerson } from '../login/Gate'
 import logo from '../login/logo.png'
-import { ChatButton, ChatPanel } from '../modules/chat/ChatPanel'
+import { ChatButton, ChatPanel, Line } from '../modules/chat/ChatPanel'
 import { alertsOf } from '../modules/dashboard/alerts'
 import { choose, placeOf, PLACES, shown, START, TASKS, type Place } from '../navigation/modules'
 import { search, type Hit } from './search'
@@ -143,7 +143,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
             <span className="desk-only"><LinkMenu label="Favourites" icon={<Star size={20} />} paths={w.favourites} empty="Press the star on a page to keep it here" /></span>
             <span className="desk-only"><LinkMenu label="Recent pages" icon={<Clock size={20} />} paths={w.recent} empty="No page opened yet" /></span>
             {shown('/notifications') && <Tooltip title="Notifications"><IconButton component={Link} to="/notifications" aria-label={`Notifications, ${alerts.length}`}><Badge badgeContent={alerts.length} color="error"><Bell size={20} /></Badge></IconButton></Tooltip>}
-            {shown('/po') && <ChatButton />}
+            {shown('/po') ? <ChatButton /> : <Line />}
             <Profile />
           </div>
         </header>

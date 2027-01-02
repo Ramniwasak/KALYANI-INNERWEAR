@@ -18,6 +18,7 @@ This repository is public. Never put real business data, passwords, keys or a da
 | `android/` | The Android app, in its own section. More in [its README](android/README.md) |
 | `laptop/` | Makes a folder that runs on one Windows computer for testing, with nothing to install |
 | `Dockerfile`, `render.yaml` | For the cloud server |
+| `docker-compose.yml`, `.env.example` | The same on one computer with Docker, see [Docker Compose](#docker-compose) |
 
 ## Run on your own computer
 
@@ -71,16 +72,54 @@ Raw material has three levels, each with its own master: Item Type, Category, Su
 
 One line of `items` is one item in one colour, with its own item code. Name and colour together are there once. In Add new, all ticked colours are made at once. A PO line points to the item by its code and has the colour in a column.
 
-Open logins are kept in the memory of the server, so a restart asks everybody to log in again, and the server must be one process.
+Open logins are kept in Redis and in the memory of the server (see [Redis](#redis)), never in MySQL. On the laptop a restart of Start Kalyani ends both, so everybody logs in again.
 
 ## Speed and protection
 
-- **Lists:** `api/masters` and `api/orders` send a `tag` with the list. The screens send it back as `?have=`, and get only `same` when nothing changed (`unless_same` in `backend/accounts/base.py`). MySQL adds up its tables for that, so a change in Workbench shows too. A list that uses one more table needs that table in its call.
-- **Lists stay in memory:** a page reads its list with `useLive` (`frontend/src/api/live.ts`). Opened again, it shows the list it had and asks the server in the background. What a save gives back goes in with `put`. Nothing of it is written on the disk of the browser, and it is forgotten at logout.
+- **Lists:** `api/masters` and `api/orders` send a `tag` with the list. The screens send it back as `?have=`, and get only `same` when nothing changed (`unless_same` in `backend/accounts/base.py`). MySQL adds up its tables for that, so a change in Workbench shows too. The packed list is kept in Redis until one of its tables changes, apart for each kind of rights, so it is made once for everybody and not for each person. A list that uses one more table needs that table in its call.
+- **Lists stay in memory:** a page reads its list with `useLive` (`frontend/src/api/live.ts`). Opened again, it shows the list it had and asks the server in the background. When somebody saves something, the server tells which lists are old (`stale`, see [Live](#live)) and only those on the screen are read again. A page asks every 20 seconds only while it has no live line, and every 5 minutes with it. What a save gives back goes in with `put`. Nothing of it is written on the disk of the browser, and it is forgotten at logout.
 - **Packed:** answers of the server go out as gzip. The files of the screens are packed once, in `laptop/build.sh` and the `Dockerfile`.
 - **Screens in parts:** a page is loaded when it is opened the first time (`part` in `frontend/src/components/lazy.tsx`). A new page goes into `frontend/src/app/pages.tsx` the same way.
 - **What the page may load:** only its own files, and it may send data only to its own server (`POLICY` in `frontend/vite.config.ts`). A library or picture from another address needs a line there.
 - **Big requests:** only `api/masters` and `api/orders` take more than 64 KB (`SmallRequests` in `backend/accounts/web.py`).
+
+## Redis
+
+MySQL is the only place for data that must stay: every PO, stock, message, read mark and history. Redis is a fast memory beside it. `backend/server/fast.py` uses it for:
+
+| What | How long |
+|---|---|
+| Open logins | 12 hours after the last use |
+| Counted wrong tries, OTPs, and how much one person writes in the chat (240 calls a minute, `WRITES`) | 1 minute to 1 hour |
+| Packed lists of masters, PO, store and vendor prices | until a table of them changes, 2 hours at most |
+| Short notices for somebody who is away (the newest 10) | 3 days |
+| Jobs in the background (`jobs.py`): the virus check of files, and notices. Tried again after 5, 30 and 120 seconds | until done |
+| News between server processes (`Bus` in `chat/live.py`) | not kept |
+
+The unread numbers of chats are in MySQL (`chat_members.unread`, one indexed line), because they must never be wrong.
+
+**Without Redis everything works.** Each value is also in the memory of the server. When Redis stops in the middle of the work, nobody is logged out, and what changed meanwhile goes into it first when it is back. Only JSON and plain bytes go into it, never Python objects.
+
+**On the laptop** nobody installs anything. Redis itself is not made for Windows, so `program.py` gets Garnet, Microsoft's free server (MIT licence) that speaks the language of Redis. It is downloaded once in the background (about 57 MB, into `data/redis`), and each file must have the SHA-256 that is written in `program.py`. It starts and stops with Start Kalyani, starts again when it breaks, answers only to `127.0.0.1` and a password that is new at each start, and holds 64 MB at most. To use another Redis, set `REDIS_URL`. Manage users > Chat settings shows whether it is on.
+
+One server process is still the rule: the numbers of new records and the locks around them (`ONE` in `masters/views.py`) are in the memory of one process.
+
+## Live
+
+`backend/chat/live.py` keeps one line for each open screen, without a thread or a database connection of its own.
+
+- **WebSocket** (`chat/socket.py`, on the same port as everything else). The page first asks `chat/ticket`, with its login. The ticket is good once, for 30 seconds, and only for our own page (Origin). The line closes with the login. When a network does not let a WebSocket through, the page takes server-sent events after two tries.
+- **Events** of the chat go only to the people of that chat. `stale` has only names of lists, never data: the page then asks as always, so its rights are checked as always. `server/changes.py` says which call changes which lists; a new API that saves needs a line in `STALE`. Vendors hear only about their own orders and prices.
+- **Notices** (`server/notices.py`) are the short message at the bottom: the purchaser reads about the vendor's answer, gate entry, MR, QC and rejected goods of the own PO, an admin of Purchase order about a PO to approve, and a vendor about a new order and an answer to prices. Nobody reads about the own work.
+- **After a break** the page connects by itself, reads what it missed from MySQL and sends what waited. Each message has a `form` key, so none is there twice.
+
+## Backup
+
+`backend/server/backup.py` makes one each day while the software runs, without stopping anybody: `data/backup/daily/Kalyani DATE.zip` with the whole database, and beside it the folders `documents` and `vendor-files`, to which only new files are copied. The newest 14 days and the first one of 12 months stay. Manage users > Chat settings shows the last one.
+
+This helps against mistakes, not against a lost or broken laptop. For that, make the text file `data/backup/second-folder.txt` with the path of a folder on a USB disk or in Google Drive in it: then each backup goes there too. A backup holds all business data, so that place must be private.
+
+To put one back: close Start Kalyani and double-click `data/backup/Put back a backup.bat`. What is there now goes into `data/backup/before-restore` first. Elsewhere: `python manage.py backup` and `python manage.py backup FILE`.
 
 ## Rights
 
@@ -145,7 +184,7 @@ Not built yet: a way to enter the stock that was in the godown before this softw
 | `chat_history` | What happened to a chat or document. It stays when the chat is gone |
 
 - **Who sees what** is decided only in `people.py`, for every request and for every event on a line. The office writes only to vendors: ram does not want chats between users. A vendor sees the chat of its own approved POs and only the documents it sent or that were shared with it. Users need View on Purchase order, and Add or Update to write.
-- **New messages** come over one open line for each screen (server-sent events, `live.py`). The line has no thread and no database connection of its own, and nothing asks again and again. A message is saved first and sent then. Who is online and who types is only in memory, except when somebody was last there, which is saved after the last line closed. So there must be one server process; more than one needs a shared channel such as Redis in place of `hub`.
+- **New messages** come over one open line for each screen (see [Live](#live)), and nothing asks again and again. A message is saved first and sent then. Who is online and who types is only in memory, except when somebody was last there, which is saved after the last line closed.
 - **Smooth** (`chat.ts`, `Room.tsx`): a message stands in the chat at once with a clock, under the `form` key it keeps after it is saved. The last 30 chats, drafts and photos that were seen stay in memory only and are gone at logout. Chat photos are made smaller in the browser (`photo.ts`); business documents never are. An answer keeps only the number of the message it answers (`reply_to_message_id`).
 - **Changes to a message** (`change` in `views.py`): edit for 15 minutes and delete for 1 hour after sending, only by the sender, and never when it is a kept decision or the PO has a dispute or hold. The first words stay in `first_message`, which no screen gets, and go with the chat. Deleting takes a chat file away, but never a business document. Reactions, pins (5 in a chat) and edits need the right to write in the chat.
 - **Forwarding**: only words that the office wrote may go to another vendor. Files and what a vendor wrote stay with the same vendor. The server checks it.
@@ -153,7 +192,7 @@ Not built yet: a way to enter the stock that was in the godown before this softw
 - **Light and dark** is only for the chat: `dark` in `tokens.ts`, `darkTheme` in `theme.ts`, kept on the device.
 - **When a PO ends** (`lifecycle.py`): all material received, nothing open at the gate, in QC, on hold or rejected, no dispute, replacement or legal hold. Then `completed_on` and `chat_delete_on` are set and its chats can only be read. Work on the PO opens them again. Every step of the PO and the store calls `lifecycle.update`; a new step that changes a PO must do the same.
 - **Deletion** (`cleanup.py`) runs at 3 at night and ten minutes after the start, in parts of 500 messages, and looks at each PO again before it deletes. It leaves kept decisions, every document whose type is not `Chat file`, and one line in `chat_history`. The main admin sets the days (normally 45) in Manage users > Chat settings; they are in `data/chat.json`. In the cloud: `python manage.py clean_chats` once a day.
-- **Files** are in `data/documents`, outside MySQL, each one once under its SHA-256. So a backup needs that folder too. What is inside decides the type, not the name. Microsoft Defender checks each file when it is on the laptop; otherwise the file is shown as not virus checked. Only `files.py` knows the folder, so a private cloud storage can take its place.
+- **Files** are in `data/documents`, outside MySQL, each one once under its SHA-256. The daily [backup](#backup) has that folder too. What is inside decides the type, not the name. Microsoft Defender checks each file when it is on the laptop; otherwise the file is shown as not virus checked. Only `files.py` knows the folder, so a private cloud storage can take its place.
 - **Speed**: `report.py` counts the time and SQL statements of every call, shown in Chat settings.
 - A chat never changes a PO, a price or the stock. There is no code for it in `backend/chat/`, and it must stay so.
 
@@ -175,12 +214,32 @@ Not built yet: a way to close a PO that came a little short. Such a PO never bec
 - A vendor has four pages in one form: Vendor, Coordinator (up to 3, the first one is compulsory), Bank (business and bank account) and Owner. All are columns of `vendors`. The rules are in `backend/masters/vendor_details.py` and `frontend/src/domain/vendor.ts`. The list shows what is still to fill, and an older vendor needs a coordinator at the next Update. GST, PAN, bank, owner and dates of birth are sent only to people who may update vendors (`PRIVATE`).
 - The vendor, each coordinator and the owner have an own login: their mobile number, an own password (only its hash is kept, in `coordinator_1_password_hash` and so on) and an OTP to their own Gmail, or to the vendor's when they have none. All see the same vendor page, and `purchase_orders.vendor_status_by` says who did the last step. The same number two times in a vendor is one person. The same number with two vendors is told apart by the password. A new mobile number of a coordinator or the owner ends that login.
 - The form of a new vendor and Send password have a tick for each person. Each one gets a mail and an own WhatsApp button (a `wa.me` link; the person of the office presses send there, and the software cannot see whether it was sent). Send password ticks the people without a login. Vendors from Excel get passwords only this way. The list shows who has none yet.
-- The GST certificate (PDF, JPG or PNG, 5 MB at most) is a file in `data/vendor-files` on the laptop, and `vendors.gst_certificate` has its name (`backend/masters/vendor_files.py`). A copy of the database alone does not have the files. Only people who may update vendors can open it.
+- The GST certificate (PDF, JPG or PNG, 5 MB at most) is a file in `data/vendor-files` on the laptop, and `vendors.gst_certificate` has its name (`backend/masters/vendor_files.py`). A copy of the database alone does not have the files, the daily [backup](#backup) has them. Only people who may update vendors can open it.
 - Login: phone number, password, then an OTP that comes by Gmail. An OTP is valid for 10 minutes, for 5 tries and for one login. At most 5 OTPs in an hour.
 - The login of a vendor stands apart from users in the session, so every view for users refuses a vendor. A new view for vendors needs `IsVendor` and may show only what belongs to `request.vendor`.
 - After the login a vendor sees the own POs that were approved (`backend/purchase/vendor.py`), with rates and amounts as on the PO copy, but without the article. The vendor sets Accept or Reject, then Process, Done, and Dispatch in parts. This is only information in `purchase_orders.vendor_status` and `purchase_order_items.vendor_dispatched_qty` and never changes stock. Take back clears it.
 - The Gmail that sends the mails is set by the main admin in Manage users, Sending Gmail. There the admin presses Sign in with Google and chooses any Google account, a normal Gmail or one of a company (`accounts/google.py`). The software may then only send mails, over the Gmail API. This needs a client of the type Desktop app, made once in the Google Cloud Console; its JSON file is chosen on the same screen and kept as `data/google.json`, never in this repository. The other way is a Google app password. For that the software tries port 587 and then 465, and an error names the cause (`reason` in `mail.py`). `google-roots.pem` has the root certificates of Google, because Python on Windows does not always know them. The address and its key are in `data/mail.json` on the laptop (`mail.local` in this folder while programming, which git ignores), never in the database or this repository.
 - The server is on one laptop, so vendors cannot reach the login from outside until it is hosted.
+
+## Docker Compose
+
+For a computer that has Docker. The laptops do not need it: Start Kalyani does the same with less memory. It makes MySQL, Redis and the server with its screens, and keeps their data in volumes.
+
+    cp .env.example .env     # then fill it; git ignores .env
+    docker compose up -d --build
+    docker compose ps        # all three must be healthy
+
+Open http://127.0.0.1:8770. `docker compose stop` stops it, `docker compose up -d --build` after `git pull` updates it, `docker compose logs app` shows problems. Each part starts again by itself. `docker compose down -v` deletes all data.
+
+Only the server has a port, and only for this computer. MySQL and Redis have none, and never give them one. Others come in over https: put a reverse proxy or a tunnel before the port.
+
+    docker compose exec app python manage.py backup                       # a backup now, also made each day
+    docker compose cp app:/data/backup ./kalyani-backup                   # copy all backups out; never commit them
+    docker compose stop app
+    docker compose run --rm app python manage.py backup /data/backup/daily/FILE.zip   # put one back
+    docker compose start app
+
+This is a database of its own. To move the data of a laptop into it, copy a backup of that laptop into `/data/backup/daily` and put it back.
 
 ## Put it in the cloud
 
