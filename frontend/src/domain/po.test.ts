@@ -1,6 +1,6 @@
 import { cutPages } from '../modules/purchase/po-copy'
 import { describe, expect, it } from 'vitest'
-import { amountOf, balanceOf, datesOf, inParts, lastRate, oneDate, poFileName, poMessage, qtyByUnit, showPaisa, startRate, totalsOf, withColour, type Po } from './po'
+import { amountOf, balanceOf, datesOf, inParts, oneDate, poFileName, poMessage, qtyByUnit, showPaisa, startRate, totalsOf, withColour, type Po, type PoItem } from './po'
 
 describe('purchase order', () => {
   it('counts money like the server', () => {
@@ -21,8 +21,13 @@ describe('purchase order', () => {
   it('finds the last rate of a vendor', () => {
     const po = (vendor: string, status: string, rate: string) => ({ vendor, status, lines: [{ item: 'i1', rate }] }) as unknown as Po
     const orders = [po('V001', 'Destroyed', '9'), po('V002', 'Sent', '8'), po('V001', 'Sent', '7'), po('V001', 'Sent', '6')]
-    expect([startRate({ V001: { i1: '5' } }, orders, 'V001', 'i1'), startRate({ V001: { i1: '5' } }, orders, 'V002', 'i1')]).toEqual(['5', '8'])
-    expect([lastRate(orders, 'V001', 'i1'), lastRate(orders, 'V001', 'i2')]).toEqual(['7', ''])
+    const item = (id: string, more = {}) => ({ id, unit: 'KGS', kind: '', gsm: '200', width: '60', ...more }) as PoItem
+    const lists = { prices: { V001: { i1: '5' } }, priceUnits: {} }, none = { prices: {}, priceUnits: {} }
+    expect([startRate(lists, orders, 'V001', item('i1'), ''), startRate(lists, orders, 'V002', item('i1'), '')].map(x => x.rate)).toEqual(['5', '8'])
+    expect([startRate(none, orders, 'V001', item('i1'), ''), startRate(none, orders, 'V001', item('i2'), '')].map(x => x.rate)).toEqual(['7', ''])
+    const net = item('i1', { kind: 'KG' })
+    expect(startRate({ prices: { V1: { i1: '320' } }, priceUnits: {} }, [], 'V1', net, 'MTR')).toEqual({ rate: '97.536', from: '320.00 / KGS', vendor: true })
+    expect(startRate({ prices: { V1: { i1: '100' } }, priceUnits: { V1: { i1: 'MTR' } } }, [], 'V1', net, 'MTR')).toEqual({ rate: '100', from: '', vendor: true })
   })
 })
 

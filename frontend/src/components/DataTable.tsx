@@ -23,6 +23,8 @@ export interface Col<T> {
   num?: boolean
   /** Added up in the last row. */
   sum?: boolean
+  /** Its unit is in its name, such as Available MTR, so it is added up also when the lines have different units. */
+  own?: boolean
   /** Gets its own filter box. */
   filter?: boolean
   /** The order of its values there. Without it, A to Z. */
@@ -94,7 +96,7 @@ export function DataTable<T>({ rows: given, cols, id, empty, name, action, onOpe
   const mark = (rows: T[], on: boolean) => setTicked(old => { const next = new Set(old); rows.forEach((r, i) => (on ? next.add(id(r, i)) : next.delete(id(r, i)))); return next })
   const oneUnit = useMemo(() => !unit || new Set(found.map(unit)).size <= 1, [found, unit])
   const totals = useMemo(() => new Map(cols.filter(c => c.sum && c.val).map(c => [c.label, found.reduce((n, r) => n + Number(c.val!(r) ?? 0), 0)])), [found, cols])
-  const withTotal = oneUnit && found.length > 1 && shown.some(c => c.sum)
+  const adds = (c: Col<T>) => !!c.sum && (oneUnit || !!c.own), withTotal = found.length > 1 && shown.some(adds)
   const date = cols.find(c => c.date)
   const on = Object.values(filters.is).filter(Boolean).length + Number(!!filters.from) + Number(!!filters.to)
   const change = (patch: Partial<Filters>) => { setFilters({ ...filters, ...patch }); setPage(0) }
@@ -169,7 +171,7 @@ export function DataTable<T>({ rows: given, cols, id, empty, name, action, onOpe
               })}
               {action && <td className="row-action"><div className="actions">{action(r)}</div></td>}
             </tr>)}</tbody>}
-            {withTotal && <tfoot><tr>{withTicks && <td className="tick blank" />}{shown.map((c, i) => <td key={c.label} data-label={i ? c.label : ''} className={`${c.num ? 'num' : ''}${!c.sum && i > 0 ? ' blank' : ''}`}>{c.sum ? showNum(totals.get(c.label)!) : i === 0 ? 'Total' : ''}</td>)}{action && <td className="blank" />}</tr></tfoot>}
+            {withTotal && <tfoot><tr>{withTicks && <td className="tick blank" />}{shown.map((c, i) => <td key={c.label} data-label={i ? c.label : ''} className={`${c.num ? 'num' : ''}${!adds(c) && i > 0 ? ' blank' : ''}`}>{adds(c) ? showNum(totals.get(c.label)!) : i === 0 ? 'Total' : ''}</td>)}{action && <td className="blank" />}</tr></tfoot>}
           </table>
         </div>
       )}

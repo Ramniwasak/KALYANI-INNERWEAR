@@ -4,9 +4,11 @@ import OutlinedInput from '@mui/material/OutlinedInput'
 import { Search } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { Btn, Check, Empty, plural, PopUp, Select } from '../../components/kit'
-import { withColour, type Po, type PoItem } from '../../domain/po'
+import { measuredOf, withColour, type Po, type PoItem } from '../../domain/po'
+import { unitName } from '../../domain/units'
 import { findItems } from '../../domain/vendor-price'
 
+const buysIn = (i: PoItem) => unitName(measuredOf(i), i.kind && i.purchaseUnit)
 const STEP = 50
 const FILTERS = [['itemType', 'Item Type'], ['category', 'Category'], ['subCategory', 'Sub Category'], ['colour', 'Colour']] as const
 type Filters = Record<(typeof FILTERS)[number][0], string>
@@ -54,8 +56,8 @@ export const ItemPicker = ({ items, orders, vendor, rateOf, there, onAdd, onClos
             const on = ticked.has(i.id), rate = rateOf(i.id)
             return <tr key={i.id} className={on ? 'on' : ''} onClick={e => { if (!(e.target as HTMLElement).closest('.tick')) tick([i.id], !on) }}>
               <td className="tick"><Checkbox size="small" checked={on} onChange={e => tick([i.id], e.target.checked)} slotProps={{ input: { 'aria-label': withColour(i.name, i.colour) } }} /></td>
-              <td data-label="Item"><div><b>{i.name}</b><small>{i.id}{there.includes(i.id) && ' · on this PO already'}</small><small className="pick-more-of">{[i.colour, i.technicalName, i.category, i.gsm && `GSM ${i.gsm}`, i.width && `Width ${i.width}`, i.unit].filter(Boolean).join(' · ')}</small></div></td>
-              <td data-label="Colour">{i.colour}</td><td data-label="Technical Name">{i.technicalName}</td><td data-label="Category">{i.category}</td><td data-label="GSM">{i.gsm}</td><td data-label="Width">{i.width}</td><td data-label="Unit">{i.unit}</td>
+              <td data-label="Item"><div><b>{i.name}</b><small>{i.id}{there.includes(i.id) && ' · on this PO already'}</small><small className="pick-more-of">{[i.colour, i.technicalName, i.category, i.gsm && `GSM ${i.gsm}`, i.width && `Width ${i.width}`, buysIn(i)].filter(Boolean).join(' · ')}</small></div></td>
+              <td data-label="Colour">{i.colour}</td><td data-label="Technical Name">{i.technicalName}</td><td data-label="Category">{i.category}</td><td data-label="GSM">{i.gsm}</td><td data-label="Width">{i.width}</td><td data-label="Unit">{buysIn(i)}</td>
               <td data-label="Rate" className="num">{rate && Number(rate).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</td>
             </tr>
           })}</tbody>

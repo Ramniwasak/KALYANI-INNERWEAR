@@ -1,4 +1,5 @@
-"""Makes the tables that are missing, and adds columns that are new. It never removes or changes a row.
+"""Makes the tables that are missing, and adds columns that are new. It never removes or changes a row, and only
+fills in what the units of older rows measure (masters/units.py).
 
 Used in place of Django's migrate, which would add tables of its own. A change that this cannot do, such as another
 name for a column, needs its own lines here.
@@ -9,6 +10,7 @@ from django.db import connection, models
 
 from accounts.models import UserRight
 from chat.models import TABLES as CHAT
+from masters import units
 from masters.models import MASTERS
 from purchase.models import TABLES
 from store.models import TABLES as STORE
@@ -35,6 +37,7 @@ class Command(BaseCommand):
                 add_columns(cursor, model)
                 if connection.vendor != 'sqlite':
                     self.links(cursor, model)
+        units.fill()
 
     @staticmethod
     def links(cursor, model):

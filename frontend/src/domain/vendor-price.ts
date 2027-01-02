@@ -47,8 +47,8 @@ export const groupItems = (items: MyItem[]): ItemGroup[] => {
 /** What stands in the box of an item: the price that waits, or else the accepted one. */
 export const nowOf = (i: Common): string => (i.status === 'Waiting' ? i.newPrice : i.price)
 /** Only what is really another price. Blank boxes are left out: a price cannot be taken away, only changed. */
-export const changedPrices = (items: MyItem[], typed: Record<string, string>): { item: string; price: string }[] =>
-  items.flatMap(i => { const t = typed[i.id]?.trim(); return t && !(nowOf(i) && Number(t) === Number(nowOf(i))) ? [{ item: i.id, price: t }] : [] })
+export const changedPrices = (items: MyItem[], typed: Record<string, string>): { item: string; price: string; unit: string }[] =>
+  items.flatMap(i => { const t = typed[i.id]?.trim(); return t && !(nowOf(i) && Number(t) === Number(nowOf(i))) ? [{ item: i.id, price: t, unit: i.unit }] : [] })
 /** How much higher or lower the new price is: +4.2%. Blank for a first price. */
 export const changeText = (p: Pick<Common, 'price' | 'newPrice'>): string => {
   if (!Number(p.price) || !p.newPrice) return ''

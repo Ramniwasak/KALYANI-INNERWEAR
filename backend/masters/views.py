@@ -20,14 +20,14 @@ from chat.models import Chat, Document
 from purchase.models import DESTROYED, PurchaseOrder, PurchaseOrderItem, VendorPrice
 from store.models import PAGE_TABLES, Issue
 
-from . import articles, levels, vendor_details, vendor_files
+from . import articles, levels, units, vendor_details, vendor_files
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 24
+LEVEL = 25
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category',
-    'itemType': 'Item Type', 'gsm': 'GSM',
+    'itemType': 'Item Type', 'gsm': 'GSM', 'width': 'Width (IN)', 'purchaseUnit': 'Purchase Unit', 'issueUnit': 'Issue Unit', 'converts': 'Unit conversion', 'measures': 'Measures',
     'gst': 'Gst(%)',
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
     'fgCategory': 'Article category', 'packingType': 'Packing Type',
@@ -187,6 +187,13 @@ def keep_unit(item, was):
         raise Refused(f'Unit cannot be changed from {was} to {item.unit_id}, because {where} has this item in {was}. Make a new item for the other unit')
 
 
+def keep_measure(unit, was):
+    """The stock of an item in MTR would silently become KG."""
+    line = PurchaseOrderItem.objects.filter(item__unit=was['name']).first()
+    if line:
+        raise Refused(f'Measures cannot be changed from {was["measures"]} to {unit.measures}, because the PO {line.order_id} has an item in {was["name"]}')
+
+
 def save_rows(master, rows, user, copied=False):
     """Saves all rows or none. With `copied`, rows keep the codes they had in the browser."""
     model = MASTERS[master]
@@ -205,6 +212,7 @@ def save_rows(master, rows, user, copied=False):
     phones = {mobile(r.phone) or r.phone: r for r in old.values() if r.phone} if master == 'vendor' else {}
     add, change, renamed, before_all, ended = [], [], [], {}, []
     tree = levels.Levels() if master == 'item' else None
+    measured = units.Units() if master == 'item' else None
     for data in rows:
         code = str(data.get('id') or '')
         try:
@@ -244,6 +252,9 @@ def save_rows(master, rows, user, copied=False):
                 keep_unit(row, before_all[code]['unit_id'])
             if tree:
                 changed = tree.settle(row, Refused) or changed
+            changed = units.settle(master, row, fresh, before_all.get(code), measured) or changed
+            if master == 'unit' and not fresh and row.measures != before_all[code]['measures'] and before_all[code]['measures']:
+                keep_measure(row, before_all[code])
             if master == 'category' and not row.itemType_id and not copied:
                 raise Refused('Item Type is blank')
             mine = same(row)

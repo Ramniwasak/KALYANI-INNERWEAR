@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { saveRows } from '../../api/masters'
 import { say, useData } from '../../api/store'
 import { Btn, byField, Check, Form, FormView, plural, Section, toWrong } from '../../components/kit'
-import { fieldText, find, itemLines, optionsOf, rowProblems, withLevel, type FieldDef, type MasterDef } from '../../domain/masters'
+import { fieldText, find, isFabric, itemLines, measureProblems, optionsOf, rowProblems, withLevel, type FieldDef, type MasterDef } from '../../domain/masters'
 import type { Row } from '../../domain/types'
 import { why } from '../../login/server'
 import { FieldInput } from './field-input'
@@ -12,7 +12,7 @@ import { Pick } from './pick'
 const LEVELS = ['itemType', 'category', 'subCategory1']
 
 /** The other fields in groups. A field that is in no group comes in the last one. */
-const PARTS: [string, string[] | undefined][] = [['Technical details', ['technicalName', 'refCode', 'gsm', 'width']], ['Unit and tax', ['unit', 'hsnCode', 'gst']], ['Store and checking', undefined]]
+const PARTS: [string, string[] | undefined][] = [['Technical details', ['technicalName', 'refCode', 'gsm', 'width']], ['Unit and tax', ['unit', 'purchaseUnit', 'issueUnit', 'hsnCode', 'gst']], ['Store and checking', undefined]]
 const KNOWN = [...LEVELS, 'name', 'colour', ...PARTS.flatMap(([, keys]) => keys ?? [])]
 
 /** Raw material. A new item is made in every ticked colour at once, each with its own Item Code. */
@@ -29,6 +29,7 @@ export const ItemForm = ({ def, row, onClose }: { def: MasterDef; row: Row | 'ne
   const alike = name ? items.filter(r => r.name.toLowerCase() === name && (fresh || r.id !== row.id)) : []
   const colourName = (id: string) => find(s, 'colour', id)?.name ?? 'no colour'
   const field = (key: string) => def.fields.find(f => f.key === key)!
+  const fabric = isFabric(s, v)
   const lines = fresh ? itemLines(v, colours) : [v]
 
   /** The other colours of a changed item, with the same change. The levels go together. */
@@ -41,7 +42,8 @@ export const ItemForm = ({ def, row, onClose }: { def: MasterDef; row: Row | 'ne
   const save = async () => {
     const all = [...lines, ...others()]
     for (const r of all) {
-      const errors = rowProblems(def, r, items)
+      const errors = rowProblems(def, r, items), old = items.find(x => x.id === r.id)
+      if (isFabric(s, r)) errors.push(...measureProblems(r).filter(p => !old || old[p.key!] !== r[p.key!]))
       if (!errors.length) continue
       setWrong(byField(errors)); toWrong()
       return say((all.length > 1 || alike.length ? `${colourName(r.colour)}: ` : '') + errors.map(e => e.text).join('. '), true)
@@ -78,7 +80,9 @@ export const ItemForm = ({ def, row, onClose }: { def: MasterDef; row: Row | 'ne
           {fresh && <p className="hint" aria-live="polite">{colours.length ? `${plural(colours.length, 'colour')} = ${plural(colours.length, 'item')}, each with its own Item Code. All other details are the same.` : 'Tick all colours of this item. Each one gets its own Item Code. Without a tick it is one item without a colour.'}</p>}
           {fresh && !!alike.length && <p className="note">{alike[0].name} is already there in: {alike.map(r => `${colourName(r.colour)} (${r.id})`).join(', ')}. To add more colours, tick only the new ones. <Btn onClick={() => setV({ ...alike[0], id: '', savedOn: '', name: alike[0].name })}>Use its details</Btn></p>}
         </Section>
-        {PARTS.map(([title, keys]) => <Section key={title} title={title}><div className="grid">{def.fields.filter(f => (keys ? keys.includes(f.key) : !KNOWN.includes(f.key))).map(f => input(f.key))}</div></Section>)}
+        {PARTS.map(([title, keys]) => <Section key={title} title={title}><div className="grid">{def.fields.filter(f => (keys ? keys.includes(f.key) : !KNOWN.includes(f.key)) && (fabric || !['purchaseUnit', 'issueUnit'].includes(f.key))).map(f => input(f.key))}</div>
+          {fabric && title === 'Unit and tax' && <p className="hint">Unit is the one the stock is counted in. Purchase Unit and Issue Unit are what a PO and a Material issue start with. Blank means the same unit.</p>}
+          {fabric && title === 'Technical details' && <p className="hint">GSM and the full open width in inches turn KG into MTR and YD. For a tube of 30 inches type 60. The QC measures them again for each roll.</p>}</Section>)}
         {!fresh && !!alike.length && <Check checked={everywhere} onChange={setEverywhere}>Make the same change in the other {plural(alike.length, 'colour')} of {row.name} ({alike.map(r => fieldText(s, field('colour'), r) || 'no colour').join(', ')})</Check>}
       </Form>
     </FormView>

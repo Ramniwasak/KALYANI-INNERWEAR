@@ -7,9 +7,11 @@ import { DataTable, Table } from '../../components/DataTable'
 import { Btn, Facts, Form, FormView, LoadError, Page, plural, useParam } from '../../components/kit'
 import { RecordWait } from '../../components/wait'
 import { qtyByUnit } from '../../domain/po'
-import { add, clean, fillCheck, grouped, isTyped, itemName, lastSaved, qcStatus, showQty, type Check, type TypedCheck } from '../../domain/store'
+import { add, clean, fillCheck, grouped, isTyped, itemName, lastSaved, qcStatus, withMeasure, showQty, type Check, type TypedCheck } from '../../domain/store'
+import { kindOf } from '../../domain/units'
 import { Documents } from '../chat/documents'
 import { ItemCell, Mark, Qty, Record, Trail, useStorePage, WithReason, type Act } from './common'
+import { Also } from './units'
 
 const key = (c: Check) => `${c.id} ${c.savedOn}`
 const given = (rows: Check[]) => rows.map(c => ({ id: c.id, savedOn: c.savedOn }))
@@ -48,43 +50,52 @@ export const QcCheck = () => {
 const Rows = ({ rows }: { rows: Check[] }) => <Table rows={rows} id={c => String(c.id)} empty="" cols={[
   { label: 'Roll ID', cell: c => <><b>{c.stock}</b><Round c={c} /></> }, { label: 'Item', cell: c => <ItemCell i={c} /> }, { label: 'To check', num: true, cell: c => <Qty n={c.qty} unit={c.unit} /> }]} />
 
+type Typed = TypedCheck & { actualGsm: string; actualWidth: string }
 /** Type what is wrong; the rest is accepted by itself. Rolls that are left blank stay for later. */
 const ToCheck = ({ rows, act, busy }: { rows: Check[]; act: Act; busy: string }) => {
-  const [typed, setTyped] = useState<Record<number, TypedCheck>>(() => Object.fromEntries(rows.map(c => [c.id, { accepted: Number(c.accepted) || c.checkedBy && Number(c.rejected) + Number(c.hold) ? c.accepted : '', rejected: Number(c.rejected) ? c.rejected : '', hold: Number(c.hold) ? c.hold : '', reason: c.reason }])))
+  const [typed, setTyped] = useState<Record<number, Typed>>(() => Object.fromEntries(rows.map(c => [c.id, { actualGsm: c.actualGsm, actualWidth: c.actualWidth, accepted: Number(c.accepted) || c.checkedBy && Number(c.rejected) + Number(c.hold) ? c.accepted : '', rejected: Number(c.rejected) ? c.rejected : '', hold: Number(c.hold) ? c.hold : '', reason: c.reason }])))
   const [submit, setSubmit] = useState(false)
-  const change = (c: Check, patch: Partial<TypedCheck>) => setTyped({ ...typed, [c.id]: fillCheck(c.qty, typed[c.id], patch) })
+  const change = (c: Check, patch: Partial<TypedCheck>) => setTyped({ ...typed, [c.id]: { ...typed[c.id], ...fillCheck(c.qty, typed[c.id], patch) } })
+  const fabric = rows.some(c => c.toMeasure)
+  /** What is typed for one roll, also for the other rolls of the same item that are still blank. */
+  const forAll = () => {
+    const first = (c: Check, k: 'actualGsm' | 'actualWidth') => rows.find(r => r.item === c.item && typed[r.id][k])
+    if (!rows.some(c => c.toMeasure && (typed[c.id].actualGsm || typed[c.id].actualWidth))) return say('Type the GSM and width of one roll first', true)
+    setTyped(Object.fromEntries(rows.map(c => { const t = typed[c.id], g = first(c, 'actualGsm'), w = first(c, 'actualWidth'); return [c.id, c.toMeasure ? { ...t, actualGsm: t.actualGsm || (g ? typed[g.id].actualGsm : ''), actualWidth: t.actualWidth || (w ? typed[w.id].actualWidth : '') } : t] })))
+  }
   const ready = rows.filter(c => isTyped(typed[c.id]))
   const save = (now: boolean) => {
     if (!ready.length) return say('Type the accepted, rejected or hold quantity first', true)
     setSubmit(now)
     act('check', { submit: now, rows: ready.map(c => ({ id: c.id, savedOn: c.savedOn, ...typed[c.id] })) }, () => (now ? `${plural(ready.length, 'roll')} sent for approval` : 'Saved. Submit it when the check is done.'))
   }
-  const box = (c: Check, k: 'accepted' | 'rejected' | 'hold', name: string) => <OutlinedInput size="small" fullWidth type="number" value={typed[c.id][k]} onChange={e => change(c, { [k]: e.target.value })} slotProps={{ input: { 'aria-label': `${name}, ${c.stock}`, inputMode: 'decimal', min: 0, step: 'any' } }} />
+  const box = (c: Check, k: 'accepted' | 'rejected' | 'hold' | 'actualGsm' | 'actualWidth', name: string) => <OutlinedInput size="small" fullWidth type="number" value={typed[c.id][k]} onChange={e => (k === 'actualGsm' || k === 'actualWidth' ? setTyped({ ...typed, [c.id]: { ...typed[c.id], [k]: e.target.value } }) : change(c, { [k]: e.target.value }))} slotProps={{ input: { 'aria-label': `${name}, ${c.stock}`, inputMode: 'decimal', min: 0, step: 'any' } }} />
   return (
-    <div className="panel po-form"><div className="head-line"><h2>To check</h2><Btn icon={<CheckCheck size={16} />} onClick={() => setTyped(Object.fromEntries(rows.map(c => [c.id, isTyped(typed[c.id]) ? typed[c.id] : { ...typed[c.id], accepted: c.qty }])))}>All others are good</Btn></div>
+    <div className="panel po-form"><div className="head-line"><h2>To check</h2>{fabric && <Btn onClick={forAll}>Same GSM and width for all rolls</Btn>}<Btn icon={<CheckCheck size={16} />} onClick={() => setTyped(Object.fromEntries(rows.map(c => [c.id, isTyped(typed[c.id]) ? typed[c.id] : { ...typed[c.id], accepted: c.qty }])))}>All others are good</Btn></div>
       <Form submit={`Submit${ready.length ? ` (${ready.length})` : ''}`} busy={busy === 'check' && submit} disabled={!!busy} more={<Btn busy={busy === 'check' && !submit} disabled={!!busy} onClick={() => save(false)}>Save for later</Btn>} onSubmit={() => save(true)}>
         <div className="po-lines"><table>
-          <thead><tr><th>Roll ID</th><th>Item</th><th className="num">To check</th><th className="num">Accepted</th><th className="num">Rejected</th><th className="num">On hold</th><th>Reason</th></tr></thead>
+          <thead><tr><th>Roll ID</th><th>Item</th><th className="num">To check</th>{fabric && <><th className="num">Actual<br />GSM</th><th className="num">Actual<br />Width (IN)</th></>}<th className="num">Accepted</th><th className="num">Rejected</th><th className="num">On hold</th><th>Reason</th></tr></thead>
           <tbody>{rows.map(c => {
             const t = typed[c.id], left = clean(Number(c.qty) - add([t.accepted, t.rejected, t.hold]))
-            return <tr key={c.id}><td><b>{c.stock}</b><Round c={c} />{c.vendorRoll && <small>{c.vendorRoll}</small>}</td><td data-label="Item" className="po-article"><ItemCell i={c} /></td><td data-label="To check" className="num"><Qty n={c.qty} unit={c.unit} />{isTyped(t) && left !== 0 && <small className="bad-text">{showQty(Math.abs(left))} {left > 0 ? 'left' : 'too much'}</small>}</td>
+            return <tr key={c.id}><td><b>{c.stock}</b><Round c={c} />{c.vendorRoll && <small>{c.vendorRoll}</small>}</td><td data-label="Item" className="po-article"><ItemCell i={c} /></td><td data-label="To check" className="num"><Qty n={c.qty} unit={c.unit} />{isTyped(t) && left !== 0 && <small className="bad-text">{showQty(Math.abs(left))} {left > 0 ? 'left' : 'too much'}</small>}{c.kind && <Also i={withMeasure(c, t)} qty={c.qty} unit={kindOf(c, c.unit)} />}</td>
+              {fabric && (c.toMeasure ? <><td data-label="Actual GSM">{box(c, 'actualGsm', 'Actual GSM')}{c.gsm && <small>Master {c.gsm}</small>}</td><td data-label="Actual Width (IN)">{box(c, 'actualWidth', 'Actual Width (IN)')}{c.width && <small>Master {c.width}</small>}</td></> : <><td className="num po-text" data-label="Actual GSM">{c.gsm}</td><td className="num po-text" data-label="Actual Width (IN)">{c.width}</td></>)}
               <td data-label="Accepted">{box(c, 'accepted', 'Accepted')}</td><td data-label="Rejected">{box(c, 'rejected', 'Rejected')}</td><td data-label="On hold">{box(c, 'hold', 'On hold')}</td>
               <td data-label="Reason" className="po-article"><OutlinedInput size="small" fullWidth value={t.reason} onChange={e => change(c, { reason: e.target.value })} error={!t.reason && !!(Number(t.rejected) || Number(t.hold))} slotProps={{ input: { 'aria-label': `Reason, ${c.stock}` } }} /></td></tr>
           })}</tbody>
         </table></div>
-        <p className="hint">Type only what is rejected or on hold, the rest is accepted by itself. A reject or hold needs a reason.</p>
+        <p className="hint">Type only what is rejected or on hold, the rest is accepted by itself. A reject or hold needs a reason.{fabric && ' GSM and the full open width in inches are measured for each roll of fabric: KG, MTR and YD of the roll are worked out from them.'}</p>
       </Form>
     </div>
   )
 }
 
-const Result = ({ rows, tick, off }: { rows: Check[]; tick?: (c: Check) => void; off?: Set<number> }) => <div className="table-wrap"><table>
-  <thead><tr>{tick && <th><span className="sr">Tick</span></th>}<th>Roll ID</th><th>Item</th><th className="num">Checked</th><th className="num">Accepted</th><th className="num">Rejected</th><th className="num">On hold</th><th>Reason</th>{!tick && <th>Status</th>}</tr></thead>
+const Result = ({ rows, tick, off }: { rows: Check[]; tick?: (c: Check) => void; off?: Set<number> }) => { const fabric = rows.some(c => c.kind); return <div className="table-wrap"><table>
+  <thead><tr>{tick && <th><span className="sr">Tick</span></th>}<th>Roll ID</th><th>Item</th><th className="num">Checked</th>{fabric && <th className="num">GSM, width</th>}<th className="num">Accepted</th><th className="num">Rejected</th><th className="num">On hold</th><th>Reason</th>{!tick && <th>Status</th>}</tr></thead>
   <tbody>{rows.map(c => <tr key={c.id}>{tick && <td data-label="Tick"><Checkbox size="small" checked={!off!.has(c.id)} onChange={() => tick(c)} slotProps={{ input: { 'aria-label': c.stock } }} /></td>}
-    <td data-label="Roll ID"><div><b>{c.stock}</b><Round c={c} /></div></td><td data-label="Item"><div><ItemCell i={c} /></div></td><td className="num" data-label="Checked"><Qty n={c.qty} unit={c.unit} /></td>
+    <td data-label="Roll ID"><div><b>{c.stock}</b><Round c={c} /></div></td><td data-label="Item" className="qc-item"><div><ItemCell i={c} /></div></td><td className="num" data-label="Checked"><div><Qty n={c.qty} unit={c.unit} />{c.kind && <Also i={withMeasure(c, c)} qty={c.qty} unit={kindOf(c, c.unit)} />}</div></td>{fabric && <td className="num" data-label="GSM, width">{c.kind && <div>{withMeasure(c, c).gsm}<small>{withMeasure(c, c).width} IN</small></div>}</td>}
     <td className="num" data-label="Accepted">{showQty(c.accepted)}</td><td className="num" data-label="Rejected">{showQty(c.rejected)}</td><td className="num" data-label="On hold">{showQty(c.hold)}</td><td data-label="Reason">{c.reason}</td>
     {!tick && <td data-label="Status"><Mark status={c.status} /></td>}</tr>)}</tbody>
-</table></div>
+</table></div> }
 
 const ToApprove = ({ rows, act, busy, admin }: { rows: Check[]; act: Act; busy: string; admin: boolean }) => {
   const [off, setOff] = useState<Set<number>>(new Set())

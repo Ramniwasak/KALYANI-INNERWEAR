@@ -7,7 +7,7 @@ from rest_framework.response import Response
 
 from accounts.base import Base, Refused, unless_same
 from chat import lifecycle
-from masters.models import Article, Bin, Category, Item, Vendor
+from masters.models import Article, Bin, Category, Item, ItemType, Unit, Vendor
 from masters.views import ONE, stamp
 from purchase.models import PurchaseOrder, PurchaseOrderItem
 from server import notices
@@ -52,13 +52,21 @@ class ListView(Base):
         make, tables = LISTS[page]
         mine = need(request.user, f'/store/{page}', 'view')
         first = None if request.GET.get('all') == '1' else since()
-        return unless_same(request, [*tables, Category], ('store', page, mine, timezone.localdate(), first), lambda: make(mine, first))
+        return unless_same(request, [*tables, Category, ItemType, Unit], ('store', page, mine, timezone.localdate(), first), lambda: make(mine, first))
 
 
 class LedgerView(Base):
     def get(self, request, month):
         need(request.user, '/store/ledger', 'view')
-        return unless_same(request, [Movement, Item, Category], ('ledger', month), lambda: giving.ledger_list(month))
+        return unless_same(request, [Movement, Item, Category, ItemType, Unit], ('ledger', month), lambda: giving.ledger_list(month))
+
+
+class RollView(Base):
+    """The movements and conversions of one roll."""
+
+    def get(self, request):
+        need(request.user, '/store/stock', 'view')
+        return Response(giving.roll_moves(request.GET.get('id', '')))
 
 
 class HistoryView(Base):

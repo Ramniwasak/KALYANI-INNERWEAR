@@ -13,7 +13,8 @@ from accounts.base import Base, Refused, unless_same
 from accounts.rights import my_rights
 from accounts.vendors import IsVendor
 from chat.live import hub
-from masters.models import Item, Vendor
+from masters import units
+from masters.models import Item, ItemType, Unit, Vendor
 from masters.views import ONE, plain, read, stamp
 from server import notices
 
@@ -38,16 +39,23 @@ def price_json(p):
 NOTHING = {'price': '', 'newPrice': '', 'status': '', 'note': '', 'sentBy': '', 'sentOn': ''}
 
 
+def price_unit(known, item, p=None):
+    """What a price is for. A price that is there keeps its unit, so 320 for 1 KG never becomes 320 for 1 MTR. Without one
+    it is the Purchase Unit of the item."""
+    there = p is not None and (p.price is not None or p.status == WAITS)
+    return known.name(item, p.unit if there else item.purchaseUnit if known.of(item) else '')
+
+
 def my_prices(vendor):
     """Named one by one, so that a new column of the item master is never shown to vendors by itself."""
     if vendor.type != RAW:
         return []
-    prices = {p.item_id: price_json(p) for p in VendorPrice.objects.filter(vendor_id=vendor.name)}
+    prices, known = {p.item_id: p for p in VendorPrice.objects.filter(vendor_id=vendor.name)}, units.Units()
     bought = set(PurchaseOrderItem.objects.filter(order__vendor_id=vendor.name).values_list('item_id', flat=True))
-    items = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'subCategory1', 'gsm', 'width', 'unit').order_by('name', 'colour_id')
+    items = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'subCategory1', 'gsm', 'width', 'unit', 'purchaseUnit', 'category__name', 'category__itemType').select_related('category').order_by('name', 'colour_id')
     return [{'id': i.code, 'name': i.name, 'colour': i.colour_id or '', 'technicalName': i.technicalName, 'category': i.category_id,
-             'subCategory': i.subCategory1, 'gsm': i.gsm, 'width': i.width, 'unit': i.unit_id, 'bought': i.code in bought,
-             **prices.get(i.code, NOTHING)} for i in items]
+             'subCategory': i.subCategory1, 'gsm': i.gsm, 'width': i.width, 'unit': price_unit(known, i, prices.get(i.code)), 'bought': i.code in bought,
+             **(price_json(prices[i.code]) if i.code in prices else NOTHING)} for i in items]
 
 
 def send(vendor, person, given):
@@ -61,7 +69,7 @@ def send(vendor, person, given):
         raise Refused('Type a price first')
     if len(codes) != len(given):
         raise Refused('Wrong data')
-    items = {i.code: i for i in Item.objects.filter(code__in=codes)}
+    items, known = {i.code: i for i in Item.objects.select_related('category').filter(code__in=codes)}, units.Units()
     there = {p.item_id: p for p in VendorPrice.objects.filter(vendor_id=vendor.name, item_id__in=codes)}
     now, add, change, waiting = timezone.now(), [], [], 0
     for x in given:
@@ -75,6 +83,9 @@ def send(vendor, person, given):
         except Refused as error:
             raise Refused(f'{item.name}{item.colour_id and ", " + item.colour_id or ""}: {error.message}. Nothing was sent.')
         row = there.get(item.code)
+        unit = price_unit(known, item, row)
+        if x.get('unit') and x['unit'] != unit:
+            raise Refused(f'Kalyani buys {item.name} in {unit} now. Open the page again and type the price for 1 {unit}. Nothing was sent.')
         if row and row.price == price:
             if row.newPrice is None:
                 continue
@@ -83,12 +94,12 @@ def send(vendor, person, given):
             continue
         else:
             row = row or VendorPrice(vendor_id=vendor.name, item=item)
-            row.newPrice, row.status, row.note = price, WAITS, ''
+            row.newPrice, row.status, row.note, row.unit = price, WAITS, '', '' if unit == item.unit_id else unit
             waiting += 1
         row.sentBy, row.sentOn = person.name, now
         (change if row.pk else add).append(row)
     VendorPrice.objects.bulk_create(add, batch_size=500)
-    VendorPrice.objects.bulk_update(change, ['newPrice', 'status', 'note', 'sentBy', 'sentOn'], batch_size=200)
+    VendorPrice.objects.bulk_update(change, ['unit', 'newPrice', 'status', 'note', 'sentBy', 'sentOn'], batch_size=200)
     return waiting
 
 
@@ -113,18 +124,18 @@ def need(user, right):
 
 
 def all_prices():
-    items = {i.code: i for i in Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit')}
+    items, known = {i.code: i for i in Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit')}, units.Units()
     found = [(p, items[p.item_id]) for p in VendorPrice.objects.order_by('vendor_id') if p.item_id in items]
     found.sort(key=lambda x: (x[0].vendor_id.lower(), x[1].name.lower(), (x[1].colour_id or '').lower()))
     return [{'id': p.pk, 'vendor': p.vendor_id, 'item': i.code, 'name': i.name, 'colour': i.colour_id or '', 'technicalName': i.technicalName,
-             'category': i.category_id, 'gsm': i.gsm, 'width': i.width, 'unit': i.unit_id, **price_json(p), 'answeredBy': p.answeredBy,
+             'category': i.category_id, 'gsm': i.gsm, 'width': i.width, 'unit': known.name(i, p.unit), **price_json(p), 'answeredBy': p.answeredBy,
              'answeredOn': stamp(p.answeredOn) if p.answeredOn else ''} for p, i in found]
 
 
 class PricesView(Base):
     def get(self, request):
         need(request.user, 'view')
-        return unless_same(request, [VendorPrice, Vendor, Item], 'prices', lambda: {'prices': all_prices()})
+        return unless_same(request, [VendorPrice, Vendor, Item, ItemType, Unit], 'prices', lambda: {'prices': all_prices()})
 
 
 class PriceStepView(Base):

@@ -7,7 +7,7 @@ from masters.models import Bin, Item
 from masters.views import plain, stamp
 from purchase.models import PurchaseOrderItem
 
-from .ledger import ZERO, find, item_json, items, newest, next_code, open_orders, past, progress, quantity, read_date, reason_of, rows_of, stock_codes, words
+from .ledger import ZERO, find, item_json, items, measures, newest, next_code, open_orders, order_units, past, progress, quantity, read_date, reason_of, rows_of, stock_codes, words
 from .models import (APPROVED, AT_GATE, CANCELLED, COMPLETED, DRAFT, PARTLY, PENDING, QC_PENDING, RECEIVED, REVERSED, SUBMITTED, Check, GateEntry, GateEntryItem,
                      ProductionReturn, Receipt, Stock)
 
@@ -31,7 +31,7 @@ def orders_json():
         at_gate[order, line] = at_gate.get((order, line), ZERO) + qty
     out = []
     for o in sorted(orders, key=lambda o: (o.date, o.code), reverse=True):
-        lines = [{**item_json(known[x.item_id]), 'line': x.line, 'ordered': plain(x.qty), 'received': plain(came[o.code, x.line]['received']),
+        lines = [{**item_json(known[x.item_id], x.unit), 'line': x.line, 'ordered': plain(x.qty), 'received': plain(came[o.code, x.line]['received']),
                   'pending': plain(max(x.qty - came[o.code, x.line]['received'], ZERO)),
                   # What the vendor said was sent, and did not come to the gate yet
                   'onTheWay': plain(max(x.dispatched - at_gate.get((o.code, x.line), ZERO), ZERO))} for x in o.lines.all()]
@@ -41,10 +41,10 @@ def orders_json():
 
 
 def entries_json(entries, known):
-    receipts = dict(live(Receipt).values_list('entry_id', 'code'))
+    receipts, ordered = dict(live(Receipt).values_list('entry_id', 'code')), order_units(entries.values('order'))
     return [{'id': e.code, 'date': e.date.isoformat(), 'order': e.order_id, 'vendor': e.vendor_id, 'challanNo': e.challanNo, 'challanDate': e.challanDate.isoformat() if e.challanDate else '',
              'vehicleNo': e.vehicleNo, 'packages': e.packages, 'remarks': e.remarks, 'status': e.status, 'mr': receipts.get(e.code, ''), 'madeBy': e.made_by, 'savedOn': stamp(e.saved_on),
-             'lines': [{**item_json(known[x.item_id]), 'line': x.line, 'qty': plain(x.qty)} for x in sorted(e.lines.all(), key=lambda x: x.line)]}
+             'lines': [{**item_json(known[x.item_id], ordered.get((e.order_id, x.line))), 'line': x.line, 'qty': plain(x.qty)} for x in sorted(e.lines.all(), key=lambda x: x.line)]}
             for e in entries.prefetch_related('lines').order_by('-date', '-code')]
 
 
@@ -141,13 +141,14 @@ def mr_list(mine, first=None):
     bins = {b.code: b for b in Bin.objects.all()}
     found, older = newest(Receipt.objects.all(), first, 'date', ~Q(status__in=FINISHED))
     receipts = found.select_related('entry').prefetch_related('entry__lines', Prefetch('rolls', Stock.objects.order_by(Length('code'), 'code')))
+    ordered = order_units(found.values('order'))
     wait = entries_json(GateEntry.objects.filter(status=AT_GATE), known) if writes else []
     return {
         'older': older,
         'receipts': [{'id': r.code, 'date': r.date.isoformat(), 'entry': r.entry_id, 'challanNo': r.entry.challanNo, 'order': r.order_id, 'vendor': r.vendor_id, 'remarks': r.remarks, 'status': r.status,
                       'madeBy': r.made_by, 'savedOn': stamp(r.saved_on), 'draft': r.draft if r.status == DRAFT else [],
-                      'lines': [{**item_json(known[x.item_id]), 'line': x.line, 'qty': plain(x.qty)} for x in sorted(r.entry.lines.all(), key=lambda x: x.line)],
-                      'rolls': [{**item_json(known[s.item_id]), 'id': s.code, 'line': s.line, 'vendorRoll': s.vendorRoll, 'qty': plain(s.received), **place_json(s, bins)} for s in r.rolls.all()]}
+                      'lines': [{**item_json(known[x.item_id], ordered.get((r.order_id, x.line))), 'line': x.line, 'qty': plain(x.qty)} for x in sorted(r.entry.lines.all(), key=lambda x: x.line)],
+                      'rolls': [{**item_json(known[s.item_id], s.originalUnit), 'id': s.code, 'line': s.line, 'vendorRoll': s.vendorRoll, 'qty': plain(s.received if s.originalQty is None else s.originalQty), **place_json(s, bins)} for s in r.rolls.all()]}
                      for r in receipts.order_by('-date', '-code')],
         'entries': [e for e in wait if not e['mr']], 'pending': {f'{order} {line}': n for order, line, n in pending_lines()} if writes else {}, 'bins': bins_json() if writes else []}
 
@@ -217,29 +218,39 @@ def confirm_receipt(work, receipt, may_more):
         sums[x['line']] = sums.get(x['line'], ZERO) + quantity(x['qty'])
     for n, total in sums.items():
         left, item = lines[n].qty - came[receipt.order_id, n]['received'], known[lines[n].item_id]
+        unit = work.units.name(item, lines[n].unit)
         if total > left and not may_more:
-            raise Refused(f'{item.name}: {plain(total)} {item.unit_id} is more than the PO still waits for ({plain(max(left, ZERO))}). Only an admin of this page can take more.')
+            raise Refused(f'{item.name}: {plain(total)} {unit} is more than the PO still waits for ({plain(max(left, ZERO))}). Only an admin of this page can take more.')
         if total > left:
-            work.log(receipt.code, 'More than the PO', f'{item.name}: {plain(total)} {item.unit_id}, pending was {plain(max(left, ZERO))}')
+            work.log(receipt.code, 'More than the PO', f'{item.name}: {plain(total)} {unit}, pending was {plain(max(left, ZERO))}')
     receipt.draft, receipt.status = [], QC_PENDING
     work.save(receipt)
     qc_no = None
     for x, code in zip(rolls, stock_codes([known[lines[x['line']].item_id] for x in rolls], receipt.date)):
         item, found = known[lines[x['line']].item_id], read_bin(x['bin'])
         stock = Stock(code=code, item=item, receipt=receipt, order_id=receipt.order_id, line=x['line'], vendorRoll=x['vendorRoll'],
-                      warehouse_id=found.warehouse_id if found else item.warehouse_id, bin=found, received=quantity(x['qty']))
+                      warehouse_id=found.warehouse_id if found else item.warehouse_id, bin=found, originalQty=quantity(x['qty']),
+                      originalUnit=work.units.name(item, lines[x['line']].unit))
+        # Until the QC has measured this roll, the GSM and width of the item master count
+        try:
+            stock.received = work.units.change(stock.originalQty, stock.originalUnit, item.unit_id, measures(stock))
+        except Refused as error:
+            raise Refused(f'{item.name}: {error.message}')
+        if not stock.received:
+            raise Refused(f'{item.name}: {x["qty"]} {stock.originalUnit} is too little for a roll')
         work.save(stock)
         needs = item.qcReq != 'No'  # blank counts as Yes
-        work.move(stock, {'qc' if needs else 'available': stock.received}, 'MR', receipt.code, x['line'])
+        work.move(stock, {'qc' if needs else 'available': stock.received}, 'MR', receipt.code, x['line'], (stock.originalQty, stock.originalUnit))
         if needs:
             qc_no = qc_no or next_code('QC', Check, receipt.date)
-            new_check(work, stock, qc_no, receipt.code, 'qc', 1, stock.received)
+            new_check(work, stock, qc_no, receipt.code, 'qc', 1, stock.originalQty, stock.originalUnit, stock.received)
     work.log(receipt.code, 'Confirmed', f'{len(rolls)} roll{"s" if len(rolls) > 1 else ""}' + (f', {qc_no}' if qc_no else ', no QC needed'))
     settle(work, receipt.code)
 
 
-def new_check(work, stock, code, source, place, round_, qty):
-    work.save(Check(code=code, source=source, stock=stock, place=place, round=round_, qty=qty))
+def new_check(work, stock, code, source, place, round_, qty, unit, stock_qty):
+    """`qty` in `unit`, and the same in the unit of the stock."""
+    work.save(Check(code=code, source=source, stock=stock, place=place, round=round_, qty=qty, unit=unit, stockQty=stock_qty))
 
 
 def settle(work, source):
@@ -282,7 +293,7 @@ def mr_cancel(work, data, mine):
     for stock in receipt.rolls.select_related('item'):
         if stock.code not in checked and stock.available != stock.received:
             raise Refused(f'{stock.code} of this MR was given out already. First cancel that Material issue.')
-        work.undo(stock, {'qc' if stock.code in checked else 'available': stock.received}, 'MR', receipt.code, stock.line)
+        work.undo(stock, {'qc' if stock.code in checked else 'available': stock.received}, 'MR', receipt.code, stock.line, (stock.originalQty, stock.originalUnit))
     receipt.status, receipt.entry.status = CANCELLED, AT_GATE
     work.save(receipt)
     work.save(receipt.entry)

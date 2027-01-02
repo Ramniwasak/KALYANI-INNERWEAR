@@ -89,6 +89,7 @@ class VendorPrice(models.Model):
     and only that one goes into a new PO. `new_price` waits for the office, or was refused."""
     vendor = link(Vendor, db_column='vendor_name')
     item = models.ForeignKey(Item, models.PROTECT, related_name='+', db_constraint=False, db_column='item_code')
+    unit = text('unit', 200)  # of both prices. Blank: the unit of the item
     price = masters.number('price')
     newPrice = masters.number('new_price')
     status = models.CharField(max_length=20)

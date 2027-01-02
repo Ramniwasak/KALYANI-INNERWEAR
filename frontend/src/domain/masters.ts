@@ -1,4 +1,5 @@
 import type { Row, Sku, State } from './types'
+import { isMeasure, MOST } from './units'
 import { VENDOR_DETAILS, vendorProblems } from './vendor'
 
 export interface FieldDef {
@@ -67,11 +68,11 @@ const num = (key: string, label: string): FieldDef => ({ key, label, kind: 'numb
 
 /** M1 to M26 have the same numbers as the workflow diagram. M27 and M28 came later. */
 export const MASTERS: MasterDef[] = [
-  { ...simple('itemType', 'M27', 'Item Type', 'Production'), note: 'Level 1 of 3. The top level, such as Fabric.' },
+  { ...simple('itemType', 'M27', 'Item Type', 'Production', [{ key: 'converts', label: 'Unit conversion', kind: 'choice', choices: ['Yes', 'No'], optional: true }]), note: 'Level 1 of 3. The top level, such as Fabric. Unit conversion Yes: its items can be bought, seen and issued in KG, MTR and YD.' },
   { ...simple('category', 'M1', 'Category', 'Production'), fields: [ref('itemType', 'Item Type', 'itemType'), name], note: 'Level 2 of 3. Every category stands under one Item Type.' },
   { ...simple('subCategory', 'M28', 'Sub Category', 'Production'), fields: [ref('category', 'Category', 'category'), name], unique: ['name', 'category'], note: 'Level 3 of 3. Every sub category stands under one Category.' },
   simple('colour', 'M2', 'Colour', 'Production'),
-  simple('unit', 'M3', 'Unit', 'Production'),
+  simple('unit', 'M3', 'Unit', 'Production', [{ key: 'measures', label: 'Measures', kind: 'choice', choices: ['KG', 'MTR', 'YD', 'IN', 'Other'], optional: true }]),
   simple('terms', 'M4', 'Terms and conditions', 'Production'),
   simple('warehouse', 'M5', 'Warehouse', 'Production'),
   { ...simple('bin', 'M6', 'Bin', 'Production', [ref('warehouse', 'Warehouse', 'warehouse')]), unique: ['name', 'warehouse'] },
@@ -111,7 +112,8 @@ export const MASTERS: MasterDef[] = [
       ref('itemType', 'Item Type', 'itemType', true), { ...ref('category', 'Category', 'category'), under: 'itemType' },
       { key: 'subCategory1', label: 'Sub Category', kind: 'name', to: 'subCategory', under: 'category', optional: true },
       text('technicalName', 'Technical Name'), text('refCode', 'Ref Code'), text('hsnCode', 'HSN Code'), ref('unit', 'Unit', 'unit'),
-      text('gsm', 'GSM'), text('width', 'Width'), { ...num('gst', 'Gst(%)'), optional: true },
+      { key: 'purchaseUnit', label: 'Purchase Unit', kind: 'choice', choices: ['KG', 'MTR', 'YD'], optional: true }, { key: 'issueUnit', label: 'Issue Unit', kind: 'choice', choices: ['KG', 'MTR', 'YD'], optional: true },
+      text('gsm', 'GSM'), text('width', 'Width (IN)'), { ...num('gst', 'Gst(%)'), optional: true },
       ref('warehouse', 'Warehouse', 'warehouse', true),
       { key: 'lifoFifo', label: 'Lifo/Fifo', kind: 'choice', choices: ['LIFO', 'FIFO'], optional: true }, { key: 'qcReq', label: 'QC Req.', kind: 'choice', choices: ['Yes', 'No'], optional: true },
       text('remarks', 'Remarks')] },
@@ -157,6 +159,17 @@ export const find = (s: State, master: string, id: string | undefined): Row | un
 export const codeOf = (s: State, x: Sku): string => s.masters.itemCode.find(c => c.article === x.article && c.colour === x.colour && c.cup === x.cup)?.id ?? ''
 /** Ids of the sizes an article is made in. */
 export const sizesOf = (s: State, article: string): string[] => (find(s, 'article', article)?.sizes ?? '').split(',').filter(Boolean)
+
+/** Can this item be in KG, MTR and YD? The server answers the same (Units.of in backend/masters/units.py). */
+export const isFabric = (s: State, item: Record<string, string>): boolean => {
+  const type = find(s, 'category', item.category)?.itemType || item.itemType
+  return find(s, 'itemType', type)?.converts === 'Yes' && ['KG', 'MTR', 'YD'].includes(find(s, 'unit', item.unit)?.measures ?? '')
+}
+/** What is wrong with the GSM or width of a fabric. Nothing else has a rule for them. */
+export const measureProblems = (row: Record<string, string>): Problem[] => (['gsm', 'width'] as const).filter(k => row[k]?.trim() && !isMeasure(row[k], k))
+  .map(k => ({ key: k, text: `${k === 'gsm' ? 'GSM' : 'Width (IN)'} of a fabric must be one number from 1 to ${MOST[k]}, such as ${k === 'gsm' ? 200 : 60}` }))
+/** Fabrics that cannot go between KG and length yet, or whose width looks like centimetres. */
+export const toCorrect = (s: State): Row[] => s.masters.item.filter(i => isFabric(s, i) && (!isMeasure(i.gsm ?? '', 'gsm') || !isMeasure(i.width ?? '', 'width') || Number(i.width) < 10 || Number(i.width) > 120))
 
 /** Name to show for a stored id. */
 export const label = (s: State, master: string, id: string | undefined): string => (id ? (find(s, master, id)?.name ?? id) : '')

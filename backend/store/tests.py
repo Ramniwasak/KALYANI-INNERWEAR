@@ -73,7 +73,7 @@ class StoreCase(Orders):
 
     def check(self, *typed, approve=True):
         rows = sorted(self.checks('Pending'), key=lambda c: c['id'])[:len(typed)]
-        qc = self.do('qc/check', submit=True, rows=[{'id': c['id'], 'savedOn': c['savedOn'], 'accepted': a, 'rejected': r, 'hold': h, 'reason': 'holes'} for c, (a, r, h) in zip(rows, typed)])
+        qc = self.do('qc/check', submit=True, rows=[{'id': c['id'], 'savedOn': c['savedOn'], 'accepted': a, 'rejected': r, 'hold': h, 'reason': 'holes', 'actualGsm': '180', 'actualWidth': '60'} for c, (a, r, h) in zip(rows, typed)])
         if approve:
             self.step_qc('approve', 'Submitted')
         return qc
@@ -197,7 +197,7 @@ class FlowTests(StoreCase):
         rows = [{'stock': self.stock(), 'qty': '40', 'rate': '10'}]
         self.no('less than the PO rate 10', 'rejected/save', way='New price', date=TODAY, rows=rows)
         sr = self.do('rejected/save', way='New price', date=TODAY, rows=[{**rows[0], 'qty': '25', 'rate': '7.5'}])
-        self.no('up to 15 KG', 'rejected/save', way='Debit note', date=TODAY, rows=[{**rows[0], 'qty': '16'}])
+        self.no('only 15 KG', 'rejected/save', way='Debit note', date=TODAY, rows=[{**rows[0], 'qty': '16'}])
         self.do('rejected/approve', id=sr, savedOn=self.row('rejected', 'returns', sr, 'code')['savedOn'])
         self.assertEqual((self.total(), self.row('rejected', 'returns', sr, 'code')['amount']), (('0', '85', '0', '15'), '187.5'))
         self.cancel('rejected', 'returns', sr, 'code')
@@ -275,7 +275,7 @@ class RuleTests(StoreCase):
 
     def test_qc_rules(self):
         self.receive('100', '50')
-        rows = lambda *typed: [{'id': c['id'], 'savedOn': c['savedOn'], 'reason': '', **t} for c, t in zip(sorted(self.checks('Pending'), key=lambda c: c['id']), typed)]  # noqa: E731
+        rows = lambda *typed: [{'id': c['id'], 'savedOn': c['savedOn'], 'reason': '', 'actualGsm': '180', 'actualWidth': '60', **t} for c, t in zip(sorted(self.checks('Pending'), key=lambda c: c['id']), typed)]  # noqa: E731
         self.no('together are 99', 'qc/check', submit=True, rows=rows({'accepted': '99'}))
         self.no('together are 101', 'qc/check', rows=rows({'accepted': '101'}))
         self.no('write the reason', 'qc/check', submit=True, rows=rows({'accepted': '99', 'rejected': '1'}))

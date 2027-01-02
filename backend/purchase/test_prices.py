@@ -1,8 +1,11 @@
 import json
 
+from django.core.cache import cache
 from django.test import Client
 
 from accounts.models import UserRight
+from masters.models import Item
+from masters.views import save_rows, to_json
 
 from .models import PurchaseOrderItem, VendorPrice
 from .test_vendor import VendorOrders
@@ -47,6 +50,24 @@ class PriceTests(VendorOrders):
         self.assertEqual(self.mine({self.net: '240.5'})[1]['waiting'], 0)  # back to the accepted one
         self.assertEqual([self.item(self.net)[k] for k in ('newPrice', 'status', 'note')], ['', 'Accepted', ''])
         self.assertEqual(str(PurchaseOrderItem.objects.get(line=1).rate), '245.7500')  # the PO of before
+
+    def test_a_price_keeps_its_unit(self):
+        item = to_json([Item.objects.get(pk=self.net)], Item)[0] | {'gsm': '200', 'width': '60', 'purchaseUnit': 'MTR'}
+        self.assertEqual(self.item(self.net)['unit'], 'KG')
+        self.mine({self.hook: '0.33'})
+        save_rows('item', [item], self.boss)
+        cache.clear()
+        self.assertEqual((self.item(self.net)['unit'], self.item(self.hook)['unit']), ('MTR', 'PCS'))
+        send = lambda unit: self.vendor.post('/api/vendor/prices', {'prices': [{'item': self.net, 'price': '97.5', 'unit': unit}]}, content_type='application/json')  # noqa: E731
+        self.assertIn('in MTR now', send('KG').json()['message'])
+        self.assertEqual(send('MTR').status_code, 200)
+        save_rows('item', [to_json([Item.objects.get(pk=self.net)], Item)[0] | {'purchaseUnit': ''}], self.boss)  # the office changes its mind, 97.5 stays for 1 MTR
+        cache.clear()
+        self.assertEqual(self.item(self.net)['unit'], 'MTR')
+        self.assertEqual({r['name']: r['unit'] for r in self.office()}, {'Power net': 'MTR', 'Hook': 'PCS'})
+        self.answer('accept', *self.office())
+        lists = self.send('orders')[1]['lists']
+        self.assertEqual((lists['prices'][self.raw][self.net], lists['priceUnits']), ('97.5', {self.raw: {self.net: 'MTR'}}))
 
     def test_wrong_prices_save_nothing(self):
         for price, words in (('0', 'more than 0'), ('', 'more than 0'), ('-1', '0 or more'), ('abc', 'number'), ('1.23456', '4 digits')):

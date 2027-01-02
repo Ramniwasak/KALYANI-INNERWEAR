@@ -26,7 +26,7 @@ describe('vendor prices', () => {
   })
   it('sends only prices that are really other ones', () => {
     const items = [item('a', 'A', { price: '10', status: 'Accepted' }), item('b', 'B', { price: '10', newPrice: '12', status: 'Waiting' }), item('c', 'C'), item('d', 'D', { price: '10', newPrice: '15', status: 'Refused' })]
-    expect(changedPrices(items, { a: '10.00', b: '12', c: ' ', d: '15' })).toEqual([{ item: 'd', price: '15' }])
+    expect(changedPrices(items, { a: '10.00', b: '12', c: ' ', d: '15' })).toEqual([{ item: 'd', price: '15', unit: 'KG' }])
     expect(changedPrices(items, { a: '11', b: '10', c: '5' }).map(x => x.item)).toEqual(['a', 'b', 'c'])
   })
   it('says how much a price changes', () => {
