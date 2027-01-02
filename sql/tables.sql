@@ -188,6 +188,10 @@ CREATE TABLE IF NOT EXISTS `vendors` (
   `coordinator_3_password_hash` varchar(128) NOT NULL,
   `gst_certificate` varchar(200) NOT NULL,
   `owner_password_hash` varchar(128) NOT NULL,
+  `msme_certificate` varchar(200) NOT NULL,
+  `pan_card` varchar(200) NOT NULL,
+  `photo` varchar(200) NOT NULL,
+  `bank_document` varchar(200) NOT NULL,
   PRIMARY KEY (`vendor_id`),
   UNIQUE KEY `name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

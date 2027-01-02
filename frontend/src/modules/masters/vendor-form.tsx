@@ -2,19 +2,19 @@ import Tab from '@mui/material/Tab'
 import Tabs from '@mui/material/Tabs'
 import { FileText, MessageCircle } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { gstFile, sendPassword, type Mail } from '../../api/masters'
+import { sendPassword, vendorFile, type Mail } from '../../api/masters'
 import { say } from '../../api/store'
 import { Btn, Check, PopUp } from '../../components/kit'
 import type { FieldDef } from '../../domain/masters'
 import type { Row } from '../../domain/types'
-import { PAGES, people, withoutLogin } from '../../domain/vendor'
+import { DOCUMENTS, PAGES, people, type DocumentKey, withoutLogin } from '../../domain/vendor'
 import { why } from '../../login/server'
 import { FieldInput } from './field-input'
 
 type Values = Record<string, string>
 
 /** The four pages of a vendor. They are one form with one Save, so nothing typed is lost between them. */
-export const VendorPages = ({ fields, v, onChange, wrong, page, onPage, bank }: { fields: FieldDef[]; v: Values; onChange: (key: string, value: string) => void; wrong: Record<string, string>; page: string; onPage: (page: string) => void; bank: ReactNode }) => {
+export const VendorPages = ({ fields, v, onChange, wrong, page, onPage, documents }: { fields: FieldDef[]; v: Values; onChange: (key: string, value: string) => void; wrong: Record<string, string>; page: string; onPage: (page: string) => void; documents: ReactNode }) => {
   const here = fields.filter(f => (f.page ?? PAGES[0]) === page)
   const next = PAGES[PAGES.indexOf(page as typeof PAGES[number]) + 1]
   return <>
@@ -26,9 +26,9 @@ export const VendorPages = ({ fields, v, onChange, wrong, page, onPage, bank }: 
         <fieldset key={part ?? ''} className="form-part">
           {part && part !== page && <legend>{part}</legend>}
           <div className="grid">{here.filter(f => f.part === part).map(f => <FieldInput key={f.key} f={f} master="vendor" value={v[f.key]} error={wrong[f.key]} onChange={x => onChange(f.key, x)} />)}</div>
-          {part === 'Business' && bank}
         </fieldset>
       ))}
+      {page === 'Bank' && documents}
       {here.every(f => f.optional) && <p className="hint">You can fill this page now or later.</p>}
       {next && <div className="next-page"><Btn onClick={() => onPage(next)}>Next: {next}</Btn></div>}
     </div>
@@ -36,9 +36,17 @@ export const VendorPages = ({ fields, v, onChange, wrong, page, onPage, bank }: 
 }
 
 /** undefined: nothing changed. A file: attach it. null: take the old one away. */
-export type Certificate = File | null | undefined
+type Chosen = File | null | undefined
+export type Files = Partial<Record<DocumentKey, Chosen>>
 
-export const GstCertificate = ({ row, file, onFile }: { row: Values; file: Certificate; onFile: (file: Certificate) => void }) => {
+export const Documents = ({ row, files, onFiles }: { row: Values; files: Files; onFiles: (files: Files) => void }) => (
+  <fieldset className="form-part"><legend>Documents</legend>
+    {DOCUMENTS.map(([key, name]) => <OneDocument key={key} id={key} name={name} row={row} file={files[key]} onFile={f => onFiles({ ...files, [key]: f })} />)}
+    <p className="hint">One file for each: PDF, JPG or PNG, 5 MB at most. Can be added later too.</p>
+  </fieldset>
+)
+
+const OneDocument = ({ id, name, row, file, onFile }: { id: DocumentKey; name: string; row: Values; file: Chosen; onFile: (file: Chosen) => void }) => {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const pick = (f: File | undefined) => {
@@ -53,27 +61,26 @@ export const GstCertificate = ({ row, file, onFile }: { row: Values; file: Certi
     const tab = window.open('', '_blank')
     setBusy(true); setError('')
     try {
-      const url = await gstFile(row.id)
+      const url = await vendorFile(row.id, id)
       if (tab) tab.location.href = url
-      else { const a = document.createElement('a'); a.href = url; a.download = row.gstFile; a.click() }
+      else { const a = document.createElement('a'); a.href = url; a.download = row[id]; a.click() }
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     } catch (e) { tab?.close(); setError(why(e)) }
     setBusy(false)
   }
-  const saved = !!row.gstFile && file === undefined
+  const saved = !!row[id] && file === undefined
   return (
     <div className="certificate">
-      <span className="cert-name">GST Certificate</span>
+      <span className="cert-name">{name}</span>
       {file ? <span><FileText size={16} /> {file.name} <small>Saved when you press Save</small></span> : saved ? <span><FileText size={16} /> Attached</span> : <span className="hint">{file === null ? 'Removed when you press Save' : 'Not attached'}</span>}
       <div className="actions">
         {saved && <Btn busy={busy} onClick={open}>Open</Btn>}
         <Btn onClick={e => (e.currentTarget.parentElement!.querySelector('input') as HTMLInputElement).click()}>{file || saved ? 'Change' : 'Attach'}</Btn>
-        <input type="file" hidden aria-label="GST Certificate" accept=".pdf,.jpg,.jpeg,.png" onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
+        <input type="file" hidden aria-label={name} accept=".pdf,.jpg,.jpeg,.png" onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
         {(file || saved) && <Btn kind="quiet" onClick={() => onFile(file ? undefined : null)}>Remove</Btn>}
         {file === null && <Btn kind="quiet" onClick={() => onFile(undefined)}>Keep it</Btn>}
       </div>
       {error && <p className="note bad" role="alert">{error}</p>}
-      <small>PDF, JPG or PNG, 5 MB at most.</small>
     </div>
   )
 }

@@ -21,6 +21,7 @@ from .management.commands.one_database import bring_over, build
 from .management.commands.remove_samples import SAMPLES, find
 from .models import MASTERS, SIZES, Item, Vendor
 from .vendor_details import PRIVATE
+from .vendor_files import DOCUMENTS
 from .views import save_rows, to_json
 
 GOOD = 'green river 42'
@@ -100,22 +101,22 @@ class MasterTests(TestCase):
         self.assertEqual((old['gst'], old['hsnCode']), ('', ''))
         full = {'name': 'Lace', 'technicalName': 'T', 'refCode': 'R', 'hsnCode': '5804', 'category': 'category1',
                 'subCategory1': 'S1', 'colour': 'colour1', 'unit': 'unit1', 'itemType': 'itemType1',
-                'gsm': '180', 'width': '58-60', 'issuePrice': '12.5', 'gst': '5', 'warehouse': 'warehouse1',
+                'gsm': '180', 'width': '58-60', 'gst': '5', 'warehouse': 'warehouse1',
                 'lifoFifo': 'FIFO', 'qcReq': 'Yes', 'remarks': 'Note'}
         self.assertEqual(set(full) | {'id', 'savedBy', 'savedOn'}, set(old))
         row = self.save('item', full)[1]['rows'][0]
         self.assertEqual({k: row[k] for k in full}, full)
         blank = self.save('item', row | {'gst': '', 'warehouse': '', 'width': ''})[1]['rows'][0]
-        self.assertEqual((blank['gst'], blank['warehouse'], blank['width'], blank['issuePrice']), ('', '', '', '12.5'))
-        for change in ({'gst': '101'}, {'qcReq': 'Maybe'}, {'warehouse': 'zz'}, {'issuePrice': '-1'}):
+        self.assertEqual((blank['gst'], blank['warehouse'], blank['width'], blank['gsm']), ('', '', '', '180'))
+        for change in ({'gst': '101'}, {'qcReq': 'Maybe'}, {'warehouse': 'zz'}, {'gst': '-1'}):
             self.assertEqual(self.save('item', blank | change)[0], 400, change)
         with connection.cursor() as c:
-            c.execute("select item_name, hsn_code, m_issue_price, lifo_fifo, remarks from items where item_code = 'item-0001'")
-            self.assertEqual([str(x).rstrip('0') for x in c.fetchone()], ['Lace', '58' + '04', '12.5', 'FIFO', 'Note'])
+            c.execute("select item_name, hsn_code, gsm, lifo_fifo, remarks from items where item_code = 'item-0001'")
+            self.assertEqual([str(x).rstrip('0') for x in c.fetchone()], ['Lace', '58' + '04', '18', 'FIFO', 'Note'])
 
     def test_removed_item_fields_keep_what_was_saved(self):
         self.copy()
-        was = {'kind': 'Fabric', 'subCategory2': 'S2', 'attributeType': 'A', 'minStock': 10, 'reorderQty': 100, 'active': 'Deactive'}
+        was = {'kind': 'Fabric', 'subCategory2': 'S2', 'attributeType': 'A', 'issuePrice': 12, 'minStock': 10, 'reorderQty': 100, 'active': 'Deactive'}
         Item.objects.filter(pk='i1').update(**was)
         row = next(r for r in self.send('')[1]['masters']['item'] if r['id'] == 'i1')
         self.assertFalse(set(was) & set(row))
@@ -128,7 +129,7 @@ class MasterTests(TestCase):
         for change in ({'name': ''}, {'name': 'COTTON', 'colour': 'colour2'}, {'category': 'zz'}, {'unit': None}, {'name': 'x' * 201}, {'id': 'gone'}):
             self.assertEqual(self.save('item', item | change)[0], 400, change)
         for price in ('-1', 'abc', 'NaN', '1e30', '0.00001'):
-            self.assertEqual(self.save('item', item | {'issuePrice': price})[0], 400, price)
+            self.assertEqual(self.save('item', item | {'gst': price})[0], 400, price)
         self.assertEqual(self.save('bin', {'name': 'f-01', 'warehouse': 'warehouse1'})[0], 400)
         self.assertEqual(self.save('bin', {'name': 'F-01', 'warehouse': 'warehouse2'})[0], 200)
         for gone in ('nothing', 'season', 'terms'):
@@ -322,7 +323,7 @@ class MasterTests(TestCase):
             code, data = post(new, b64(b'%PDF-1'))
             row = data['rows'][0]
             self.assertEqual((code, files(), row['gstFile'].startswith('V001 GST certificate')), (200, ['.pdf'], True))
-            self.assertEqual(self.send('/vendor/gst?id=V001')[1], {'type': 'application/pdf', 'data': b64(b'%PDF-1')})
+            self.assertEqual(self.send('/vendor/file?file=gstFile&id=V001')[1], {'type': 'application/pdf', 'data': b64(b'%PDF-1')})
             code, data = post(row, b64(b'\x89PNG\r\n\x1a\n1'))  # another file, nothing else changed
             self.assertEqual((code, files()), (200, ['.png']))
             row = self.save('vendor', data['rows'][0] | {'city': 'Surat', 'gstFile': '../../x'})[1]['rows'][0]
@@ -331,12 +332,30 @@ class MasterTests(TestCase):
             UserRight.objects.create(user='staff', page='/masters/vendor', can_view=True, saved_by='meena', saved_on=timezone.now())
             boss, self.client = self.client, Client()
             self.client.force_login(staff)
-            self.assertEqual(self.send('/vendor/gst?id=V001')[0], 400)
+            self.assertEqual(self.send('/vendor/file?file=gstFile&id=V001')[0], 400)
             self.client = boss
             row = post(row, '')[1]['rows'][0]
-            self.assertEqual((row['gstFile'], files(), self.send('/vendor/gst?id=V001')[0]), ('', [], 400))
+            self.assertEqual((row['gstFile'], files(), self.send('/vendor/file?file=gstFile&id=V001')[0]), ('', [], 400))
             row = post(row, b64(b'%PDF-1'))[1]['rows'][0]
             self.assertEqual((self.send('/vendor/delete', {'rows': [row]})[0], files()), (200, []))
+
+    def test_all_documents_of_a_vendor(self):
+        pdf, png = (base64.b64encode(x).decode() for x in (b'%PDF-1', b'\x89PNG\r\n\x1a\n1'))
+        new = {'name': 'Stitch', 'type': 'Stitching', 'phone': '9876543210', 'email': 's@gmail.com'} | PERSON
+        with tempfile.TemporaryDirectory() as folder, override_settings(VENDOR_FILES=Path(folder)):
+            names = lambda: sorted(f.name.rsplit(' ', 1)[0] for f in Path(folder).iterdir())  # noqa: E731
+            code, data = self.send('/vendor', {'rows': [new], **dict.fromkeys(DOCUMENTS, pdf), 'photoFile': 'x'})
+            self.assertEqual((code, data['message'], names()), (400, 'Photo must be a PDF, JPG or PNG file.', []))
+            row = self.send('/vendor', {'rows': [new], **dict.fromkeys(DOCUMENTS, pdf), 'photoFile': png})[1]['rows'][0]
+            self.assertEqual(names(), sorted(f'V001 {name}' for name in DOCUMENTS.values()))
+            self.assertEqual(self.send('/vendor/file?id=V001&file=photoFile')[1], {'type': 'image/png', 'data': png})
+            for field in ('password', 'name', ''):
+                self.assertEqual(self.send(f'/vendor/file?id=V001&file={field}')[0], 400)
+            # One goes, one is changed, the others stay
+            after = self.send('/vendor', {'rows': [row], 'panFile': '', 'bankFile': png})[1]['rows'][0]
+            self.assertEqual({f for f in DOCUMENTS if after[f] != row[f]}, {'panFile', 'bankFile'})
+            self.assertEqual((after['panFile'], after['bankFile'][-4:], len(names())), ('', '.png', 4))
+            self.assertEqual((self.send('/vendor/delete', {'rows': [after]})[0], names()), (200, []))
 
     def test_tables_read_well_and_a_new_name_goes_everywhere(self):
         self.copy()

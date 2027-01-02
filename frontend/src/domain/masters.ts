@@ -111,7 +111,7 @@ export const MASTERS: MasterDef[] = [
       ref('itemType', 'Item Type', 'itemType', true), { ...ref('category', 'Category', 'category'), under: 'itemType' },
       { key: 'subCategory1', label: 'Sub Category', kind: 'name', to: 'subCategory', under: 'category', optional: true },
       text('technicalName', 'Technical Name'), text('refCode', 'Ref Code'), text('hsnCode', 'HSN Code'), ref('unit', 'Unit', 'unit'),
-      text('gsm', 'GSM'), text('width', 'Width'), { ...num('issuePrice', 'M_Issue_Price'), optional: true }, { ...num('gst', 'Gst(%)'), optional: true },
+      text('gsm', 'GSM'), text('width', 'Width'), { ...num('gst', 'Gst(%)'), optional: true },
       ref('warehouse', 'Warehouse', 'warehouse', true),
       { key: 'lifoFifo', label: 'Lifo/Fifo', kind: 'choice', choices: ['LIFO', 'FIFO'], optional: true }, { key: 'qcReq', label: 'QC Req.', kind: 'choice', choices: ['Yes', 'No'], optional: true },
       text('remarks', 'Remarks')] },

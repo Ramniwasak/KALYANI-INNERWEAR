@@ -24,16 +24,16 @@ from . import articles, levels, vendor_details, vendor_files
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 22
+LEVEL = 23
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category',
     'itemType': 'Item Type', 'gsm': 'GSM',
-    'issuePrice': 'M_Issue_Price', 'gst': 'Gst(%)',
+    'gst': 'Gst(%)',
     'lifoFifo': 'Lifo/Fifo', 'qcReq': 'QC Req.', 'active': 'Active/Deactive',
     'fgCategory': 'Article category', 'packingType': 'Packing Type',
     'mrp': 'MRP', 'wsp': 'WSP', 'boxMrp': 'Box MRP', 'packingQty': 'Packing Qty',
     'email': 'Gmail', **vendor_details.LABELS}
-OWN = ('code', 'articleCode', 'itemCode', 'password', 'passwordSent', 'c1Password', 'c2Password', 'c3Password', 'ownerPassword', 'gstFile', 'saved_by', 'saved_on')
+OWN = ('code', 'articleCode', 'itemCode', 'password', 'passwordSent', 'c1Password', 'c2Password', 'c3Password', 'ownerPassword', *vendor_files.DOCUMENTS, 'saved_by', 'saved_on')
 #: What a list needs apart from the names: under which row of the level above each one stands
 ABOVE = {'category': ('itemType',), 'subCategory': ('category',)}
 #: One save at a time. The server is one process, so this also gives every new row its own number.
@@ -90,7 +90,7 @@ def to_json(rows, model, codes=None):
     fields = [(f.name, f.attname, shown(f)) for f in fields_of(model)]
     return [{'id': r.code, **{name: '' if (value := getattr(r, attname)) is None else show(value) for name, attname, show in fields}, 'savedBy': r.saved_by,
              'savedOn': stamp(r.saved_on), **({'itemCode': r.itemCode} if hasattr(r, 'itemCode') else {}),
-             **({'passwordSent': stamp(r.passwordSent) if r.passwordSent else '', 'logins': ','.join(has_login(r)), 'gstFile': r.gstFile}
+             **({'passwordSent': stamp(r.passwordSent) if r.passwordSent else '', 'logins': ','.join(has_login(r)), **{f: getattr(r, f) for f in vendor_files.DOCUMENTS}}
                 if hasattr(r, 'passwordSent') else {})} for r in rows]
 
 
@@ -424,24 +424,29 @@ class MasterView(Base):
         for right in sorted({'update' if r.get('id') else 'add' for r in rows}) or ['view']:
             need(rights, master, right)
         one_record(master, rows)
-        # The GST certificate comes with one vendor: a file, or '' to take it away
-        given, old = request.data.get('gstFile') if master == 'vendor' and len(rows) == 1 else None, ''
-        file = vendor_files.check(given) if given else None
+        # The documents come with one vendor: a file, or '' to take it away
+        given = {f: request.data[f] for f in vendor_files.DOCUMENTS if request.data.get(f) is not None} if master == 'vendor' and len(rows) == 1 else {}
+        files = {f: vendor_files.check(f, data) if data else None for f, data in given.items()}
         with ONE:
-            name = ''
+            old, new = [], {}
             try:
                 with transaction.atomic():
                     saved = save_rows(master, request.data.get('rows'), request.user)
-                    if given is not None:
+                    if files:
                         row = saved[0] if saved else MASTERS[master].objects.get(code=rows[0]['id'])
-                        old, name = row.gstFile, vendor_files.keep(row.code, *file) if file else ''
-                        row.gstFile, row.saved_by, row.saved_on = name, request.user.get_username(), timezone.now()
-                        row.save(update_fields=['gstFile', 'saved_by', 'saved_on'])
+                        for field, file in files.items():
+                            old.append(getattr(row, field))
+                            new[field] = vendor_files.keep(row.code, field, *file) if file else ''
+                            setattr(row, field, new[field])
+                        row.saved_by, row.saved_on = request.user.get_username(), timezone.now()
+                        row.save(update_fields=[*files, 'saved_by', 'saved_on'])
                         saved = [row]
             except BaseException:
-                vendor_files.remove(name)
+                for name in new.values():
+                    vendor_files.remove(name)
                 raise
-            vendor_files.remove(old)
+            for name in old:
+                vendor_files.remove(name)
         if master == 'vendor' and len(rows) == 1 and not rows[0].get('id') and 'share' in request.data:
             # The people of a new vendor get their first passwords at once. The row stays saved when the mail does not go.
             try:
@@ -467,12 +472,13 @@ class VendorPasswordView(Base):
 
 
 class VendorFileView(Base):
-    """Gives the GST certificate, only to somebody who may update the vendors."""
+    """Gives one document of a vendor, only to somebody who may update the vendors."""
 
     def get(self, request):
         need(my_rights(request.user), 'vendor', 'update')
         vendor = MASTERS['vendor'].objects.filter(code=request.GET.get('id', '')).first()
-        return Response(vendor_files.read(vendor.gstFile if vendor else ''), headers={'Cache-Control': 'no-store'})
+        field = request.GET.get('file')
+        return Response(vendor_files.read(getattr(vendor, field) if vendor and field in vendor_files.DOCUMENTS else ''), headers={'Cache-Control': 'no-store'})
 
 
 class DeleteView(Base):
@@ -483,5 +489,6 @@ class DeleteView(Base):
             with transaction.atomic():
                 gone = delete_rows(master, request.data.get('rows'), rights)
             for row in gone:
-                vendor_files.remove(getattr(row, 'gstFile', ''))
+                for field in vendor_files.DOCUMENTS:
+                    vendor_files.remove(getattr(row, field, ''))
         return Response({})

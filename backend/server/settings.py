@@ -70,7 +70,7 @@ DATABASES = {'default': dj_database_url.config(default=f'sqlite:///{BASE_DIR / "
 # Dates are stored in Indian time where the database keeps no time zone, so they read right in MySQL Workbench
 if DATABASES['default']['ENGINE'].endswith('mysql'):
     DATABASES['default']['TIME_ZONE'] = 'Asia/Kolkata'
-DATA_UPLOAD_MAX_MEMORY_SIZE = 30 * 1024 * 1024  # a certificate or the copy of a PO comes in one piece. See also SmallRequests in accounts/web.py
+DATA_UPLOAD_MAX_MEMORY_SIZE = 40 * 1024 * 1024  # the 5 documents of a vendor, 5 MB each, or the copy of a PO come in one piece. See also SmallRequests in accounts/web.py
 # Redis, when there is one (server/fast.py). On the laptop server/program.py starts it. Nothing that must stay is in there
 REDIS_URL = os.environ.get('REDIS_URL', '')
 # Open logins, counted wrong tries and lists that were read already are in Redis and in the memory of this server, so MySQL

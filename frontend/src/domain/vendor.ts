@@ -35,6 +35,12 @@ export const VENDOR_DETAILS: FieldDef[] = [
     ['ownerDob', 'Owner Date of Birth', { kind: 'date' }], ['ownerAddress', 'Owner Address'],
   ]),
 ]
+/** The files of a vendor. The server has the same list (backend/masters/vendor_files.py). */
+export const DOCUMENTS = [
+  ['gstFile', 'GST Certificate'], ['msmeFile', 'MSME Certificate'], ['panFile', 'PAN Card'], ['photoFile', 'Photo'], ['bankFile', 'Bank Document (cancelled cheque or passbook)'],
+] as const
+export type DocumentKey = (typeof DOCUMENTS)[number][0]
+
 const field = (key: string) => VENDOR_DETAILS.find(f => f.key === key)!
 
 /** The rules between the fields. */

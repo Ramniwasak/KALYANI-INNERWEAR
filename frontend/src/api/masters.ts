@@ -2,6 +2,7 @@ import { SHEETS } from '../navigation/modules'
 import { changedIds } from '../domain/history'
 import { masterDef } from '../domain/masters'
 import type { Row, State } from '../domain/types'
+import type { DocumentKey } from '../domain/vendor'
 import { api, ApiError, type Same } from '../login/server'
 import { sampleState } from '../sample/sample'
 import { onStale } from './live'
@@ -11,7 +12,7 @@ import { browserState, onForget, saved, setMasters } from './store'
 type Masters = State['masters']
 
 /** The server these screens need: LEVEL in backend/masters/views.py. An older one would drop the new fields without a word. */
-const LEVEL = 22
+const LEVEL = 23
 
 let current: Masters | undefined
 /** Stands for `current` as the server sent it. Blank after a save here, because then the two are not the same any more. */
@@ -40,7 +41,7 @@ export interface Mail { problem?: string; people?: { key: string; who: string; n
 
 /** Saves all rows or none, and gives them back as they are in the database. */
 export const saveRows = async (master: string, rows: Record<string, string>[]): Promise<Row[]> => (await saveAndMail(master, rows)).rows
-export const saveAndMail = async (master: string, rows: Record<string, string>[], more: { share?: string[]; gstFile?: string } = {}) => {
+export const saveAndMail = async (master: string, rows: Record<string, string>[], more: { share?: string[] } & Partial<Record<DocumentKey, string>> = {}) => {
   const answer = keep(master, await api<{ rows: Row[]; mail?: Mail }>(`masters/${master}`, 'POST', { rows, ...more }))
   // Items follow a category or sub category that moved or got another name. It is saved already, so a problem here is none.
   if (rows.some(r => r.id) && ['category', 'subCategory'].includes(master)) await loadMasters().catch(() => {})
@@ -49,9 +50,9 @@ export const saveAndMail = async (master: string, rows: Record<string, string>[]
 /** The server makes a new password for each of these people of a vendor and mails it. */
 export const sendPassword = async (id: string, share: string[]) => keep('vendor', await api<{ rows: Row[]; mail?: Mail }>('masters/vendor/password', 'POST', { id, share }))
 
-/** The GST certificate of a vendor, as an address that the browser can open. */
-export const gstFile = async (id: string): Promise<string> => {
-  const { type, data } = await api<{ type: string; data: string }>(`masters/vendor/gst?id=${encodeURIComponent(id)}`)
+/** One document of a vendor, as an address that the browser can open. */
+export const vendorFile = async (id: string, file: DocumentKey): Promise<string> => {
+  const { type, data } = await api<{ type: string; data: string }>(`masters/vendor/file?file=${file}&id=${encodeURIComponent(id)}`)
   return URL.createObjectURL(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type }))
 }
 
