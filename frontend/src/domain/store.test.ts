@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { add, availableAs, byItem, cameOf, fillCheck, joinPicks, lastSaved, pendingOf, qcStatus, takeFrom, type Check, type Roll } from './store'
+import { add, availableAs, boughtIn, byItem, cameOf, fillCheck, joinPicks, lastSaved, pendingOf, placeAs, qcStatus, takeFrom, type Check, type Roll } from './store'
 
 const roll = (id: string, available: string, date = '2027-01-01', item = 'i1') => ({ id, item, available, date, name: 'Net', colour: 'Red', unit: 'KG', kind: '', qc: '0', hold: '0', rejected: '0' }) as Roll
 
@@ -21,6 +21,9 @@ describe('store', () => {
     expect(takeFrom(rolls, 'i1', 100, false, 'MTR', [{ stock: 'R1', qty: '100', unit: 'KG' }]).picks).toEqual([{ stock: 'R2', qty: '100', unit: 'MTR' }])
     expect(joinPicks([{ stock: 'R1', qty: '50', unit: 'KG' }], [{ stock: 'R1', qty: '10', unit: 'MTR' }], rolls)).toEqual([{ stock: 'R1', qty: '174.042', unit: 'MTR' }])
     expect(availableAs({ ...rolls[1], available: '92.812', received: '92.812', originalQty: '300', originalUnit: 'MTR' }, 'MTR')).toBe('300')
+    const part = { ...rolls[1], qc: '0', hold: '0', rejected: '3.094', available: '27.843', received: '30.937', originalQty: '100', originalUnit: 'MTR' }
+    expect([placeAs(part, 'available', 'MTR'), placeAs(part, 'rejected', 'MTR'), boughtIn(part), boughtIn(rolls[0])]).toEqual(['90', '10', 'MTR', 'KG'])
+    expect(byItem([rolls[0], part])[0].bought).toEqual({ KG: { qc: 0, available: 100, hold: 0, rejected: 0 }, MTR: { qc: 0, available: 90, hold: 0, rejected: 10 } })
     expect(byItem(rolls)[0].in).toEqual({ KG: 200, MTR: 651.319, YD: 712.292 })
   })
   it('works out the accepted quantity from what is rejected and held', () => {

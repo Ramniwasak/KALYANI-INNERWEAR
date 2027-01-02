@@ -65,13 +65,14 @@ class Work:
         `whole` is the same as `left` in the unit in which it was typed before, when that is known: then that is what is shown."""
         unit, qty = self.units.asked(stock.item, x.get('unit')), quantity(x.get('qty'), blank=True)
         shown = self.units.change(left, stock.item.unit_id, unit, measures(stock))
-        if whole and whole[1] == unit:
+        exact = whole and whole[1] == unit
+        if exact:
             shown = whole[0]
-        if qty > shown:
+        if qty > shown and (exact or self.units.change(qty, unit, stock.item.unit_id, measures(stock)) != left):  # 90 MTR can be the same KG as 89.998
             raise Refused(f'{stock.code}: only {plain(shown)} {unit} {says}')
         if not qty:
             return qty, qty, unit
-        base = left if qty == shown else min(left, self.units.change(qty, unit, stock.item.unit_id, measures(stock)))
+        base = left if qty >= shown else min(left, self.units.change(qty, unit, stock.item.unit_id, measures(stock)))
         if not base:
             raise Refused(f'{stock.code}: {plain(qty)} {unit} is too little')
         return base, qty, unit

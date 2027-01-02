@@ -10,14 +10,14 @@ import { Btn, Facts, Field, Form, FormView, LoadError, Num, Page, ScanBox, Secti
 import { RecordWait } from '../../components/wait'
 import { today } from '../../domain/actions'
 import { qtyByUnit } from '../../domain/po'
-import { availableAs, byItem, itemName, joinPicks, showQty, takeFrom, type Issue, type IssueLists, type Pick, type Roll, type ScanLine } from '../../domain/store'
+import { availableAs, boughtIn, byItem, itemName, joinPicks, showQty, takeFrom, type Issue, type IssueLists, type Pick, type Roll, type ScanLine } from '../../domain/store'
 import { inUnit, unitName, type Kind, type Measured } from '../../domain/units'
 import { Documents } from '../chat/documents'
 import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, showWhen, Trail, useFormKey, useStorePage, type Act } from './common'
 import { Also, UnitPick } from './units'
 
-/** The Issue Unit of the item. Without GSM and width a roll in KG stays in KG. */
-const first = (i: Measured & { issueUnit: Kind | '' }): Kind | '' => (i.issueUnit && inUnit(i, '1', i.kind, i.issueUnit) ? i.issueUnit : i.kind)
+/** The Issue Unit of the item, or else the unit it was bought in. Without GSM and width a roll in KG stays in KG. */
+const first = (i: Measured & { issueUnit: Kind | '' }, bought: Kind | ''): Kind | '' => (i.issueUnit && inUnit(i, '1', i.kind, i.issueUnit) ? i.issueUnit : bought)
 const goesTo = (i: Issue) => i.vendor || i.to
 
 export const MaterialIssue = () => {
@@ -65,11 +65,13 @@ const IssueForm = ({ lists, act, busy, onClose, onDone }: { lists: IssueLists; a
   const p = (key: keyof typeof v) => ({ value: v[key], onChange: (x: string) => setV(old => ({ ...old, [key]: x })) })
   const items = useMemo(() => byItem(lists.rolls), [lists.rolls]), rolls = useMemo(() => new Map(lists.rolls.map(r => [r.id, r])), [lists.rolls])
   const chosen = items.find(i => i.item === item), newest = lists.newestFirst.includes(item)
+  /** All rolls bought in one unit: that one. */
+  const boughtOf = (x: Measured & { item: string }) => { const all = new Set(lists.rolls.filter(r => r.item === x.item).map(boughtIn)); return all.size === 1 ? [...all][0] : x.kind }
   const scan = (text: string) => {
     const roll = rolls.get(text.trim().toUpperCase())
     if (!roll) return say(`${text.trim()} is not in the available stock`, true)
     if (picks.some(x => x.stock === roll.id)) return say(`${roll.id} is in the list already`, true)
-    setPicks([...picks, { stock: roll.id, qty: availableAs(roll, first(roll)), unit: first(roll) }])
+    setPicks([...picks, { stock: roll.id, qty: availableAs(roll, first(roll, boughtIn(roll))), unit: first(roll, boughtIn(roll)) }])
   }
   const take = () => {
     if (!chosen || !(Number(qty) > 0)) return say('Choose the item and type the quantity', true)
@@ -94,7 +96,7 @@ const IssueForm = ({ lists, act, busy, onClose, onDone }: { lists: IssueLists; a
       <Section title="Choose the material"><div className="issue-pick">
         <ScanBox label="Scan or type a roll" hint="F0101270001" onScan={scan} />
         <div className="by-item"><b>Or take a quantity of an item</b>
-          <Field label="Item" hint={chosen && `Available ${showQty(chosen.available)} ${chosen.unit}${(['KG', 'MTR', 'YD'] as const).filter(k => chosen.kind && k !== chosen.kind && chosen.in[k] !== null).map(k => ` = ${showQty(chosen.in[k]!)} ${k}`).join('')} in ${chosen.rolls} rolls. The ${newest ? 'newest' : 'oldest'} is taken first.`}>{id => <Autocomplete id={id} size="small" options={items} value={chosen ?? null} onChange={(_, x) => { setItem(x?.item ?? ''); setUnit(x ? first(x) : '') }} getOptionLabel={itemName} getOptionKey={x => x.item} isOptionEqualToValue={(a, b) => a.item === b.item} noOptionsText="Nothing is available"
+          <Field label="Item" hint={chosen && `Available ${showQty(chosen.available)} ${chosen.unit}${(['KG', 'MTR', 'YD'] as const).filter(k => chosen.kind && k !== chosen.kind && chosen.in[k] !== null).map(k => ` = ${showQty(chosen.in[k]!)} ${k}`).join('')} in ${chosen.rolls} rolls. The ${newest ? 'newest' : 'oldest'} is taken first.`}>{id => <Autocomplete id={id} size="small" options={items} value={chosen ?? null} onChange={(_, x) => { setItem(x?.item ?? ''); setUnit(x ? first(x, boughtOf(x)) : '') }} getOptionLabel={itemName} getOptionKey={x => x.item} isOptionEqualToValue={(a, b) => a.item === b.item} noOptionsText="Nothing is available"
             renderOption={({ key, ...x }, o) => <li key={key} {...x}><span>{itemName(o)}<small>{o.item}, {showQty(o.available)} {o.unit}</small></span></li>} renderInput={x => <TextField {...x} />} />}</Field>
           <div className="qty-add"><Num label="Qty" unit={chosen?.kind ? undefined : chosen?.unit} value={qty} onChange={setQty} />{chosen?.kind && <UnitPick i={chosen} value={unit} onChange={setUnit} label="Unit of the quantity" />}<Btn icon={<Plus size={16} />} onClick={take}>Add</Btn></div>
         </div>
@@ -102,7 +104,7 @@ const IssueForm = ({ lists, act, busy, onClose, onDone }: { lists: IssueLists; a
       <Form submit="Issue" busy={busy} onSubmit={save}>
         {picks.length > 0 && <div className="po-lines"><table>
           <thead><tr><th>Roll ID</th><th>Item</th><th>Place</th><th className="num">Available</th><th className="num">Qty to give</th><th>Unit</th><th><span className="sr">Remove</span></th></tr></thead>
-          <tbody>{picks.map(x => { const r = rolls.get(x.stock); return <tr key={x.stock}><td><b>{x.stock}</b></td><td className="po-article" data-label="Item">{r && <ItemCell i={r} />}</td><td data-label="Place">{[r?.binName, r?.warehouse].filter(Boolean).join(', ')}</td><td className="num" data-label="Available">{r ? <><Qty n={r.available} unit={r.unit} />{r.kind && <small>{r.gsm && r.width ? `GSM ${r.gsm}, ${r.width} IN` : 'No GSM or width'}</small>}</> : 'Gone'}</td>
+          <tbody>{picks.map(x => { const r = rolls.get(x.stock); return <tr key={x.stock}><td><b>{x.stock}</b></td><td className="po-article" data-label="Item">{r && <ItemCell i={r} />}</td><td data-label="Place">{[r?.binName, r?.warehouse].filter(Boolean).join(', ')}</td><td className="num" data-label="Available">{r ? <><Qty n={availableAs(r, boughtIn(r))} unit={unitName(r, boughtIn(r)) || r.unit} />{r.kind && <small>{r.gsm && r.width ? `GSM ${r.gsm}, ${r.width} IN` : 'No GSM or width'}</small>}</> : 'Gone'}</td>
             <td data-label="Qty to give"><OutlinedInput size="small" fullWidth type="number" error={!r || Number(x.qty) > Number(availableOf(r, x))} value={x.qty} onChange={e => setPicks(picks.map(y => (y.stock === x.stock ? { ...y, qty: e.target.value } : y)))} slotProps={{ input: { 'aria-label': `Qty, ${x.stock}`, inputMode: 'decimal', min: 0, step: 'any' } }} />{r && <Also i={r} qty={x.qty} unit={x.unit} />}</td>
             {r?.kind ? <td data-label="Unit"><UnitPick i={r} value={x.unit} onChange={to => turn(r, x, to)} label={`Unit, ${x.stock}`} /></td> : <td className="po-unit">{r?.unit}</td>}
             <td className="po-remove"><IconButton aria-label={`Remove ${x.stock}`} onClick={() => setPicks(picks.filter(y => y.stock !== x.stock))}><Trash2 size={16} /></IconButton></td></tr> })}</tbody>

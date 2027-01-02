@@ -183,6 +183,7 @@ KG, MTR and YD of fabric go into each other, roll by roll, with the GSM and the 
 - `stock` and `stock_ledger` stay in the unit of the item. What a person typed stands beside it: `entered_qty`, `entered_unit`, and in the ledger the GSM and width it was turned with.
 - PO, gate entry, MR, QC quantities and debit notes stay in the unit of the PO line, so a conversion never changes received, pending or an amount.
 - A roll takes GSM and width from the Item Master at the MR. The approval of its first QC puts the actual ones in and corrects the stock (`measure` in `quality.py`); undo takes that back. After that they stay, also when the item changes.
+- The Stock page shows a roll in the unit it was bought in (`placeAs`, `boughtIn` in `frontend/src/domain/store.ts`) and beside it in the unit chosen in the head of the column. Only the tables count in the unit of the item.
 - Rounded once, at the end, to 3 digits. Who types all that is shown takes exactly what is left (`Work.typed`), so no roll ends with a rest of 0.001.
 - A vendor price keeps the unit it was given for (`vendor_prices.unit`).
 - No factor between KG and length is saved or guessed. Without GSM and width the software refuses.

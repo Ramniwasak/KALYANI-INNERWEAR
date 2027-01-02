@@ -54,7 +54,7 @@ class UnitFlowTests(StoreCase):
         self.assertEqual(self.rolls(), [['0', '84.531', '0', '0']])
         line = self.row('issue', 'issues', mi)['lines'][0]
         self.assertEqual([line[k] for k in ('qty', 'unit', 'stockQty', 'left', 'stockLeft')], ['50', 'MTR', '15.469', '50', '15.469'])
-        self.no('only 298.813 YD is available', 'issue/save', **CUT, lines=[{'stock': roll['id'], 'qty': '298.814', 'unit': 'YD'}])
+        self.no('only 298.813 YD is available', 'issue/save', **CUT, lines=[{'stock': roll['id'], 'qty': '298.9', 'unit': 'YD'}])
         self.do('issue/save', **OUT, lines=[{'stock': roll['id'], 'qty': '298.813', 'unit': 'YD'}])
         self.assertEqual(self.rolls(), [['0', '0', '0', '0']])
         moved = self.send(f'store/roll?id={roll["id"]}')[1]['rows'][-1]
@@ -80,6 +80,13 @@ class UnitFlowTests(StoreCase):
         self.no('only 300 MTR is available', 'issue/save', **OUT, lines=[{'stock': self.stock(), 'qty': '300.001', 'unit': 'MTR'}])
         self.do('issue/save', **OUT, lines=[{'stock': self.stock(), 'qty': '300', 'unit': 'MTR'}])
         self.assertEqual(self.rolls(), [['0', '0', '0', '0']])
+        self.buy('MTR')
+        self.came('100')
+        self.measure(('90', '10', '', '210', '58'))  # 27.843 KG is 89.998 MTR, and so are 90
+        part = Stock.objects.order_by('-code').first().code
+        self.no('is available', 'issue/save', **OUT, lines=[{'stock': part, 'qty': '90.01', 'unit': 'MTR'}])
+        self.do('issue/save', **OUT, lines=[{'stock': part, 'qty': '90', 'unit': 'MTR'}])
+        self.assertEqual(self.rolls()[1][:2], ['0', '0'])
         self.po = self.approved()
         for gsm, width in (('92.5', '44.25'), ('210', '58'), ('333', '71.5')):
             for unit in units.KINDS:

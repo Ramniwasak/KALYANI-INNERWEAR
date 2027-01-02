@@ -1,5 +1,5 @@
 import { withColour } from './po'
-import { inUnit, kindOf, type Kind, type Measured } from './units'
+import { inUnit, kindOf, unitName, type Kind, type Measured } from './units'
 
 /** The store: gate entry, MR, QC, stock, issue and return. The server works out every quantity; this only helps to type and to read. */
 /** `unit` is the one of the quantity beside it, `stockUnit` the one the stock is counted in, and `kind` says what that is for fabric. */
@@ -91,8 +91,19 @@ export const joinPicks = (old: Pick[], more: Pick[], rolls: Roll[]): Pick[] => {
   return [...out.values()]
 }
 
-/** What is available of a roll in this unit. A roll that is still whole is shown as it was bought: 300 MTR, not 300.001 by way of KG. */
-export const availableAs = (r: Roll, unit: Kind | ''): string => (r.available === r.received && unit && kindOf(r, r.originalUnit) === unit ? r.originalQty : inUnit(r, r.available, r.kind, unit))
+export type Place = 'qc' | 'available' | 'hold' | 'rejected'
+/** What a roll has in this place, in this unit. Stock in KG cannot hold every metre exactly: when 90 MTR and 89.998 MTR are the
+ * same KG, it is 90. */
+export const placeAs = (r: Roll, place: Place, unit: Kind | ''): string => {
+  const now = r[place], is = inUnit(r, now, r.kind, unit)
+  if (!unit || unit === r.kind || !Number(is)) return is
+  if (now === r.received && kindOf(r, r.originalUnit) === unit) return r.originalQty
+  for (const digits of [0, 1, 2]) { const n = String(Number(Number(is).toFixed(digits))); if (inUnit(r, n, unit, r.kind) === now) return n }
+  return is
+}
+export const availableAs = (r: Roll, unit: Kind | ''): string => placeAs(r, 'available', unit)
+/** The unit a roll was bought in. Blank for what has one unit only. */
+export const boughtIn = (r: Roll): Kind | '' => { const k = r.kind && kindOf(r, r.originalUnit); return k && inUnit(r, '1', r.kind, k) ? k : r.kind }
 /** What is available of a roll in KG, MTR and YD. Blank for other material, and without GSM and width. */
 export const availableIn = (r: Roll): Record<Kind, number | null> => {
   const of = (k: Kind) => { const n = r.kind && availableAs(r, k); return n ? Number(n) : null }
@@ -100,14 +111,18 @@ export const availableIn = (r: Roll): Record<Kind, number | null> => {
 }
 export interface ItemStock extends ItemInfo { rolls: number; qc: number; available: number; hold: number; rejected: number
   /** What is available, roll by roll with the GSM and width of each. Blank when a roll has none. */
-  in: Record<Kind, number | null> }
+  in: Record<Kind, number | null>
+  /** What is in each place, in the unit the rolls were bought in. Two units when some were bought in MTR and some in KG. */
+  bought: Record<string, Record<Place, number>> }
 export const byItem = (rolls: Roll[]): ItemStock[] => {
   const out = new Map<string, ItemStock>()
   for (const r of rolls) {
     const { item, name, colour, technicalName, itemType, category, unit, gsm, width, kind, stockUnit, issueUnit } = r, here = availableIn(r)
-    const o = out.get(item) ?? { item, name, colour, technicalName, itemType, category, unit, gsm, width, kind, stockUnit, issueUnit, rolls: 0, qc: 0, available: 0, hold: 0, rejected: 0, in: { KG: 0, MTR: 0, YD: 0 } }
+    const o = out.get(item) ?? { item, name, colour, technicalName, itemType, category, unit, gsm, width, kind, stockUnit, issueUnit, rolls: 0, qc: 0, available: 0, hold: 0, rejected: 0, in: { KG: 0, MTR: 0, YD: 0 }, bought: {} }
+    const k = boughtIn(r), was = unitName(r, k) || unit, b = o.bought[was] ?? { qc: 0, available: 0, hold: 0, rejected: 0 }, plus = (p: Place) => add([b[p], placeAs(r, p, k)])
     const both = (k: Kind) => (o.in[k] === null || here[k] === null ? null : add([o.in[k], here[k]]))
-    out.set(item, { ...o, rolls: o.rolls + 1, qc: add([o.qc, r.qc]), available: add([o.available, r.available]), hold: add([o.hold, r.hold]), rejected: add([o.rejected, r.rejected]), in: { KG: both('KG'), MTR: both('MTR'), YD: both('YD') } })
+    out.set(item, { ...o, rolls: o.rolls + 1, qc: add([o.qc, r.qc]), available: add([o.available, r.available]), hold: add([o.hold, r.hold]), rejected: add([o.rejected, r.rejected]), in: { KG: both('KG'), MTR: both('MTR'), YD: both('YD') },
+      bought: { ...o.bought, [was]: { qc: plus('qc'), available: plus('available'), hold: plus('hold'), rejected: plus('rejected') } } })
   }
   return [...out.values()].sort((a, b) => itemName(a).localeCompare(itemName(b), 'en', { numeric: true }))
 }
