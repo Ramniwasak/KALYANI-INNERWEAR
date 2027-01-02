@@ -3,14 +3,14 @@ import { useLive } from '../../api/live'
 import { say } from '../../api/store'
 import { Btn, Empty, Form, LoadError, Num, PopUp, Refresh, showDate, showNum, Status, Text } from '../../components/kit'
 import { OrdersWait } from '../../components/wait'
-import { balanceOf, inParts, showMoney, withColour, type VendorStatus } from '../../domain/po'
+import { balanceOf, datesOf, inParts, showMoney, withColour, type VendorStatus } from '../../domain/po'
 import { api, why, type Vendor } from '../../login/server'
 import { PoChatBtn } from '../chat/ChatPanel'
 import { Documents } from '../chat/documents'
 
 /** The orders of the vendor who is logged in (backend/purchase/vendor.py). */
-interface Line { line: number; itemName: string; colour: string; technicalName: string; gsm: string; width: string; unit: string; remarks: string; qty: string; dispatched: string; rate: string; gst: string; amount: string }
-interface MyOrder { id: string; date: string; delivery: string; remarks: string; terms: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusBy: string; vendorStatusOn: string; savedOn: string; subTotal: string; gstAmt: string; freight: string; netTotal: string; lines: Line[] }
+interface Line { line: number; itemName: string; colour: string; technicalName: string; gsm: string; width: string; unit: string; remarks: string; delivery: string; qty: string; dispatched: string; rate: string; gst: string; amount: string }
+interface MyOrder { id: string; date: string; remarks: string; terms: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusBy: string; vendorStatusOn: string; savedOn: string; subTotal: string; gstAmt: string; freight: string; netTotal: string; lines: Line[] }
 
 const STEPS: VendorStatus[] = ['Accept', 'Process', 'Done', 'Dispatch']
 const GROUPS: { name: string; about: string; has: (o: MyOrder) => boolean }[] = [
@@ -21,10 +21,14 @@ const GROUPS: { name: string; about: string; has: (o: MyOrder) => boolean }[] = 
 ]
 const num = (text: string) => Number(text).toLocaleString('en-IN', { maximumFractionDigits: 3 })
 const num4 = (text: string) => Number(text).toLocaleString('en-IN', { maximumFractionDigits: 4 })
+/** The items that are still to send, or all when nothing is left. */
+const openLines = (o: MyOrder) => { const left = o.lines.filter(l => balanceOf(l) !== '0'); return left.length ? left : o.lines }
+/** Of the item that is late the most. */
 const lateDays = (o: MyOrder) => {
-  if (!o.delivery || o.vendorStatus === 'Dispatch' || o.vendorStatus === 'Reject') return 0
+  const [first] = datesOf(openLines(o))
+  if (!first || o.vendorStatus === 'Dispatch' || o.vendorStatus === 'Reject') return 0
   const today = new Date().toLocaleDateString('sv-SE')
-  return Math.max(0, Math.round((Date.parse(today) - Date.parse(o.delivery)) / 86_400_000))
+  return Math.max(0, Math.round((Date.parse(today) - Date.parse(first)) / 86_400_000))
 }
 
 export const VendorOrders = ({ vendor }: { vendor: Vendor }) => {
@@ -56,7 +60,7 @@ const Card = ({ o, step }: { o: MyOrder; step: (o: MyOrder, what: string, text: 
   const [note, setNote] = useState('')
   const [qty, setQty] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(false)
-  const at = STEPS.indexOf(o.vendorStatus), part = inParts(o.lines), late = lateDays(o)
+  const at = STEPS.indexOf(o.vendorStatus), part = inParts(o.lines), late = lateDays(o), days = datesOf(openLines(o))
   const go = async (what: string, text: string, more?: object) => {
     setBusy(true)
     if (await step(o, what, text, more)) setForm(undefined)
@@ -65,14 +69,14 @@ const Card = ({ o, step }: { o: MyOrder; step: (o: MyOrder, what: string, text: 
   const left = o.lines.filter(l => balanceOf(l) !== '0')
   return (
     <article className="vendor-card">
-      <header><div><h3>{o.id}</h3><p>Order of {showDate(o.date)}</p></div>{o.delivery && <p className="due">Delivery <b>{showDate(o.delivery)}</b>{late > 0 && <span className="bad-text"> {late} {late === 1 ? 'day' : 'days'} late</span>}</p>}</header>
+      <header><div><h3>{o.id}</h3><p>Order of {showDate(o.date)}</p></div>{days.length > 0 && <p className="due">{days.length > 1 ? 'First delivery' : 'Delivery'} <b>{showDate(days[0])}</b>{late > 0 && <span className="bad-text"> {late} {late === 1 ? 'day' : 'days'} late</span>}</p>}</header>
       {o.vendorStatus === 'Reject' ? <p><Status tone="bad">Rejected</Status> {o.vendorNote}</p>
         : <ol className="track">{STEPS.map((name, i) => <li key={name} className={i <= at ? 'done' : ''} aria-current={i === at ? 'step' : undefined}>{name}{name === 'Dispatch' && part && ' (part)'}</li>)}</ol>}
       {o.vendorStatusBy && <p className="hint">Last change by {o.vendorStatusBy}, {new Date(o.vendorStatusOn).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
       <div className="table-wrap"><table>
         <thead><tr><th>Item</th><th className="num">Order</th><th className="num">Price</th><th className="num">Amount</th>{at >= 0 && <><th className="num">Sent</th><th className="num">Balance</th></>}</tr></thead>
         <tbody>{o.lines.map(l => <tr key={l.line}>
-          <td data-label="Item"><div><b>{withColour(l.itemName, l.colour)}</b><small className="wrap">{[l.technicalName, l.gsm && `GSM ${l.gsm}`, l.width && `Width ${l.width}`, l.remarks].filter(Boolean).join(', ')}</small></div></td>
+          <td data-label="Item"><div><b>{withColour(l.itemName, l.colour)}</b><small className="wrap">{[l.technicalName, l.gsm && `GSM ${l.gsm}`, l.width && `Width ${l.width}`, l.remarks].filter(Boolean).join(', ')}</small>{l.delivery && <small>Delivery {showDate(l.delivery)}</small>}</div></td>
           <td data-label="Order" className="num">{num(l.qty)} {l.unit}</td><td data-label="Price" className="num">₹ {num4(l.rate)}</td><td data-label="Amount" className="num">₹ {showMoney(l.amount)}</td>
           {at >= 0 && <><td data-label="Sent" className="num">{num(l.dispatched)} {l.unit}</td><td data-label="Balance" className="num">{num(balanceOf(l))} {l.unit}</td></>}
         </tr>)}</tbody>

@@ -22,7 +22,7 @@ class PurchaseOrder(models.Model):
     code = models.CharField(max_length=20, primary_key=True, db_column='order_no')
     date = models.DateField(db_column='order_date')
     vendor = link(Vendor, db_column='party_name')
-    delivery = models.DateField(null=True, db_column='delivery_date')
+    delivery = models.DateField(null=True, db_column='delivery_date')  # for every item that has no date of its own
     remarks = text('po_remarks', 1000)
     terms = text('terms_conditions', 4000)
     totalQty = number('total_qty', 3)
@@ -71,8 +71,13 @@ class PurchaseOrderItem(models.Model):
     amount = number('amount', 2)
     remarks = text('item_remarks', 1000)
     dispatched = models.DecimalField(max_digits=18, decimal_places=3, default=0, db_column='vendor_dispatched_qty')  # all parts together
+    delivery = models.DateField(null=True, db_column='delivery_date')  # blank in a PO from before version 49: see due()
 
     SHOWN_BY = 'order_id'
+
+    def due(self, order):
+        """When this item has to come. Older POs have one date for all items."""
+        return self.delivery or order.delivery
 
     class Meta:
         db_table = 'purchase_order_items'

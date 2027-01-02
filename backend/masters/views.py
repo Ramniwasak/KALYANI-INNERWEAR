@@ -24,7 +24,7 @@ from . import articles, levels, vendor_details, vendor_files
 from .models import CHOICES, MASTERS, SIZES
 
 #: Goes up when the screens need something new here. LEVEL in frontend/src/api/masters.ts is the one they ask for.
-LEVEL = 23
+LEVEL = 24
 LABELS = {
     'technicalName': 'Technical Name', 'refCode': 'Ref Code', 'hsnCode': 'HSN Code', 'subCategory1': 'Sub Category',
     'itemType': 'Item Type', 'gsm': 'GSM',

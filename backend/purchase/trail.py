@@ -19,7 +19,7 @@ def picture(order):
     """What a person would want to know about a change."""
     head = {'Party Name': order.vendor_id, 'Order Date': order.date.isoformat(), 'Delivery Date': order.delivery.isoformat() if order.delivery else '', 'Freight': plain(order.freight),
             'Net Total': plain(order.netTotal), 'Po Remarks': order.remarks, 'Terms': order.terms}
-    lines = {f'Line {x.line}': f'{x.itemName}{x.colour and ", " + x.colour} {plain(x.qty)} {x.unit} at {plain(x.rate)}, GST {plain(x.gst)}%{x.article and ", for " + x.article}{x.remarks and ", " + x.remarks}'
+    lines = {f'Line {x.line}': f'{x.itemName}{x.colour and ", " + x.colour} {plain(x.qty)} {x.unit} at {plain(x.rate)}, GST {plain(x.gst)}%{x.article and ", for " + x.article}{x.remarks and ", " + x.remarks}{f", delivery {x.due(order)}" if x.due(order) else ""}'
              for x in order.lines.order_by('line')}
     return head | lines
 

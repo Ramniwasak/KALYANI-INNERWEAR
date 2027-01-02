@@ -4,8 +4,8 @@ import { Link } from 'react-router-dom'
 import { lastCount, useKeepCount, useLive } from '../../api/live'
 import { say } from '../../api/store'
 import { DataTable } from '../../components/DataTable'
-import { Btn, FormView, LoadError, Page, plural, PopUp, RowBtn, showNum, Status, Steps, useParam, type StepDef } from '../../components/kit'
-import { balanceOf, inParts, qtyByUnit, showMoney, withColour, type Po, type PoLists, type PoStatus, type VendorStatus } from '../../domain/po'
+import { Btn, FormView, LoadError, Page, plural, PopUp, RowBtn, showDate, showNum, Status, Steps, useParam, type StepDef } from '../../components/kit'
+import { balanceOf, datesOf, inParts, qtyByUnit, showMoney, withColour, type Po, type PoLists, type PoStatus, type VendorStatus } from '../../domain/po'
 import { cameOf, pendingOf, showQty } from '../../domain/store'
 import { usePerson } from '../../login/Gate'
 import { api, why } from '../../login/server'
@@ -84,7 +84,7 @@ export const PurchaseOrders = () => {
           { label: 'Item Type', filter: true, val: o => [...new Set(o.lines.map(l => l.itemType))].filter(Boolean).join(', ') },
           { label: 'Material', filter: true, order: ['Not received', 'Part received', 'Received'], val: o => (atVendor(o) ? cameOf(o.lines) : ''), cell: o => (atVendor(o) ? <Status tone={CAME_TONE[cameOf(o.lines)]}>{cameOf(o.lines)}</Status> : null) },
           { label: 'Total Qty', num: true, val: o => qtyByUnit(o.lines) }, { label: 'Net Total', num: true, val: o => Number(o.netTotal), cell: o => showMoney(o.netTotal) },
-          { label: 'Delivery Date', val: o => o.delivery },
+          { label: 'Delivery Date', val: o => datesOf(o.lines)[0] ?? '', cell: o => { const days = datesOf(o.lines); return days.length > 0 && <>{showDate(days[0])}{days.length > 1 && <small>to {showDate(days[days.length - 1])}</small>}</> } },
           { label: 'Vendor status', filter: true, val: vendorText, cell: o => (vendorText(o) ? <Status tone={VENDOR_TONE[o.vendorStatus]}>{vendorText(o)}</Status> : null) },
           { label: 'User Name', filter: true, val: o => o.madeBy },
         ]} />}

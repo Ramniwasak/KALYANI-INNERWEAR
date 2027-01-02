@@ -8,11 +8,11 @@ import { load } from '../../api/live'
 import { say, saved } from '../../api/store'
 import { Field, Form, FormView, Num, Section, Select, Text } from '../../components/kit'
 import { today } from '../../domain/actions'
-import { amountOf, startRate, qtyByUnit, showPaisa, totalsOf, withColour, type Po, type PoItem, type PoLists, type TypedLine } from '../../domain/po'
+import { amountOf, oneDate, startRate, qtyByUnit, showPaisa, totalsOf, withColour, type Po, type PoItem, type PoLists, type TypedLine } from '../../domain/po'
 import { api, why } from '../../login/server'
 import { useFormKey } from '../store/common'
 
-const blank = (): TypedLine => ({ key: Math.random(), item: '', article: '', qty: '', rate: '', gst: '', remarks: '' })
+const blank = (): TypedLine => ({ key: Math.random(), item: '', article: '', qty: '', rate: '', gst: '', remarks: '', delivery: '' })
 const isBlank = (l: TypedLine) => !l.item && !l.article && !l.qty && !l.rate && !l.remarks
 /** There is always one empty line at the end to type in. */
 const withEnd = (lines: TypedLine[]) => (lines.length && isBlank(lines[lines.length - 1]) ? lines : [...lines, blank()])
@@ -24,8 +24,8 @@ const detail = (i: PoItem) => [i.id, i.technicalName, i.itemType, i.category, i.
 
 /** Makes a new PO, or changes one that still needs approval. */
 export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; orders: Po[]; lists: PoLists; onClose: () => void; onDone: (o: Po) => void }) => {
-  const [v, setV] = useState({ date: order?.date ?? today(), vendor: order?.vendor ?? '', delivery: order?.delivery ?? '', remarks: order?.remarks ?? '', terms: order?.terms ?? '', freight: order && Number(order.freight) ? order.freight : '' })
-  const [lines, setLines] = useState<TypedLine[]>(() => withEnd((order?.lines ?? []).map(l => ({ key: Math.random(), item: l.item, article: l.article, qty: l.qty, rate: l.rate, gst: l.gst, remarks: l.remarks }))))
+  const [v, setV] = useState({ date: order?.date ?? today(), vendor: order?.vendor ?? '', delivery: oneDate(order?.lines ?? []), remarks: order?.remarks ?? '', terms: order?.terms ?? '', freight: order && Number(order.freight) ? order.freight : '' })
+  const [lines, setLines] = useState<TypedLine[]>(() => withEnd((order?.lines ?? []).map(l => ({ key: Math.random(), item: l.item, article: l.article, qty: l.qty, rate: l.rate, gst: l.gst, remarks: l.remarks, delivery: l.delivery }))))
   const [busy, setBusy] = useState(false)
   const form = useFormKey() // when the answer gets lost on the way and Save is pressed again, the PO is not made twice
   const p = (key: keyof typeof v) => ({ value: v[key], onChange: (x: string) => setV(old => ({ ...old, [key]: x })) })
@@ -34,7 +34,12 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
   const earlier = useMemo(() => [...new Set(orders.map(o => o.terms).filter(Boolean))].slice(0, 20), [orders])
   const change = (key: number, patch: Partial<TypedLine>) => setLines(ls => withEnd(ls.map(l => (l.key === key ? { ...l, ...patch } : l))))
   const rateOf = (vendor: string, item: string) => startRate(lists.prices, orders, vendor, item)
-  const pickItem = (l: TypedLine, i: PoItem | null) => change(l.key, i ? { item: i.id, gst: i.gst, rate: rateOf(v.vendor, i.id) } : { item: '', gst: '', rate: '' })
+  const pickItem = (l: TypedLine, i: PoItem | null) => change(l.key, i ? { item: i.id, gst: i.gst, rate: rateOf(v.vendor, i.id), delivery: l.delivery || v.delivery } : { item: '', gst: '', rate: '', delivery: '' })
+  /** Items that had the date for all, or none, get the new one. A date typed for one item stays. */
+  const pickDate = (delivery: string) => {
+    setV(old => ({ ...old, delivery }))
+    setLines(ls => ls.map(l => (!isBlank(l) && (!l.delivery || l.delivery === v.delivery) ? { ...l, delivery } : l)))
+  }
   const pickVendor = (vendor: string) => {
     setV(old => ({ ...old, vendor }))
     // A rate that came by itself belongs to the vendor of before. A typed one stays
@@ -65,12 +70,12 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
         <Section title="Order"><div className="grid">
           <Text label="Order Date" need type="date" {...p('date')} />
           <Select label="Party Name" need value={v.vendor} onChange={pickVendor} options={vendors} hint={vendors.length ? undefined : 'No vendor with the work "Raw material" yet. Add one in Masters > Vendor.'} />
-          <Text label="Delivery Date" type="date" {...p('delivery')} />
+          <Text label="Delivery Date for all items" type="date" value={v.delivery} onChange={pickDate} hint="One item can have another date, in its line." />
           <Text label="Po Remarks" {...p('remarks')} />
         </div></Section>
         <Section title="Items">
         <div className="po-lines" role="group" aria-label="Items"><table>
-          <thead><tr><th>No</th><th className="po-item">Item</th><th className="po-article">For Article</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate</th><th className="num">Gst(%)</th><th className="num">Amount</th><th>Item Remarks</th><th><span className="sr">Remove</span></th></tr></thead>
+          <thead><tr><th>No</th><th className="po-item">Item</th><th className="po-article">For Article</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate</th><th className="num">Gst(%)</th><th className="num">Amount</th><th>Delivery Date</th><th>Item Remarks</th><th><span className="sr">Remove</span></th></tr></thead>
           <tbody>{lines.map((l, i) => {
             const item = byId.get(l.item), n = i + 1, asked = lists.prices[v.vendor]?.[l.item]
             return <tr key={l.key}>
@@ -88,6 +93,7 @@ export const PoForm = ({ order, orders, lists, onClose, onDone }: { order?: Po; 
               <td data-label={item ? `Qty (${item.unit})` : 'Qty'}>{box(l, n, 'qty', 'Qty')}</td><td className="po-unit">{item?.unit}</td>
               <td data-label="Rate">{box(l, n, 'rate', 'Rate')}{asked && <small className={Number(asked) === Number(l.rate) ? '' : 'bad-text'}>Vendor price {asked}</small>}</td><td data-label="Gst(%)">{box(l, n, 'gst', 'Gst')}</td>
               <td className="num po-amount" data-label="Amount">{showPaisa(amountOf(l))}</td>
+              <td className="po-date" data-label="Delivery Date">{!isBlank(l) && <OutlinedInput size="small" fullWidth type="date" value={l.delivery} onChange={e => change(l.key, { delivery: e.target.value })} slotProps={{ input: { 'aria-label': `Delivery Date, line ${n}`, min: v.date || undefined } }} />}</td>
               <td data-label="Item Remarks">{box(l, n, 'remarks', 'Item Remarks')}</td>
               <td className="po-remove">{!isBlank(l) && <IconButton aria-label={`Remove line ${n}`} onClick={() => setLines(ls => withEnd(ls.filter(x => x.key !== l.key)))}><Trash2 size={16} /></IconButton>}</td>
             </tr>

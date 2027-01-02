@@ -89,6 +89,20 @@ class OrderTests(Orders):
         save_rows('item', [{**to_json([blue], Item)[0], 'name': 'Net B'}], self.boss)  # only the line of this colour follows
         self.assertEqual([x['itemName'] for x in self.send('orders')[1]['orders'][0]['lines']], ['Net B', 'Power net'])
 
+    def test_delivery_date_of_each_item(self):
+        net, hook = self.order()['lines']
+        days = lambda o: [x['delivery'] for x in o['lines']]  # noqa: E731
+        o = self.make(delivery='2027-01-15', lines=[net, {**hook, 'delivery': '2027-01-20'}])
+        self.assertEqual(days(o), ['2027-01-15', '2027-01-20'])
+        self.assertEqual([str(x.delivery) for x in PurchaseOrderItem.objects.order_by('line')], days(o))
+        self.assertEqual(days(self.make(lines=[net, {**hook, 'delivery': '2027-01-20'}])), ['', '2027-01-20'])
+        self.refused('Line 2: Delivery Date is before', self.send('orders', self.order(lines=[net, {**hook, 'delivery': '2026-12-01'}])))
+        self.refused('Line 1: Delivery Date is not a date', self.send('orders', self.order(lines=[{**net, 'delivery': 'x'}])))
+        # A PO from before, with one date for all
+        PurchaseOrderItem.objects.filter(order=o['id']).update(delivery=None)
+        o = [x for x in self.send('orders')[1]['orders'] if x['id'] == o['id']][0]
+        self.assertEqual((o['delivery'], days(o)), ('2027-01-15', ['2027-01-15'] * 2))
+
     def test_change(self):
         o = self.make()
         code, new = self.send('orders', {**self.order(lines=[{'item': self.hook, 'qty': '1.005', 'rate': '100'}], freight=''), 'id': o['id'], 'savedOn': o['savedOn']})
@@ -170,12 +184,14 @@ class OrderTests(Orders):
             sent, = mail.outbox
             self.assertEqual((sent.to, sent.subject), (['f@gmail.com'], 'Purchase Order DEC26/0001 from Kalyani'))
             self.assertIn('DEC26/0001 of 30 Dec 2026.\n\nDelivery date: 15 Jan 2027\n\nPlease', sent.body)
+            PurchaseOrderItem.objects.filter(order=o['id'], line=2).update(delivery='2027-01-20')
             self.assertEqual([tuple(a) for a in sent.attachments], [('PO DEC26-0001.pdf', b'%PDF-1.4 x', 'application/pdf')])
             now = self.send('orders')[1]['orders'][0]
             self.assertEqual(now['status'], 'Sent')
             self.refused('meanwhile', post(o))
             self.assertEqual(post(now)[0], 200)  # once more is possible, and changes nothing
-            self.assertEqual(self.send('orders')[1]['orders'][0], now)
+            self.assertEqual({**self.send('orders')[1]['orders'][0], 'lines': 0}, {**now, 'lines': 0})
+            self.assertIn('The delivery date of each item is in the PO.', mail.outbox[-1].body)
             self.client.force_login(self.staff)
             self.refused('Ask the admin', post(now))
             self.assertEqual(len(mail.outbox), 2)

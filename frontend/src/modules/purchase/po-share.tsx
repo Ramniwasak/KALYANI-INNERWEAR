@@ -26,7 +26,7 @@ const CopyMaker = ({ o, onCopy, onError }: { o: Po; onCopy: (c: PoCopy) => void;
     })
     return () => { here = false }
   }, [o, onCopy, onError])
-  return <div className="po-copy" aria-hidden="true"><div ref={sheet} style={{ width: PAGE_WIDTH }}><PoSheet o={o} /></div></div>
+  return <div className="po-copy" aria-hidden="true"><div ref={sheet} style={{ width: PAGE_WIDTH }}><PoSheet o={o} copy="vendor" /></div></div>
 }
 
 /**
