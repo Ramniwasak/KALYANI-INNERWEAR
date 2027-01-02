@@ -198,7 +198,7 @@ def lists():
     on the masters."""
     # Only the columns that are shown, because this is read each time somebody looks at the page
     vendors = Vendor.objects.only('code', 'name', 'phone', 'email').filter(type=RAW).order_by('name')
-    items = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit', 'gst', 'category__name', 'category__itemType').select_related('category').order_by('name', 'colour_id')
+    items = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'subCategory1', 'gsm', 'width', 'unit', 'gst', 'category__name', 'category__itemType').select_related('category').order_by('name', 'colour_id')
     prices = {}  # vendor -> item -> the accepted price
     codes = {v.name.lower(): v.code for v in vendors}
     for name, item, price in VendorPrice.objects.exclude(price=None).values_list('vendor_id', 'item_id', 'price'):
@@ -207,7 +207,7 @@ def lists():
     return {
         'prices': prices,
         'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else '', 'email': v.email} for v in vendors],
-        'items': [{'id': i.code, 'name': i.name, 'colour': i.colour_id or '', 'technicalName': i.technicalName, 'itemType': i.category.itemType_id or '' if i.category_id else '', 'category': i.category_id, 'gsm': i.gsm,
+        'items': [{'id': i.code, 'name': i.name, 'colour': i.colour_id or '', 'technicalName': i.technicalName, 'itemType': i.category.itemType_id or '' if i.category_id else '', 'category': i.category_id, 'subCategory': i.subCategory1, 'gsm': i.gsm,
                    'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else ''}
                   for i in items],
         'articles': list(Article.objects.exclude(active='Deactive').order_by('name').values_list('name', flat=True).distinct()),

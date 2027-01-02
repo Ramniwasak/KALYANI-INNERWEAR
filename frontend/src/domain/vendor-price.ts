@@ -8,23 +8,27 @@ export interface VendorPrice extends Common { id: number; vendor: string; item: 
 /** One item in all its colours. */
 export interface ItemGroup { key: string; first: MyItem; items: MyItem[] }
 
+/** What an item is found by. */
+export interface Findable { id: string; name: string; colour: string; technicalName: string; category: string; subCategory?: string; itemType?: string; gsm: string; width: string; bought: boolean }
+
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
-const textOf = (i: MyItem) => [i.technicalName, i.name, i.colour, i.category, i.subCategory, i.gsm && `${i.gsm} gsm`, i.width, i.id].join(' ').toLowerCase()
+const byName = new Intl.Collator('en', { numeric: true }) // much quicker than localeCompare in a long list
+const textOf = (i: Findable) => [i.technicalName, i.name, i.colour, i.itemType, i.category, i.subCategory, i.gsm && `${i.gsm} gsm`, i.width, i.id].join(' ').toLowerCase()
 
 /**
  * Every typed word must be in the item, in any order. Spaces and signs do not matter, so "t2 12d", "T2-12D" and "12 d t2" find
  * the same item. Best first: the name starts with the typed text, then what Kalyani bought before, then by name.
  */
-export const findItems = (items: MyItem[], typed: string): MyItem[] => {
+export const findItems = <T extends Findable>(items: T[], typed: string): T[] => {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean), all = plain(typed)
-  const starts = (i: MyItem) => !!all && [i.technicalName, i.name].some(t => plain(t).startsWith(all))
+  const starts = (i: T) => !!all && [i.technicalName, i.name].some(t => plain(t).startsWith(all))
   return items
     .flatMap(i => {
       const text = textOf(i), close = plain(text)
       const hit = !words.length || (!!all && close.includes(all)) || words.every(w => text.includes(w) || (!!plain(w) && close.includes(plain(w))))
       return hit ? [{ i, rank: (starts(i) ? 0 : 2) + (i.bought ? 0 : 1) }] : []
     })
-    .sort((a, b) => a.rank - b.rank || a.i.name.localeCompare(b.i.name, 'en', { numeric: true }))
+    .sort((a, b) => a.rank - b.rank || byName.compare(a.i.name, b.i.name) || byName.compare(a.i.colour, b.i.colour))
     .map(x => x.i)
 }
 

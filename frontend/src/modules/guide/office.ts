@@ -130,13 +130,16 @@ export const OFFICE: Topic[] = [
   { id: 'po', group: PURCHASE, name: 'Purchase order (PO)', path: '/po', about: 'Vendor ko raw material ka order. PO number khud banta hai, jaise **JAN27/0001**, aur har mahine 1 se shuru hota hai.',
     steps: [
       '**New PO** dabayein. Order Date aur Party Name bharein. **Delivery Date for all items** saare items me lag jati hai.',
-      'Item me code, naam ya colour likhkar chunein. Qty likhein. Rate aur GST apne aap aate hain, badal bhi sakte hain. Kisi item ki delivery date alag ho to usi line me badlein.',
+      '**Add items** dabayein. Naam, technical name, colour, GSM ya code se dhundhein, ya Item Type, Category aur Colour se chhaantein. Jitne item chahiye utne tick karke **Add** dabayein.',
+      'Har item ki Qty likhein. Rate aur GST apne aap aate hain. Kisi item ki delivery date alag ho to usi line me badlein.',
       'Terms aur Freight bharkar **Save**. Status **Needs approval** hota hai.',
       'Admin PO kholkar **Approve and send** dabata hai.',
       'Box me Gmail apne aap jata hai. Phir **Open WhatsApp** dabayein, chat me **Ctrl + V** se PO ki copy lagayein aur Send dabayein. Phone par **Share PO** hai.',
     ],
     options: [
-      ['Rate', 'Vendor ka accepted price aata hai. Wo na ho to us vendor ke pichhle PO ka rate. **Vendor price** lal ho to rate alag hai.'],
+      ['Rate', 'Vendor ka accepted price aata hai aur yahan nahi badalta. Wo na ho to us vendor ke pichhle PO ka rate aata hai, **Change** se badal sakte hain. Pehli baar ho to **Set rate** dabayein.'],
+      ['GST', 'Item master se aata hai. Badalna ho to Masters me item badlein.'],
+      ['Add items', '**Bought from this vendor before** se sirf wo item dikhte hain jo is vendor se pehle liye hain.'],
       ['Update', 'Sirf jab tak PO Needs approval hai.'],
       ['Chat with vendor', 'Us PO ki apni chat, vendor ke saath.'],
       ['Documents', 'Us PO ke invoice, challan, photo wagairah.'],

@@ -165,8 +165,8 @@ const fadeOut = (box: HTMLElement | null) => () => {
   queueMicrotask(() => { if (box.isConnected) return; document.body.append(ghost); setTimeout(() => ghost.remove(), 150) })
 }
 
-export const PopUp = ({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) => (
-  <Dialog ref={fadeOut} open onClose={onClose} fullWidth maxWidth={wide ? 'md' : 'sm'} aria-label={title}>
+export const PopUp = ({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | 'most' }) => (
+  <Dialog ref={fadeOut} open onClose={onClose} fullWidth maxWidth={wide === 'most' ? 'lg' : wide ? 'md' : 'sm'} aria-label={title}>
     <header className="popup-head"><h2>{title}</h2><IconButton aria-label="Close" onClick={onClose}><X size={20} /></IconButton></header>
     <Closer.Provider value={onClose}><div className="popup-body">{children}</div></Closer.Provider>
   </Dialog>
