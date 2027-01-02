@@ -83,9 +83,9 @@ export const OFFICE: Topic[] = [
     know: ['Jo item kisi PO ya vendor price me hai uska **Unit** nahi badalta, warna 100 KG ban jayega 100 PCS. Dusre unit ke liye naya item banayein.', 'Ek item dusre colour me pehle se ho to form batata hai. Sirf naye colour tick karein.', 'Update karte waqt wahi badlav baaki colour me bhi karne ka tick milta hai.'] },
   { id: 'vendor', group: MASTERS, name: 'Vendor', path: '/masters/vendor', about: 'Vendor ki poori details, aur vendor ko login dene ki jagah.',
     steps: [
-      '**Add new** dabayein. Pehla page: Name, Work, Phone, Gmail. Sab zaroori hain.',
+      '**Add new** dabayein. Pehla page: Name, Work, Phone, Gmail. Sab zaroori hain. Neeche **Address**, City, State, Pin Code.',
       '**Coordinator** page: 3 log tak. Pehla zaroori hai (Name, Mobile, Designation).',
-      '**Bank** page: GST, PAN, MSME, address, bank account, aur **Documents**: GST, MSME, PAN card, photo, bank document (PDF, JPG ya PNG, 5 MB tak). **Owner** page: owner ki details. Ye dono baad me bhi bhar sakte hain.',
+      '**Bank** page: GST, PAN, MSME, bank account, aur **Documents**: GST, MSME, PAN card, photo, bank document (PDF, JPG ya PNG, 5 MB tak). **Owner** page: owner ki details. Ye dono baad me bhi bhar sakte hain.',
       '**Who gets a password?** me tick karein kis-kis ko login dena hai, phir **Save**.',
       'Gmail apne aap jata hai. Box me **Open WhatsApp** dabayein, message likha hua milega, wahan Send dabayein.',
     ],
