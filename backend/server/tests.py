@@ -217,12 +217,19 @@ def do_test(n):
     """Stands for the work of a job."""
 
 
+def nothing_waits():
+    """A test before this one may have left something that is told a second later."""
+    if changes.told.timer:
+        changes.told.timer.cancel()
+    changes.told.__init__()
+
+
 class LiveTests(ChatCase):
     """Who hears what."""
 
     def setUp(self):
         super().setUp()
-        changes.told.__init__()
+        nothing_waits()
         self.rights()
         jobs.here.clear()
         self.raj = f'v:{self.raw}:vendor'
@@ -284,6 +291,7 @@ class LiveTests(ChatCase):
 
 class TogetherTests(SimpleTestCase):
     def test_many_saves_are_told_together(self):
+        nothing_waits()
         told = changes.Told()
         with patch.object(hub, 'stale') as stale, patch.object(changes, 'GAP', 0.1):
             told.last = -1
@@ -291,6 +299,14 @@ class TogetherTests(SimpleTestCase):
                 told.tell(lists)
             time.sleep(0.3)
         self.assertEqual([c.args for c in stale.call_args_list], [(['a'],), (['b', 'masters'],), (['vendor/prices'], 'v:')])
+
+    def test_two_at_the_same_moment_tell_it_once(self):
+        told = changes.Told()
+        told.lists = {'a'}
+        with patch.object(hub, 'stale') as stale:
+            told.go()
+            told.go()
+        stale.assert_called_once_with(['a'])
 
 
 class AwayTests(StoreCase):

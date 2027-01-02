@@ -20,11 +20,13 @@ const COORDINATORS = [
 ]
 
 export const VENDOR_DETAILS: FieldDef[] = [
+  ...fields('Vendor', 'Address', '', [
+    ['address', 'Address'], ['city', 'City', { suggest: true }], ['state', 'State', { suggest: true }], ['pin', 'Pin Code', { check: 'pin' }],
+  ]),
   ...COORDINATORS.flatMap((keys, i) => person(i + 1, keys, i === 0)),
   ...fields('Bank', 'Business', '', [
     ['firmType', 'Type of Firm', { kind: 'choice', choices: ['Proprietorship', 'Partnership', 'LLP', 'Private Limited', 'Public Limited', 'Other'] }],
     ['gstNo', 'GST No', { check: 'gst' }], ['panNo', 'PAN No', { check: 'pan' }], ['msmeNo', 'MSME (Udyam) No', { check: 'msme' }],
-    ['address', 'Address'], ['city', 'City', { suggest: true }], ['state', 'State', { suggest: true }], ['pin', 'Pin Code', { check: 'pin' }],
   ]),
   ...fields('Bank', 'Bank account', '', [
     ['accountName', 'Account Holder Name'], ['bankName', 'Bank Name', { suggest: true }], ['accountNo', 'Account No', { check: 'account' }],

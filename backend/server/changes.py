@@ -43,6 +43,8 @@ class Told:
         from chat.live import hub
         with self.lock:
             lists, self.lists, self.timer, self.last = sorted(self.lists), set(), None, time.monotonic()
+        if not lists:  # another save at the same moment has told them already
+            return
         hub.stale(lists)
         if 'masters' in lists:  # the items whose prices the vendors type
             hub.stale(['vendor/prices'], 'v:')
