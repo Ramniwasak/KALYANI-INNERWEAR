@@ -4,7 +4,7 @@ const GROUP = 'Vendor'
 /** The guide in the vendor login. Nothing about the office may stand here. */
 export const VENDOR: (Topic & { raw?: true })[] = [
   { id: 'orders', group: GROUP, name: 'Order ka jawab dena', about: 'Kalyani ka naya order **New orders** me aata hai.',
-    steps: ['Item, qty, price aur delivery date dekhein.', 'Kar sakte hain to **Accept** dabayein. Nahi kar sakte to **Reject** dabayein aur reason likhein.', 'Kaam shuru hone par **Start process** dabayein.', 'Maal taiyar hone par **Work done** dabayein.'],
+    steps: ['Item, qty, price aur har item ki delivery date dekhein.', 'Kar sakte hain to **Accept** dabayein. Nahi kar sakte to **Reject** dabayein aur reason likhein.', 'Kaam shuru hone par **Start process** dabayein.', 'Maal taiyar hone par **Work done** dabayein.'],
     know: ['Accept ya Reject ke baad aap use khud nahi badal sakte. Galti ho to Kalyani ko batayein.', 'Maal Kalyani pahunch jane ke baad order **Reject** nahi hota.'] },
   { id: 'dispatch', group: GROUP, name: 'Maal bhejna (Dispatch)', about: 'Jab maal bhejein tab likhein, taaki Kalyani ko pata rahe kya aa raha hai.',
     steps: ['**Start process** ke baad order me **Dispatch** dabayein.', 'Jitna abhi bhej rahe hain utni qty likhein. Poora bhejna ho to **Fill full balance**.', '**Save dispatch** dabayein. Baaki maal baad me isi tarah bhej sakte hain.'],

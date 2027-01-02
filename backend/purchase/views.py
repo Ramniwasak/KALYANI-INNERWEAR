@@ -118,7 +118,9 @@ def read_lines(given, order):
                 line=n, item=item, itemName=item.name, colour=item.colour_id or '', technicalName=item.technicalName, category=item.category_id,
                 gsm=item.gsm, width=item.width, unit=item.unit_id, article=article,
                 **{k: read('po', LINE[k], x.get(k), {}) for k in ('qty', 'rate', 'remarks')},
-                gst=read('po', LINE['gst'], x.get('gst') or '0', {}))
+                gst=read('po', LINE['gst'], x.get('gst') or '0', {}), delivery=read_date(x.get('delivery'), 'Delivery Date') or order.delivery)
+            if line.delivery and line.delivery < order.date:
+                raise Refused('Delivery Date is before the Order Date')
             if not line.qty:
                 raise Refused('Qty must be more than 0')
             line.amount = money(line.qty * line.rate)
@@ -184,7 +186,7 @@ def orders_json(orders):
         'madeBy': o.made_by, 'approvedBy': o.approved_by, 'approvedOn': stamp(o.approved_on) if o.approved_on else '',
         'vendorStatus': o.vendorStatus, 'vendorNote': o.vendorNote, 'vendorStatusBy': o.vendorStatusBy, 'vendorStatusOn': stamp(o.vendorStatusOn) if o.vendorStatusOn else '',
         'savedBy': o.saved_by, 'savedOn': stamp(o.saved_on),
-        'lines': [{'item': x.item_id, 'itemType': types.get(x.item_id) or '',
+        'lines': [{'item': x.item_id, 'itemType': types.get(x.item_id) or '', 'delivery': x.due(o).isoformat() if x.due(o) else '',
                    **{k: getattr(x, k) for k in ('itemName', 'colour', 'technicalName', 'category', 'gsm', 'width', 'unit', 'article', 'remarks')},
                    **{k: plain(getattr(x, k)) for k in ('qty', 'rate', 'gst', 'amount', 'dispatched')},
                    **{k: plain(n) for k, n in came[o.code, x.line].items()}} for x in o.lines.all()],
@@ -286,7 +288,8 @@ class OrderMailView(Base):
         vendor = Vendor.objects.filter(name=order.vendor_id).first()
         if vendor is None or not vendor.email:
             raise Refused(f'{order.vendor_id} has no Gmail in the Vendor master. Fill it there, then try again.')
-        delivery = f'\nDelivery date: {day_text(order.delivery)}\n' if order.delivery else ''
+        days = {x.due(order) for x in order.lines.all()}
+        delivery = '' if days == {None} else f'\nDelivery date: {day_text(*days)}\n' if len(days) == 1 else '\nThe delivery date of each item is in the PO.\n'
         # Outside the lock, because Gmail can take some seconds
         send_mail(vendor.email, f'Purchase Order {order.code} from Kalyani', f'''Hello {vendor.name},
 

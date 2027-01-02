@@ -1,6 +1,6 @@
 import { cutPages } from '../modules/purchase/po-copy'
 import { describe, expect, it } from 'vitest'
-import { amountOf, balanceOf, inParts, lastRate, poFileName, poMessage, qtyByUnit, showPaisa, startRate, totalsOf, withColour, type Po } from './po'
+import { amountOf, balanceOf, datesOf, inParts, lastRate, oneDate, poFileName, poMessage, qtyByUnit, showPaisa, startRate, totalsOf, withColour, type Po } from './po'
 
 describe('purchase order', () => {
   it('counts money like the server', () => {
@@ -32,9 +32,13 @@ describe('what the vendor still has to send', () => {
     expect([inParts([{ qty: '2', dispatched: '1' }]), inParts([{ qty: '2', dispatched: '2' }]), inParts([{ qty: '2', dispatched: '0' }])]).toEqual([true, false, false])
   })
   it('writes the WhatsApp message without rates', () => {
-    const line = { itemName: 'Power net', qty: '120.5', unit: 'KG', rate: '245.75' } as Po['lines'][number]
-    const o = { id: 'DEC26/0001', date: '2026-12-30', delivery: '2027-01-15', vendorName: 'Test Fabrics', lines: [line] }
+    const line = { itemName: 'Power net', qty: '120.5', unit: 'KG', rate: '245.75', delivery: '2027-01-15' } as Po['lines'][number]
+    const o = { id: 'DEC26/0001', date: '2026-12-30', vendorName: 'Test Fabrics', lines: [line] }
     expect(poMessage(o)).toBe('Hello Test Fabrics,\n\nPlease find our Purchase Order DEC26/0001 of 30 Dec 2026.\n\n1. Power net: 120.5 KG\n\nDelivery date: 15 Jan 2027\n\nPlease confirm the order.\n\nKalyani')
+    const mixed = poMessage({ ...o, lines: [{ ...line, technicalName: 'Nylon Spandex', colour: 'Red' }, { ...line, delivery: '2027-01-20' }, { ...line, delivery: '' }] })
+    expect(mixed).toContain('1. Nylon Spandex, Red: 120.5 KG, delivery 15 Jan 2027\n2. Power net: 120.5 KG, delivery 20 Jan 2027\n3. Power net: 120.5 KG\n\nPlease')
+    expect(datesOf([{ delivery: '2027-01-20' }, { delivery: '' }, { delivery: '2027-01-15' }, { delivery: '2027-01-15' }])).toEqual(['2027-01-15', '2027-01-20'])
+    expect([oneDate([]), oneDate([{ delivery: 'x' }, { delivery: 'x' }]), oneDate([{ delivery: 'x' }, { delivery: '' }])]).toEqual(['', 'x', ''])
     expect(poMessage({ ...o, lines: Array(17).fill(line) })).toContain('and 2 more items')
     expect(poFileName(o)).toBe('PO DEC26-0001.pdf')
   })

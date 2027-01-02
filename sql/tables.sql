@@ -1,4 +1,4 @@
--- The 37 tables of the Kalyani software, as MySQL 8.0 shows them (version 45 of Start Kalyani).
+-- The 37 tables of the Kalyani software, as MySQL 8.0 shows them (version 49 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
@@ -352,6 +352,7 @@ CREATE TABLE IF NOT EXISTS `purchase_order_items` (
   `amount` decimal(18,2) NOT NULL,
   `item_remarks` varchar(1000) NOT NULL,
   `vendor_dispatched_qty` decimal(18,3) NOT NULL,
+  `delivery_date` date DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `purchase_order_items_once` (`order_no`,`line_no`),
   KEY `purchase_order_items_order_no_1eb131c4` (`order_no`),

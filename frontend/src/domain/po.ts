@@ -1,7 +1,7 @@
 /** Purchase orders as the server gives them. Every number comes as text, so that nothing is rounded on the way. */
 export interface PoLine {
   item: string; itemName: string; colour: string; technicalName: string; category: string; gsm: string; width: string; unit: string
-  article: string; qty: string; rate: string; gst: string; amount: string; remarks: string; dispatched: string
+  article: string; qty: string; rate: string; gst: string; amount: string; remarks: string; dispatched: string; delivery: string
   /** What the store did with it. Only the pages of the office get these. */
   itemType?: string; received?: string; accepted?: string; rejected?: string; hold?: string; inQc?: string
 }
@@ -21,7 +21,7 @@ export interface PoLists { vendors: { id: string; name: string; phone: string; e
   /** Vendor, then item: the price the vendor typed and the office accepted. */
   prices: Record<string, Record<string, string>> }
 /** A line while it is typed. */
-export interface TypedLine { key: number; item: string; article: string; qty: string; rate: string; gst: string; remarks: string }
+export interface TypedLine { key: number; item: string; article: string; qty: string; rate: string; gst: string; remarks: string; delivery: string }
 
 /** A typed number as a whole number of its smallest part: 1.5 with 3 places is 1500. Money is never counted with fractions. */
 const whole = (text: string, places: number): bigint => {
@@ -73,10 +73,16 @@ export const startRate = (prices: PoLists['prices'], orders: Po[], vendor: strin
 /** 15 Jan 2027 */
 const dayText = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 const MOST_LINES = 15
+/** The delivery dates of the items, the first one first, each once. */
+export const datesOf = (lines: { delivery: string }[]): string[] => [...new Set(lines.map(l => l.delivery).filter(Boolean))].sort()
+/** The date when all items have the same one. */
+export const oneDate = (lines: { delivery: string }[]): string => (lines.every(l => l.delivery === lines[0].delivery) ? lines[0]?.delivery ?? '' : '')
+/** Vendors know an item by its technical name. */
+export const nameForVendor = (l: Pick<PoLine, 'itemName' | 'technicalName'>): string => l.technicalName || l.itemName
 /** The WhatsApp message to the vendor. Rates are only on the PO copy. */
-export const poMessage = (o: Pick<Po, 'id' | 'date' | 'delivery' | 'vendorName' | 'lines'>): string => [
+export const poMessage = (o: Pick<Po, 'id' | 'date' | 'vendorName' | 'lines'>): string => [
   `Hello ${o.vendorName},`, '', `Please find our Purchase Order ${o.id} of ${dayText(o.date)}.`, '',
-  ...o.lines.slice(0, MOST_LINES).map((l, i) => `${i + 1}. ${withColour(l.itemName, l.colour)}: ${qtyByUnit([l])}`), ...(o.lines.length > MOST_LINES ? [`and ${o.lines.length - MOST_LINES} more items`] : []),
-  ...(o.delivery ? ['', `Delivery date: ${dayText(o.delivery)}`] : []), '', 'Please confirm the order.', '', 'Kalyani',
+  ...o.lines.slice(0, MOST_LINES).map((l, i) => `${i + 1}. ${withColour(nameForVendor(l), l.colour)}: ${qtyByUnit([l])}${l.delivery && !oneDate(o.lines) ? `, delivery ${dayText(l.delivery)}` : ''}`), ...(o.lines.length > MOST_LINES ? [`and ${o.lines.length - MOST_LINES} more items`] : []),
+  ...(oneDate(o.lines) ? ['', `Delivery date: ${dayText(oneDate(o.lines))}`] : []), '', 'Please confirm the order.', '', 'Kalyani',
 ].join('\n')
 export const poFileName = (o: Pick<Po, 'id'>): string => `PO ${o.id.replace(/[^\w-]/g, '-')}.pdf`

@@ -40,7 +40,7 @@ def to_json(orders):
         'vendorStatusBy': o.vendorStatusBy, 'vendorStatusOn': stamp(o.vendorStatusOn) if o.vendorStatusOn else '', 'savedOn': stamp(o.saved_on),
         **{k: plain(getattr(o, k)) for k in ('subTotal', 'gstAmt', 'freight', 'netTotal')},
         'lines': [{'line': x.line, 'itemName': x.itemName, 'colour': x.colour, 'technicalName': x.technicalName, 'gsm': x.gsm, 'width': x.width,
-                   'unit': x.unit, 'remarks': x.remarks, 'qty': plain(x.qty), 'dispatched': plain(x.dispatched),
+                   'unit': x.unit, 'remarks': x.remarks, 'delivery': x.due(o).isoformat() if x.due(o) else '', 'qty': plain(x.qty), 'dispatched': plain(x.dispatched),
                    'rate': plain(x.rate), 'gst': plain(x.gst), 'amount': plain(x.amount)} for x in o.lines.all()],
     } for o in sorted(orders, key=lambda o: (o.date, o.code), reverse=True)]
 

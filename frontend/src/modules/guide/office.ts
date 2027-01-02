@@ -129,8 +129,8 @@ export const OFFICE: Topic[] = [
 
   { id: 'po', group: PURCHASE, name: 'Purchase order (PO)', path: '/po', about: 'Vendor ko raw material ka order. PO number khud banta hai, jaise **JAN27/0001**, aur har mahine 1 se shuru hota hai.',
     steps: [
-      '**New PO** dabayein. Order Date, Party Name aur Delivery Date bharein.',
-      'Item me code, naam ya colour likhkar chunein. Qty likhein. Rate aur GST apne aap aate hain, badal bhi sakte hain.',
+      '**New PO** dabayein. Order Date aur Party Name bharein. **Delivery Date for all items** saare items me lag jati hai.',
+      'Item me code, naam ya colour likhkar chunein. Qty likhein. Rate aur GST apne aap aate hain, badal bhi sakte hain. Kisi item ki delivery date alag ho to usi line me badlein.',
       'Terms aur Freight bharkar **Save**. Status **Needs approval** hota hai.',
       'Admin PO kholkar **Approve and send** dabata hai.',
       'Box me Gmail apne aap jata hai. Phir **Open WhatsApp** dabayein, chat me **Ctrl + V** se PO ki copy lagayein aur Send dabayein. Phone par **Share PO** hai.',
@@ -146,7 +146,9 @@ export const OFFICE: Topic[] = [
       ['Take back', 'Sirf Admin. PO phir Needs approval ho jata hai aur badal sakta hai. Vendor ka jawab hat jata hai.'],
       ['Destroy', 'Sirf Admin. PO radd. List me rehta hai aur uska number dobara nahi aata.'],
       ['Delete', 'Sirf wo PO jo kabhi approve nahi hua.'],
-      ['Print, Half Page', 'PO ko A4 ya aadhe page par print karna.'],
+      ['Print vendor copy', 'Vendor ke liye: technical name, rate aur amount ke saath. Gmail aur WhatsApp par bhi yahi jati hai.'],
+      ['Print store copy', 'Store ke liye: item name ke saath. Isme rate, amount aur terms nahi hote.'],
+      ['Half Page', 'A4 ki jagah aadhe page par print karna.'],
     ],
     states: [
       ['Needs approval', 'wait', 'Bana hai, Admin ka approve baaki.'], ['Approved', 'plain', 'Approve ho gaya. Vendor ko login me dikhta hai aur Gate entry ban sakti hai.'],
