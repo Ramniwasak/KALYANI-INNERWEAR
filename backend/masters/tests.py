@@ -103,7 +103,7 @@ class MasterTests(TestCase):
                 'subCategory1': 'S1', 'colour': 'colour1', 'unit': 'unit1', 'itemType': 'itemType1',
                 'gsm': '180', 'width': '58-60', 'gst': '5', 'warehouse': 'warehouse1',
                 'lifoFifo': 'FIFO', 'qcReq': 'Yes', 'remarks': 'Note'}
-        self.assertEqual(set(full) | {'id', 'savedBy', 'savedOn'}, set(old))
+        self.assertEqual(set(full) | {'purchaseUnit', 'issueUnit', 'id', 'savedBy', 'savedOn'}, set(old))
         row = self.save('item', full)[1]['rows'][0]
         self.assertEqual({k: row[k] for k in full}, full)
         blank = self.save('item', row | {'gst': '', 'warehouse': '', 'width': ''})[1]['rows'][0]

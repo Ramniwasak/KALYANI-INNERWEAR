@@ -7,7 +7,8 @@ import { DataTable } from '../../components/DataTable'
 import { downloadExcel } from '../../components/excel'
 import { can, HOME, shown } from '../../navigation/modules'
 import { base64, Btn, byField, Check, Form, FormView, Page, plural, PopUp, ReportLink, RowBtn, Status, toWrong, useParam } from '../../components/kit'
-import { fieldText, masterDef, PRICES, rowProblems, type FieldDef, type MasterDef } from '../../domain/masters'
+import { fieldText, masterDef, PRICES, rowProblems, toCorrect, type FieldDef, type MasterDef } from '../../domain/masters'
+import { withColour } from '../../domain/po'
 import type { Row } from '../../domain/types'
 import { missingPages, PAGES, withoutLogin } from '../../domain/vendor'
 import { why } from '../../login/server'
@@ -43,6 +44,7 @@ const Master = ({ def }: { def: MasterDef }) => {
   const cols = def.fields.filter(f => !f.page)
   const vendor = def.key === 'vendor'
   const rows = s.masters[def.key]
+  const wrong = ready && def.key === 'item' ? toCorrect(s) : []
   const plain = (f: FieldDef, r: Row) => f.kind === 'number' && r[f.key] ? Number(r[f.key]) : fieldText(s, f, r)
   /** The Excel button of the list gives the columns of the list. This one also has the other pages of a vendor. */
   const allDetails = () => { setMaking(true); downloadExcel(`${def.name} all details`, def.fields.map(f => ({ key: f.key, label: f.label })), rows.map(r => Object.fromEntries(def.fields.map(f => [f.key, fieldText(s, f, r)]))))
@@ -53,6 +55,7 @@ const Master = ({ def }: { def: MasterDef }) => {
       {may('add') && <Btn kind="primary" disabled={!ready} icon={<Plus size={18} />} onClick={() => setOpen('new')}>Add new</Btn>}
     </>}>
       {def.key === 'msl' && shown('/reports/msl-check') && <div className="report-links"><ReportLink id="msl-check" /><ReportLink id="all-godown" /></div>}
+      {wrong.length > 0 && <details className="note"><summary>{plural(wrong.length, 'fabric needs', 'fabrics need')} the right GSM or Width (IN) for KG, MTR and YD</summary><ul>{wrong.map(i => <li key={i.id}>{may('update') ? <button type="button" className="link" onClick={() => setOpen(i.id)}>{withColour(i.name, fieldText(s, def.fields.find(f => f.key === 'colour')!, i))}</button> : i.name}: GSM {i.gsm || 'missing'}, Width {i.width || 'missing'}</li>)}</ul></details>}
       <DataTable tick quick={QUICK[def.key]} first={may('add') && <Btn kind="primary" icon={<Plus size={18} />} onClick={() => setOpen('new')}>Add new</Btn>} name={def.name} rows={ready ? rows : undefined} id={r => r.id} empty="This master is empty." onOpen={may('update') ? r => setOpen(r.id) : undefined}
         action={may('update') || may('delete') ? r => <>
           {may('update') && <RowBtn label="Update" icon={<Pencil size={16} />} onClick={() => setOpen(r.id)} />}

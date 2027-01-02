@@ -2,6 +2,7 @@ import Checkbox from '@mui/material/Checkbox'
 import IconButton from '@mui/material/IconButton'
 import InputAdornment from '@mui/material/InputAdornment'
 import Menu from '@mui/material/Menu'
+import NativeSelect from '@mui/material/NativeSelect'
 import OutlinedInput from '@mui/material/OutlinedInput'
 import TableSortLabel from '@mui/material/TableSortLabel'
 import { ChevronLeft, ChevronRight, Columns3, Download, Printer, Search, SlidersHorizontal, X } from 'lucide-react'
@@ -21,8 +22,12 @@ export interface Col<T> {
   /** What is shown, when it is more than the plain value. */
   cell?: (row: T) => ReactNode
   num?: boolean
+  /** A choice in the head of the column, such as KG, MTR or YD. The name is then shown and saved with what is chosen. */
+  pick?: { value: string; options: string[]; onChange: (value: string) => void }
   /** Added up in the last row. */
   sum?: boolean
+  /** Its unit is in its name, such as Available MTR, so it is added up also when the lines have different units. */
+  own?: boolean
   /** Gets its own filter box. */
   filter?: boolean
   /** The order of its values there. Without it, A to Z. */
@@ -64,6 +69,8 @@ const WAIT_LINES = 10
 const NONE: never[] = []
 /** More lines than this would freeze the browser while printing. */
 const PRINT_MAX = 2000
+const nameOf = <T,>(c: Col<T>) => (c.pick ? `${c.label} ${c.pick.value}` : c.label)
+const Pick = ({ label, pick }: { label: string; pick: NonNullable<Col<never>['pick']> }) => <NativeSelect className="head-pick" input={<OutlinedInput size="small" />} value={pick.value} inputProps={{ 'aria-label': label }} onChange={e => pick.onChange(e.target.value)}>{pick.options.map(o => <option key={o}>{o}</option>)}</NativeSelect>
 const text = (v: Value | undefined, date?: boolean) => v === null || v === undefined || v === '' ? '' : date || (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v)) ? showDate(String(v)) : typeof v === 'number' ? showNum(v) : v
 
 /** The table of every data page: search, sort, filter, pages, columns, Excel and print. */
@@ -94,7 +101,7 @@ export function DataTable<T>({ rows: given, cols, id, empty, name, action, onOpe
   const mark = (rows: T[], on: boolean) => setTicked(old => { const next = new Set(old); rows.forEach((r, i) => (on ? next.add(id(r, i)) : next.delete(id(r, i)))); return next })
   const oneUnit = useMemo(() => !unit || new Set(found.map(unit)).size <= 1, [found, unit])
   const totals = useMemo(() => new Map(cols.filter(c => c.sum && c.val).map(c => [c.label, found.reduce((n, r) => n + Number(c.val!(r) ?? 0), 0)])), [found, cols])
-  const withTotal = oneUnit && found.length > 1 && shown.some(c => c.sum)
+  const adds = (c: Col<T>) => !!c.sum && (oneUnit || !!c.own), withTotal = found.length > 1 && shown.some(adds)
   const date = cols.find(c => c.date)
   const on = Object.values(filters.is).filter(Boolean).length + Number(!!filters.from) + Number(!!filters.to)
   const change = (patch: Partial<Filters>) => { setFilters({ ...filters, ...patch }); setPage(0) }
@@ -115,7 +122,7 @@ export function DataTable<T>({ rows: given, cols, id, empty, name, action, onOpe
   const excel = () => {
     const names = shown.filter(c => c.val)
     setMaking(true)
-    downloadExcel(`${name} ${today()}`, names.map(c => ({ key: c.label, label: c.label })), out.map(r => Object.fromEntries(names.map(c => [c.label, c.val!(r)]))))
+    downloadExcel(`${name} ${today()}`, names.map(c => ({ key: c.label, label: nameOf(c) })), out.map(r => Object.fromEntries(names.map(c => [c.label, c.val!(r)]))))
       .then(() => say('Excel file downloaded'), () => say('Excel file could not be made. Try again.', true))
       .finally(() => setMaking(false))
   }
@@ -131,6 +138,7 @@ export function DataTable<T>({ rows: given, cols, id, empty, name, action, onOpe
           startAdornment={<InputAdornment position="start"><Search size={16} /></InputAdornment>} />
         {(boxes.length > 0 || date || waiting && cols.some(c => c.filter)) && <Btn icon={<SlidersHorizontal size={16} />} disabled={waiting} pressed={panel} onClick={() => setPanel(!panel)}>Filter{on > 0 && ` (${on})`}</Btn>}
         {Object.entries(filters.is).filter(([k, v]) => v && k !== quick).map(([k, v]) => <button key={k} className="chip" aria-label={`Remove the filter ${k}: ${v}`} onClick={() => change({ is: { ...filters.is, [k]: '' } })}>{k}: <b>{v}</b><X size={14} /></button>)}
+        {cols.filter(c => c.pick).map(c => <label key={c.label} className="on-phone">{c.label} <Pick label={`${c.label}, unit`} pick={c.pick!} /></label>)}
         <span className="count" aria-live="polite">{waiting ? 'Loading' : chosen.length ? <>{plural(chosen.length, 'line')} ticked <button className="link" onClick={() => setTicked(new Set())}>Clear</button></> : <>{plural(found.length, 'line')}{found.length !== rows.length && ` of ${showNum(rows.length)}`}</>}</span>
         <span className="on-computer">
           <Btn icon={<Columns3 size={16} />} onClick={e => setMenu(e.currentTarget)}>Columns</Btn>
@@ -155,7 +163,7 @@ export function DataTable<T>({ rows: given, cols, id, empty, name, action, onOpe
         <div ref={lines} aria-busy={waiting} className={`table-wrap list${waiting ? ' shimmer' : ''}${wide ? ' wide' : ''}${withTicks ? ' ticks' : ''}`} tabIndex={0} role="region" aria-label={name}>
           <table>
             <thead><tr>{withTicks && <th className="tick"><Checkbox size="small" disabled={waiting} checked={all} indeterminate={!all && visible.some((r, i) => ticked.has(id(r, i)))} onChange={() => mark(visible, !all)} slotProps={{ input: { 'aria-label': 'Tick all lines of this page' } }} /></th>}{shown.map(c => <th key={c.label} scope="col" className={c.num ? 'num' : ''} aria-sort={sort?.label === c.label ? (sort.down ? 'descending' : 'ascending') : undefined}>
-              {c.val ? <TableSortLabel active={sort?.label === c.label} direction={sort?.label === c.label && sort.down ? 'desc' : 'asc'} onClick={() => setSort({ label: c.label, down: sort?.label === c.label ? !sort.down : !!c.num })}>{c.label}</TableSortLabel> : c.label}
+              {c.val ? <TableSortLabel active={sort?.label === c.label} direction={sort?.label === c.label && sort.down ? 'desc' : 'asc'} onClick={() => setSort({ label: c.label, down: sort?.label === c.label ? !sort.down : !!c.num })}>{printing ? nameOf(c) : c.label}</TableSortLabel> : c.label}{c.pick && !printing && <Pick label={c.label} pick={c.pick} />}
             </th>)}{action && <th><span className="sr">Action</span></th>}</tr></thead>
             {waiting ? <tbody key="wait" aria-hidden="true">{Array.from({ length: WAIT_LINES }, (_, r) => <tr key={r}>
               {withTicks && <td className="tick"><Bar w={16} h={16} /></td>}
@@ -165,11 +173,11 @@ export function DataTable<T>({ rows: given, cols, id, empty, name, action, onOpe
               {withTicks && <td className="tick"><Checkbox size="small" checked={ticked.has(id(r, i))} onChange={e => mark([r], e.target.checked)} slotProps={{ input: { 'aria-label': `Tick line ${at * size + i + 1}` } }} /></td>}
               {shown.map((c, k) => {
                 const inside = c.cell ? c.cell(r) : text(c.val?.(r), c.date)
-                return <td key={c.label} data-label={c.label} className={`${c.num ? 'num' : ''}${bad?.(c, r) ? ' bad-text' : ''}`}><div>{k === 0 && onOpen ? <button className="open-record" onClick={() => onOpen(r)}>{inside}</button> : inside}</div></td>
+                return <td key={c.label} data-label={nameOf(c)} className={`${c.num ? 'num' : ''}${bad?.(c, r) ? ' bad-text' : ''}`}><div>{k === 0 && onOpen ? <button className="open-record" onClick={() => onOpen(r)}>{inside}</button> : inside}</div></td>
               })}
               {action && <td className="row-action"><div className="actions">{action(r)}</div></td>}
             </tr>)}</tbody>}
-            {withTotal && <tfoot><tr>{withTicks && <td className="tick blank" />}{shown.map((c, i) => <td key={c.label} data-label={i ? c.label : ''} className={`${c.num ? 'num' : ''}${!c.sum && i > 0 ? ' blank' : ''}`}>{c.sum ? showNum(totals.get(c.label)!) : i === 0 ? 'Total' : ''}</td>)}{action && <td className="blank" />}</tr></tfoot>}
+            {withTotal && <tfoot><tr>{withTicks && <td className="tick blank" />}{shown.map((c, i) => <td key={c.label} data-label={i ? nameOf(c) : ''} className={`${c.num ? 'num' : ''}${!adds(c) && i > 0 ? ' blank' : ''}`}>{adds(c) ? showNum(totals.get(c.label)!) : i === 0 ? 'Total' : ''}</td>)}{action && <td className="blank" />}</tr></tfoot>}
           </table>
         </div>
       )}

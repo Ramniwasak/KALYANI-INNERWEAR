@@ -1,4 +1,4 @@
--- The 37 tables of the Kalyani software, as MySQL 8.0 shows them (version 49 of Start Kalyani).
+-- The 37 tables of the Kalyani software, as MySQL 8.0 shows them (version 53 of Start Kalyani).
 -- Only the structure: no rows and no passwords.
 --
 -- This file is for reading. Start Kalyani makes the tables by itself, from backend/masters/models.py,
@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS `user_rights` (
 CREATE TABLE IF NOT EXISTS `item_types` (
   `code` varchar(60) NOT NULL,
   `name` varchar(200) NOT NULL,
+  `unit_conversion` varchar(10) NOT NULL,
   `saved_by` varchar(150) NOT NULL,
   `saved_on` datetime(6) NOT NULL,
   PRIMARY KEY (`code`),
@@ -88,6 +89,7 @@ CREATE TABLE IF NOT EXISTS `colours` (
 CREATE TABLE IF NOT EXISTS `units` (
   `code` varchar(60) NOT NULL,
   `name` varchar(200) NOT NULL,
+  `measures_in` varchar(10) NOT NULL,
   `saved_by` varchar(150) NOT NULL,
   `saved_on` datetime(6) NOT NULL,
   PRIMARY KEY (`code`),
@@ -209,6 +211,8 @@ CREATE TABLE IF NOT EXISTS `items` (
   `sub_category_2` varchar(100) NOT NULL,
   `colour` varchar(200) DEFAULT NULL,
   `unit` varchar(200) NOT NULL,
+  `purchase_unit` varchar(10) NOT NULL,
+  `issue_unit` varchar(10) NOT NULL,
   `attribute_type` varchar(100) NOT NULL,
   `item_type` varchar(200) DEFAULT NULL,
   `gsm` varchar(40) NOT NULL,
@@ -328,9 +332,6 @@ CREATE TABLE IF NOT EXISTS `purchase_orders` (
   KEY `purchase_orders_chat_delete_on_1165e46c` (`chat_delete_on`),
   CONSTRAINT `purchase_orders_party_name` FOREIGN KEY (`party_name`) REFERENCES `vendors` (`name`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-  CONSTRAINT `purchase_order_items_order_no` FOREIGN KEY (`order_no`) REFERENCES `purchase_orders` (`order_no`) ON UPDATE CASCADE,
-  CONSTRAINT `purchase_order_items_chk_1` CHECK ((`line_no` >= 0))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- The items of the POs: one line for one item on one PO
 CREATE TABLE IF NOT EXISTS `purchase_order_items` (
@@ -369,6 +370,7 @@ CREATE TABLE IF NOT EXISTS `vendor_prices` (
   `item_code` varchar(60) NOT NULL,
   `price` decimal(14,4) DEFAULT NULL,
   `new_price` decimal(14,4) DEFAULT NULL,
+  `unit` varchar(200) NOT NULL,
   `status` varchar(20) NOT NULL,
   `reason` varchar(500) NOT NULL,
   `sent_by` varchar(200) NOT NULL,
@@ -454,6 +456,11 @@ CREATE TABLE IF NOT EXISTS `stock` (
   `warehouse` varchar(200) DEFAULT NULL,
   `bin_code` varchar(60) DEFAULT NULL,
   `received_qty` decimal(18,3) NOT NULL,
+  `original_qty` decimal(18,3) DEFAULT NULL,
+  `original_unit` varchar(200) NOT NULL,
+  `gsm` decimal(18,3) DEFAULT NULL,
+  `width_in` decimal(18,3) DEFAULT NULL,
+  `measured_by` varchar(20) NOT NULL,
   `qc_pending_qty` decimal(18,3) NOT NULL,
   `available_qty` decimal(18,3) NOT NULL,
   `hold_qty` decimal(18,3) NOT NULL,
@@ -484,6 +491,10 @@ CREATE TABLE IF NOT EXISTS `stock_ledger` (
   `qty_in` decimal(18,3) NOT NULL,
   `qty_out` decimal(18,3) NOT NULL,
   `balance_qty` decimal(18,3) NOT NULL,
+  `entered_qty` decimal(18,3) DEFAULT NULL,
+  `entered_unit` varchar(200) NOT NULL,
+  `gsm` decimal(18,3) DEFAULT NULL,
+  `width_in` decimal(18,3) DEFAULT NULL,
   `movement` varchar(40) NOT NULL,
   `document_no` varchar(20) NOT NULL,
   `document_line` bigint unsigned NOT NULL,
@@ -511,6 +522,10 @@ CREATE TABLE IF NOT EXISTS `qc_checks` (
   `accepted_qty` decimal(18,3) NOT NULL,
   `rejected_qty` decimal(18,3) NOT NULL,
   `hold_qty` decimal(18,3) NOT NULL,
+  `unit` varchar(200) NOT NULL,
+  `stock_qty` decimal(18,3) DEFAULT NULL,
+  `actual_gsm` decimal(18,3) DEFAULT NULL,
+  `actual_width_in` decimal(18,3) DEFAULT NULL,
   `reason` varchar(500) NOT NULL,
   `status` varchar(20) NOT NULL,
   `checked_by` varchar(150) NOT NULL,
@@ -537,6 +552,8 @@ CREATE TABLE IF NOT EXISTS `supplier_returns` (
   `order_no` varchar(20) NOT NULL,
   `stock_id` varchar(20) NOT NULL,
   `qty` decimal(18,3) NOT NULL,
+  `entered_qty` decimal(18,3) DEFAULT NULL,
+  `entered_unit` varchar(200) NOT NULL,
   `po_rate` decimal(18,4) NOT NULL,
   `rate` decimal(18,4) NOT NULL,
   `gst_percent` decimal(18,4) NOT NULL,
@@ -583,6 +600,8 @@ CREATE TABLE IF NOT EXISTS `material_issue_items` (
   `stock_id` varchar(20) NOT NULL,
   `item_code` varchar(60) NOT NULL,
   `qty` decimal(18,3) NOT NULL,
+  `entered_qty` decimal(18,3) DEFAULT NULL,
+  `entered_unit` varchar(200) NOT NULL,
   `scanned_by` varchar(150) NOT NULL,
   `scanned_on` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -604,6 +623,8 @@ CREATE TABLE IF NOT EXISTS `production_returns` (
   `issue_item_id` bigint NOT NULL,
   `stock_id` varchar(20) NOT NULL,
   `qty` decimal(18,3) NOT NULL,
+  `entered_qty` decimal(18,3) DEFAULT NULL,
+  `entered_unit` varchar(200) NOT NULL,
   `qc_needed` tinyint(1) NOT NULL,
   `reason` varchar(500) NOT NULL,
   `status` varchar(20) NOT NULL,

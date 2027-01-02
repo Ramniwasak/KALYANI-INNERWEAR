@@ -39,6 +39,7 @@ urlpatterns = [
     path('api/orders/<str:step>', purchase.OrderStepView.as_view()),
     path('api/chat/', include('chat.urls')),
     path('api/store/history', store.HistoryView.as_view()),
+    path('api/store/roll', store.RollView.as_view()),
     path('api/store/ledger/<str:month>', store.LedgerView.as_view()),
     path('api/store/<str:page>', store.ListView.as_view()),
     path('api/store/<str:page>/<str:step>', store.StepView.as_view()),

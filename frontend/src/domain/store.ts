@@ -1,7 +1,9 @@
 import { withColour } from './po'
+import { inUnit, kindOf, unitName, type Kind, type Measured } from './units'
 
 /** The store: gate entry, MR, QC, stock, issue and return. The server works out every quantity; this only helps to type and to read. */
-export interface ItemInfo { item: string; name: string; colour: string; technicalName: string; itemType: string; category: string; unit: string; gsm: string; width: string }
+/** `unit` is the one of the quantity beside it, `stockUnit` the one the stock is counted in, and `kind` says what that is for fabric. */
+export interface ItemInfo extends Measured { item: string; name: string; colour: string; technicalName: string; itemType: string; category: string; unit: string; issueUnit: Kind | '' }
 export interface Line extends ItemInfo { line: number; qty: string }
 
 export type GateStatus = 'At gate' | 'Received' | 'Completed' | 'Cancelled'
@@ -14,7 +16,7 @@ export interface Receipt { id: string; date: string; entry: string; challanNo: s
   rolls: (ItemInfo & { id: string; line: number; vendorRoll: string; qty: string; bin: string; binName: string; warehouse: string })[] }
 
 export type CheckStatus = 'Pending' | 'Submitted' | 'Approved' | 'Reversed'
-export interface Check extends ItemInfo { id: number; code: string; source: string; stock: string; vendorRoll: string; vendor: string; order: string; mr: string; from: 'qc' | 'hold'; round: number; qty: string
+export interface Check extends ItemInfo { id: number; code: string; source: string; stock: string; vendorRoll: string; measuredBy: string; /** Here the GSM and width of this roll are measured. */ toMeasure: boolean; actualGsm: string; actualWidth: string; vendor: string; order: string; mr: string; from: 'qc' | 'hold'; round: number; qty: string
   accepted: string; rejected: string; hold: string; reason: string; status: CheckStatus; checkedBy: string; checkedOn: string; approvedBy: string; approvedOn: string; savedOn: string }
 
 export type Way = 'Debit note' | 'New price'
@@ -22,10 +24,10 @@ export interface RejectedRoll extends ItemInfo { stock: string; vendorRoll: stri
 export interface SupplierReturn extends ItemInfo { id: number; code: string; date: string; way: Way; vendor: string; order: string; mr: string; stock: string; vendorRoll: string; qty: string; oldRate: string; rate: string; gst: string; amount: string; remarks: string
   status: 'Needs approval' | 'Approved' | 'Cancelled'; madeBy: string; approvedBy: string; savedOn: string }
 
-export interface Roll extends ItemInfo { id: string; vendorRoll: string; order: string; mr: string; vendor: string; date: string; bin: string; binName: string; warehouse: string; received: string; qc: string; available: string; hold: string; rejected: string; savedOn: string }
-export interface Movement extends ItemInfo { id: number; on: string; stock: string; place: string; came: string; went: string; balance: string; what: string; document: string; by: string }
+export interface Roll extends ItemInfo { id: string; originalQty: string; originalUnit: string; measuredBy: string; vendorRoll: string; order: string; mr: string; vendor: string; date: string; bin: string; binName: string; warehouse: string; received: string; qc: string; available: string; hold: string; rejected: string; savedOn: string }
+export interface Movement extends ItemInfo { id: number; on: string; stock: string; place: string; came: string; went: string; balance: string; what: string; document: string; by: string; entered: string; enteredUnit: string }
 
-export interface IssueLine extends ItemInfo { id: number; stock: string; qty: string; returned: string; scannedBy: string; scannedOn: string }
+export interface IssueLine extends ItemInfo { id: number; stock: string; qty: string; stockQty: string; returned: string; left: string; /** The same in the unit of the stock. */ stockLeft: string; scannedBy: string; scannedOn: string }
 export interface Issue { id: string; date: string; to: 'Cutting' | 'Vendor'; vendor: string; article: string; reference: string; remarks: string; status: 'Issued' | 'Completed' | 'Cancelled'; madeBy: string; savedOn: string; lines: IssueLine[] }
 export interface IssueLists { rolls: Roll[]; newestFirst: string[]; vendors: { id: string; name: string }[]; articles: string[] }
 export interface ScanLine extends ItemInfo { id: number; issue: string; date: string; article: string; stock: string; qty: string; scannedBy: string; scannedOn: string }
@@ -57,38 +59,70 @@ export const fillCheck = (qty: string, old: TypedCheck, change: Partial<TypedChe
   const left = clean(Number(qty) - add([next.rejected, next.hold]))
   return { ...next, accepted: String(Math.max(0, left)) }
 }
+/** The roll of a check with the GSM and width that the QC types. */
+export const withMeasure = (c: Check, t: { actualGsm: string; actualWidth: string }): Measured => (c.toMeasure ? { ...c, gsm: t.actualGsm, width: t.actualWidth } : c)
 export const isTyped = (t: TypedCheck) => !!(t.accepted || t.rejected || t.hold)
 
-export interface Pick { stock: string; qty: string }
+/** `unit` is blank for what has one unit only. */
+export interface Pick { stock: string; qty: string; unit: Kind | '' }
 /** Spreads a quantity over the rolls of an item: the oldest first, or the newest first for a LIFO item. `short` is what was not found. */
-export const takeFrom = (rolls: Roll[], item: string, qty: number, newest: boolean, taken: Pick[] = []): { picks: Pick[]; short: number } => {
-  const used = new Map(taken.map(p => [p.stock, Number(p.qty)]))
+export const takeFrom = (rolls: Roll[], item: string, qty: number, newest: boolean, unit: Kind | '' = '', taken: Pick[] = []): { picks: Pick[]; short: number } => {
+  const used = new Map(taken.map(p => [p.stock, p]))
   const order = rolls.filter(r => r.item === item).sort((a, b) => (a.date.localeCompare(b.date) || a.id.localeCompare(b.id, 'en', { numeric: true })) * (newest ? -1 : 1))
   const picks: Pick[] = []
   let left = qty
   for (const r of order) {
-    const n = Math.min(left, clean(Number(r.available) - (used.get(r.id) ?? 0)))
+    const t = used.get(r.id)
+    const n = Math.min(left, clean(Number(availableAs(r, unit)) - (t ? Number(inUnit(r, t.qty, t.unit, unit)) : 0)))
     if (n <= 0) continue
-    picks.push({ stock: r.id, qty: String(clean(n)) })
+    picks.push({ stock: r.id, qty: String(clean(n)), unit })
     left = clean(left - n)
     if (!left) break
   }
   return { picks, short: left }
 }
 /** The same roll stands in the list once, with both quantities together. */
-export const joinPicks = (old: Pick[], more: Pick[]): Pick[] => {
-  const out = new Map(old.map(p => [p.stock, p.qty]))
-  for (const p of more) out.set(p.stock, String(add([out.get(p.stock) ?? 0, p.qty])))
-  return [...out].map(([stock, qty]) => ({ stock, qty }))
+export const joinPicks = (old: Pick[], more: Pick[], rolls: Roll[]): Pick[] => {
+  const out = new Map(old.map(p => [p.stock, p]))
+  for (const p of more) {
+    const there = out.get(p.stock), r = rolls.find(x => x.id === p.stock)
+    out.set(p.stock, there && r ? { ...p, qty: String(add([inUnit(r, there.qty, there.unit, p.unit), p.qty])) } : p)
+  }
+  return [...out.values()]
 }
 
-export interface ItemStock extends ItemInfo { rolls: number; qc: number; available: number; hold: number; rejected: number }
+export type Place = 'qc' | 'available' | 'hold' | 'rejected'
+/** What a roll has in this place, in this unit. Stock in KG cannot hold every metre exactly: when 90 MTR and 89.998 MTR are the
+ * same KG, it is 90. */
+export const placeAs = (r: Roll, place: Place, unit: Kind | ''): string => {
+  const now = r[place], is = inUnit(r, now, r.kind, unit)
+  if (!unit || unit === r.kind || !Number(is)) return is
+  if (now === r.received && kindOf(r, r.originalUnit) === unit) return r.originalQty
+  for (const digits of [0, 1, 2]) { const n = String(Number(Number(is).toFixed(digits))); if (inUnit(r, n, unit, r.kind) === now) return n }
+  return is
+}
+export const availableAs = (r: Roll, unit: Kind | ''): string => placeAs(r, 'available', unit)
+/** The unit a roll was bought in. Blank for what has one unit only. */
+export const boughtIn = (r: Roll): Kind | '' => { const k = r.kind && kindOf(r, r.originalUnit); return k && inUnit(r, '1', r.kind, k) ? k : r.kind }
+/** What is available of a roll in KG, MTR and YD. Blank for other material, and without GSM and width. */
+export const availableIn = (r: Roll): Record<Kind, number | null> => {
+  const of = (k: Kind) => { const n = r.kind && availableAs(r, k); return n ? Number(n) : null }
+  return { KG: of('KG'), MTR: of('MTR'), YD: of('YD') }
+}
+export interface ItemStock extends ItemInfo { rolls: number; qc: number; available: number; hold: number; rejected: number
+  /** What is available, roll by roll with the GSM and width of each. Blank when a roll has none. */
+  in: Record<Kind, number | null>
+  /** What is in each place, in the unit the rolls were bought in. Two units when some were bought in MTR and some in KG. */
+  bought: Record<string, Record<Place, number>> }
 export const byItem = (rolls: Roll[]): ItemStock[] => {
   const out = new Map<string, ItemStock>()
   for (const r of rolls) {
-    const { item, name, colour, technicalName, itemType, category, unit, gsm, width } = r
-    const o = out.get(item) ?? { item, name, colour, technicalName, itemType, category, unit, gsm, width, rolls: 0, qc: 0, available: 0, hold: 0, rejected: 0 }
-    out.set(item, { ...o, rolls: o.rolls + 1, qc: add([o.qc, r.qc]), available: add([o.available, r.available]), hold: add([o.hold, r.hold]), rejected: add([o.rejected, r.rejected]) })
+    const { item, name, colour, technicalName, itemType, category, unit, gsm, width, kind, stockUnit, issueUnit } = r, here = availableIn(r)
+    const o = out.get(item) ?? { item, name, colour, technicalName, itemType, category, unit, gsm, width, kind, stockUnit, issueUnit, rolls: 0, qc: 0, available: 0, hold: 0, rejected: 0, in: { KG: 0, MTR: 0, YD: 0 }, bought: {} }
+    const k = boughtIn(r), was = unitName(r, k) || unit, b = o.bought[was] ?? { qc: 0, available: 0, hold: 0, rejected: 0 }, plus = (p: Place) => add([b[p], placeAs(r, p, k)])
+    const both = (k: Kind) => (o.in[k] === null || here[k] === null ? null : add([o.in[k], here[k]]))
+    out.set(item, { ...o, rolls: o.rolls + 1, qc: add([o.qc, r.qc]), available: add([o.available, r.available]), hold: add([o.hold, r.hold]), rejected: add([o.rejected, r.rejected]), in: { KG: both('KG'), MTR: both('MTR'), YD: both('YD') },
+      bought: { ...o.bought, [was]: { qc: plus('qc'), available: plus('available'), hold: plus('hold'), rejected: plus('rejected') } } })
   }
   return [...out.values()].sort((a, b) => itemName(a).localeCompare(itemName(b), 'en', { numeric: true }))
 }

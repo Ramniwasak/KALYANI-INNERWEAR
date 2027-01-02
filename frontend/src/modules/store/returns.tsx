@@ -6,9 +6,11 @@ import { Btn, Check, Facts, Form, FormView, LoadError, Page, Select, showDate, T
 import { RecordWait } from '../../components/wait'
 import { today } from '../../domain/actions'
 import { qtyByUnit } from '../../domain/po'
-import { clean, grouped, itemName, lastSaved, type Issue, type ProductionReturn } from '../../domain/store'
+import { grouped, itemName, lastSaved, type Issue, type IssueLine, type ProductionReturn } from '../../domain/store'
+import { inUnit, kindOf, type Kind } from '../../domain/units'
 import { Documents } from '../chat/documents'
 import { CancelBtn, CancelDoc, ItemCell, Mark, Other, Qty, Record, Trail, useFormKey, useStorePage, type Act } from './common'
+import { Also, UnitPick } from './units'
 
 export const ProductionReturns = () => {
   const { data, error, loading, reload, act, busy, may, older } = useStorePage<{ issues: Issue[]; returns: ProductionReturn[] }>('return')
@@ -42,17 +44,22 @@ const ReturnForm = ({ issues, act, busy, onClose, onDone }: { issues: Issue[]; a
   const form = useFormKey()
   const [issue, setIssue] = useState(''), [date, setDate] = useState(today()), [reason, setReason] = useState(''), [check, setCheck] = useState(false)
   const [qty, setQty] = useState<Record<number, string>>({})
+  const [units, setUnits] = useState<Record<number, Kind>>({})
+  const unitOf = (l: IssueLine) => units[l.id] ?? kindOf(l, l.unit)
+  /** What is still there, in the unit that is chosen. */
+  const leftOf = (l: IssueLine) => (unitOf(l) === kindOf(l, l.unit) ? l.left : inUnit(l, l.stockLeft, l.kind, unitOf(l)))
   const from = issues.find(i => i.id === issue)
-  const save = async () => { const id = await act('save', { form, issue, date, reason, check, lines: from?.lines.map(l => ({ id: l.id, qty: qty[l.id] ?? '' })) ?? [] }, x => `${x} is saved. The stock is updated.`); if (id) onDone(id) }
+  const save = async () => { const id = await act('save', { form, issue, date, reason, check, lines: from?.lines.map(l => ({ id: l.id, qty: qty[l.id] ?? '', unit: unitOf(l) })) ?? [] }, x => `${x} is saved. The stock is updated.`); if (id) onDone(id) }
   return <FormView title="New Production return" onClose={onClose}><div className="po-form"><Form submit="Save" busy={busy} disabled={!from} onSubmit={save}>
     <div className="grid">
-      <Select label="Material issue" need value={issue} onChange={x => { setIssue(x); setQty({}) }} options={issues.map(i => ({ id: i.id, name: `${i.id} · ${i.vendor || i.to}${i.article && ` · ${i.article}`}` }))} hint={issues.length ? undefined : 'Production has no material. Rolls for cutting must be scanned there first.'} />
+      <Select label="Material issue" need value={issue} onChange={x => { setIssue(x); setQty({}); setUnits({}) }} options={issues.map(i => ({ id: i.id, name: `${i.id} · ${i.vendor || i.to}${i.article && ` · ${i.article}`}` }))} hint={issues.length ? undefined : 'Production has no material. Rolls for cutting must be scanned there first.'} />
       <Text label="Date" need type="date" max={today()} value={date} onChange={setDate} /><Text label="Reason" need value={reason} onChange={setReason} suggest={['Left over', 'Wrong material', 'Damaged']} />
     </div>
     {from && <><div className="po-lines"><table>
-      <thead><tr><th>Roll ID</th><th>Item</th><th className="num">With production</th><th className="num">Comes back</th></tr></thead>
-      <tbody>{from.lines.map(l => <tr key={l.id}><td><b>{l.stock}</b></td><td className="po-article" data-label="Item"><ItemCell i={l} /></td><td className="num" data-label="With production"><Qty n={clean(Number(l.qty) - Number(l.returned))} unit={l.unit} /></td>
-        <td data-label={`Comes back (${l.unit})`}><OutlinedInput size="small" fullWidth type="number" value={qty[l.id] ?? ''} onChange={e => setQty({ ...qty, [l.id]: e.target.value })} slotProps={{ input: { 'aria-label': `Comes back, ${l.stock}`, inputMode: 'decimal', min: 0, step: 'any' } }} /></td></tr>)}</tbody>
+      <thead><tr><th>Roll ID</th><th>Item</th><th className="num">With production</th><th className="num">Comes back</th><th>Unit</th></tr></thead>
+      <tbody>{from.lines.map(l => <tr key={l.id}><td><b>{l.stock}</b></td><td className="po-article" data-label="Item"><ItemCell i={l} /></td><td className="num" data-label="With production">{unitOf(l) === kindOf(l, l.unit) ? <Qty n={l.left} unit={l.unit} /> : <Qty n={leftOf(l)} unit={unitOf(l)} />}</td>
+        <td data-label="Comes back"><OutlinedInput size="small" fullWidth type="number" value={qty[l.id] ?? ''} error={Number(qty[l.id]) > Number(leftOf(l))} onChange={e => setQty({ ...qty, [l.id]: e.target.value })} slotProps={{ input: { 'aria-label': `Comes back, ${l.stock}`, inputMode: 'decimal', min: 0, step: 'any' } }} /><Also i={l} qty={qty[l.id] ?? ''} unit={unitOf(l)} /></td>
+        {l.kind && inUnit(l, '1', 'KG', 'MTR') ? <td data-label="Unit"><UnitPick i={l} value={unitOf(l)} onChange={u => setUnits({ ...units, [l.id]: u })} label={`Unit, ${l.stock}`} /></td> : <td className="po-unit">{l.unit}</td>}</tr>)}</tbody>
     </table></div>
     <Check checked={check} onChange={setCheck}>QC must check it before it can be used again</Check></>}
   </Form></div></FormView>

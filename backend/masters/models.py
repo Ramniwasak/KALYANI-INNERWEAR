@@ -35,16 +35,16 @@ def saved_by():
     return models.CharField(max_length=150)
 
 
-def simple(name, table):
-    """A master with only a name."""
+def simple(name, table, **more):
+    """A master with only a name, and perhaps one thing more."""
     return type(name, (models.Model,), {
-        '__module__': __name__, 'code': code(), 'name': models.CharField(max_length=200, unique=True),
+        '__module__': __name__, 'code': code(), 'name': models.CharField(max_length=200, unique=True), **more,
         'saved_by': saved_by(), 'saved_on': models.DateTimeField(), 'Meta': type('Meta', (), {'db_table': table})})
 
 
-ItemType = simple('ItemType', 'item_types')
+ItemType = simple('ItemType', 'item_types', converts=text('unit_conversion', 10))  # Yes: KG, MTR and YD of its items go into each other, see units.py
 Colour = simple('Colour', 'colours')
-Unit = simple('Unit', 'units')
+Unit = simple('Unit', 'units', measures=text('measures_in', 10))  # KG, MTR, YD, IN or Other
 Warehouse = simple('Warehouse', 'warehouses')
 CuttingTable = simple('CuttingTable', 'tables')
 Cup = simple('Cup', 'cups')
@@ -163,7 +163,9 @@ class Item(models.Model):
     subCategory1 = text('sub_category_1')  # a name in sub_categories, under the category of this row
     subCategory2 = text('sub_category_2')
     colour = link(Colour, db_column='colour', null=True)
-    unit = link(Unit, db_column='unit')
+    unit = link(Unit, db_column='unit')  # the stock is counted in this one
+    purchaseUnit = text('purchase_unit', 10)  # KG, MTR or YD, only what a form starts with. Blank: the same as unit
+    issueUnit = text('issue_unit', 10)
     attributeType = text('attribute_type')
     itemType = link(ItemType, db_column='item_type', null=True)
     gsm = text('gsm', 40)
@@ -226,6 +228,8 @@ SIZES = {
     'Panty': ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'],
 }
 CHOICES = {
+    ('itemType', 'converts'): ['Yes', 'No'], ('unit', 'measures'): ['KG', 'MTR', 'YD', 'IN', 'Other'],
+    ('item', 'purchaseUnit'): ['KG', 'MTR', 'YD'], ('item', 'issueUnit'): ['KG', 'MTR', 'YD'],
     ('item', 'lifoFifo'): ['LIFO', 'FIFO'], ('item', 'qcReq'): ['Yes', 'No'],
     ('article', 'type'): ['Finished Good', 'Production'], ('article', 'active'): ['Active', 'Deactive'],
     ('vendor', 'type'): ['Raw material', 'Job work', 'Stitching', 'Finished goods'],

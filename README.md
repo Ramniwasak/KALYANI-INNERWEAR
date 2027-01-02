@@ -170,9 +170,23 @@ Rules for changes here:
 - A form sends one `form` key, so a double click saves it once, also when the answer got lost on the way. A new PO does the same.
 - The lists show one year and all that is not finished (`newest` in `ledger.py`). `?all=1`, the button Show older, gives the rest. With 30,000 rolls this keeps a page near one second.
 - Nothing is given out or sent back with a date before its MR. `savedOn` refuses a change to a document that somebody else changed meanwhile.
+- **Fabric in KG, MTR and YD:** see [Units of fabric](#units-of-fabric).
 - Rights: Delete means cancel. Admin means approve, undo a QC approval, and receive more than the PO has pending.
 
 Not built yet: a way to enter the stock that was in the godown before this software.
+
+## Units of fabric
+
+KG, MTR and YD of fabric go into each other, roll by roll, with the GSM and the full open width in inches that the QC measured. `backend/masters/units.py` has the only formula, `frontend/src/domain/units.ts` the same one for the screens, and both are tested with the same numbers. A new page or report with fabric uses these, never an own formula.
+
+- Which items: those of an Item Type with Unit conversion Yes, whose unit measures KG, MTR or YD (`Units.of`). Everything else has one unit, as before.
+- `stock` and `stock_ledger` stay in the unit of the item. What a person typed stands beside it: `entered_qty`, `entered_unit`, and in the ledger the GSM and width it was turned with.
+- PO, gate entry, MR, QC quantities and debit notes stay in the unit of the PO line, so a conversion never changes received, pending or an amount.
+- A roll takes GSM and width from the Item Master at the MR. The approval of its first QC puts the actual ones in and corrects the stock (`measure` in `quality.py`); undo takes that back. After that they stay, also when the item changes.
+- The Stock page shows a roll in the unit it was bought in (`placeAs`, `boughtIn` in `frontend/src/domain/store.ts`) and beside it in the unit chosen in the head of the column. Only the tables count in the unit of the item.
+- Rounded once, at the end, to 3 digits. Who types all that is shown takes exactly what is left (`Work.typed`), so no roll ends with a rest of 0.001.
+- A vendor price keeps the unit it was given for (`vendor_prices.unit`).
+- No factor between KG and length is saved or guessed. Without GSM and width the software refuses.
 
 ## Chat and documents
 

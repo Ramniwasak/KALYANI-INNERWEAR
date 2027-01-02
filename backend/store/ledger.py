@@ -5,14 +5,16 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db.models import Q, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from accounts.base import Refused
 from accounts.rights import PAGES, my_rights
+from masters import units
 from masters.models import Item
 from masters.views import plain, read, stamp
 from purchase.models import APPROVED as PO_APPROVED
-from purchase.models import REJECT, SENT, PurchaseOrder
+from purchase.models import REJECT, SENT, PurchaseOrder, PurchaseOrderItem
 from purchase.views import MONTHS, read_date
 
 from .models import APPROVED, CANCELLED, PENDING, PLACES, SUBMITTED, Check, GateEntryItem, History, Movement, Stock
@@ -20,6 +22,12 @@ from .models import APPROVED, CANCELLED, PENDING, PLACES, SUBMITTED, Check, Gate
 ZERO = Decimal(0)
 #: A roll is asked for by these words in a message
 WORDS = {'qc': 'waiting for QC', 'available': 'available', 'hold': 'on hold', 'rejected': 'rejected'}
+ITEM_MASTER, MEASURED = 'Item Master', 'QC'
+
+
+def measures(stock):
+    """GSM and width of a roll. A roll from before version 53 takes those of its item until something happens to it."""
+    return (stock.gsm, stock.width) if stock.gsm and stock.width else units.of_item(stock.item)
 
 
 def need(user, page, right):
@@ -36,6 +44,7 @@ class Work:
 
     def __init__(self, user):
         self.user, self.by, self.now = user, user.get_username(), timezone.now()
+        self.units = units.Units()
         self.orders = set()  # the POs of what was changed
 
     def save(self, row):
@@ -50,8 +59,28 @@ class Work:
             raise Refused('This was saved already. Look at the list.')
         History.objects.create(document=document, what=what, note=note, form=form, saved_by=self.by, saved_on=self.now)
 
-    def move(self, stock, changes, what, document, line):
+    def typed(self, stock, x, left, says, whole=None):
+        """What was typed of a roll: in the unit of the stock, as it was typed, and that unit. `left` is the most it can be.
+        Who types all that is shown gets exactly what is left, so rounding leaves nothing behind and never takes too much.
+        `whole` is the same as `left` in the unit in which it was typed before, when that is known: then that is what is shown."""
+        unit, qty = self.units.asked(stock.item, x.get('unit')), quantity(x.get('qty'), blank=True)
+        shown = self.units.change(left, stock.item.unit_id, unit, measures(stock))
+        exact = whole and whole[1] == unit
+        if exact:
+            shown = whole[0]
+        if qty > shown and (exact or self.units.change(qty, unit, stock.item.unit_id, measures(stock)) != left):  # 90 MTR can be the same KG as 89.998
+            raise Refused(f'{stock.code}: only {plain(shown)} {unit} {says}')
+        if not qty:
+            return qty, qty, unit
+        base = left if qty >= shown else min(left, self.units.change(qty, unit, stock.item.unit_id, measures(stock)))
+        if not base:
+            raise Refused(f'{stock.code}: {plain(qty)} {unit} is too little')
+        return base, qty, unit
+
+    def move(self, stock, changes, what, document, line, entered=(None, '')):
         """The only way a quantity changes. `changes` is place -> how much more (or less) is there now."""
+        if not (stock.gsm and stock.width) and self.units.of(stock.item) and all(units.of_item(stock.item)):
+            (stock.gsm, stock.width), stock.measuredBy = units.of_item(stock.item), ITEM_MASTER  # from now on its own
         rows = []
         for place, change in changes.items():
             if not change:
@@ -61,13 +90,13 @@ class Work:
                 raise Refused(f'{stock.code}: only {plain(getattr(stock, place))} {stock.item.unit_id} is {WORDS[place]}')
             setattr(stock, place, left)
             rows.append(Movement(moved_on=self.now, stock=stock, item_id=stock.item_id, place=PLACES[place], came=max(change, ZERO), went=max(-change, ZERO),
-                                 balance=left, what=what, document=document, line=line, saved_by=self.by))
+                                 balance=left, what=what, document=document, line=line, saved_by=self.by, entered=entered[0], enteredUnit=entered[1], gsm=stock.gsm, width=stock.width))
         self.save(stock)
         Movement.objects.bulk_create(rows)
 
-    def undo(self, stock, changes, what, document, line):
+    def undo(self, stock, changes, what, document, line, entered=(None, '')):
         """Writes the opposite. The first line stays in the ledger."""
-        self.move(stock, {place: -change for place, change in changes.items()}, f'{what}, cancelled', document, line)
+        self.move(stock, {place: -change for place, change in changes.items()}, f'{what}, cancelled', document, line, entered)
 
 
 def next_code(prefix, model, day):
@@ -173,13 +202,33 @@ def find_all(model, data):
 # What is shown of an item, and how much of a PO came
 
 def items(codes=None):
-    found = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'unit', 'lifoFifo', 'qcReq', 'gsm', 'width', 'category__name', 'category__itemType').select_related('category')
-    return {i.code: i for i in (found if codes is None else found.filter(code__in=codes))}
+    found = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'unit', 'purchaseUnit', 'issueUnit', 'lifoFifo', 'qcReq', 'gsm', 'width', 'category__name', 'category__itemType').select_related('category')
+    known, out = units.Units(), {}
+    for i in found if codes is None else found.filter(code__in=codes):
+        i.units, i.kind = known, known.of(i)
+        out[i.code] = i
+    return out
 
 
-def item_json(item):
-    return {'item': item.code, 'name': item.name, 'colour': item.colour_id or '', 'technicalName': item.technicalName, 'itemType': type_of(item), 'category': item.category_id, 'unit': item.unit_id,
-            'gsm': item.gsm, 'width': item.width}
+def item_json(item, unit=''):
+    """`unit` is the one of the quantities beside it, when they are not in the unit of the stock."""
+    return {'item': item.code, 'name': item.name, 'colour': item.colour_id or '', 'technicalName': item.technicalName, 'itemType': type_of(item), 'category': item.category_id, 'unit': item.units.name(item, unit),
+            'gsm': item.gsm, 'width': item.width, 'kind': item.kind, 'stockUnit': item.unit_id, 'issueUnit': item.issueUnit}
+
+
+def entered_json(row, item):
+    """A quantity as it was typed, and what that was in the stock."""
+    return {**item_json(item, row.enteredUnit), 'qty': plain(row.qty if row.entered is None else row.entered), 'stockQty': plain(row.qty)}
+
+
+def roll_json(stock, item):
+    gsm, width = (stock.gsm, stock.width) if stock.gsm and stock.width else units.of_item(item)
+    return {'gsm': plain(gsm) if gsm else '', 'width': plain(width) if width else '', 'measuredBy': stock.measuredBy or ITEM_MASTER}
+
+
+def order_units(rows):
+    """(PO, line) -> the unit it was ordered in."""
+    return {(order, line): unit for order, line, unit in PurchaseOrderItem.objects.filter(order__in=rows).values_list('order_id', 'line', 'unit')}
 
 
 def open_orders():
@@ -188,13 +237,15 @@ def open_orders():
 
 
 def progress(orders=None):
-    """(PO, line) -> received, accepted, rejected, hold and inQc. Always added up from the rolls and their checks."""
+    """(PO, line) -> received, accepted, rejected, hold and inQc, in the unit of the PO. Always added up from
+    the rolls and their checks, so turning a roll into another unit never changes what a PO waits for."""
     out = defaultdict(lambda: dict.fromkeys(('received', 'accepted', 'rejected', 'hold', 'inQc'), ZERO))
     rolls = Stock.objects.exclude(receipt__status=CANCELLED)
     checks = Check.objects.filter(source__startswith='MR/', status__in=(PENDING, SUBMITTED, APPROVED))
     if orders is not None:
         rolls, checks = rolls.filter(order__in=orders), checks.filter(stock__order__in=orders)
-    for r in rolls.values('order_id', 'line').annotate(n=Sum('received')):
+    came = Sum(Coalesce('originalQty', 'received'))
+    for r in rolls.values('order_id', 'line').annotate(n=came):
         out[r['order_id'], r['line']]['received'] = r['n']
     for c in checks.values('stock__order_id', 'stock__line', 'status', 'place').annotate(q=Sum('qty'), a=Sum('accepted'), r=Sum('rejected')):
         line = out[c['stock__order_id'], c['stock__line']]
@@ -204,6 +255,6 @@ def progress(orders=None):
         else:
             line['hold' if c['place'] == 'hold' else 'inQc'] += c['q']
     # Items that need no QC are accepted when they are received
-    for r in rolls.exclude(checks__source__startswith='MR/').values('order_id', 'line').annotate(n=Sum('received')):
+    for r in rolls.exclude(checks__source__startswith='MR/').values('order_id', 'line').annotate(n=came):
         out[r['order_id'], r['line']]['accepted'] += r['n']
     return out

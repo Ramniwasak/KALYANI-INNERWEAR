@@ -9,14 +9,15 @@ from accounts.base import Refused
 from masters.models import Article, Bin, Vendor
 from masters.views import plain, stamp
 
-from .ledger import ZERO, after_receipt, find, find_all, item_json, items, newest, next_code, past, quantity, reason_of, rows_of, words
+from .ledger import ZERO, after_receipt, entered_json, find, find_all, item_json, items, measures, newest, next_code, past, reason_of, roll_json, rows_of, words
 from .models import (APPROVED, CANCELLED, COMPLETED, CUTTING, ISSUED, PLACES, QC_PENDING, REVERSED, TO_VENDOR, Check, Issue, IssueItem, Movement, ProductionReturn, Stock)
 from .receiving import bins_json, new_check, place_json, read_bin, settle, stop_checks
 
 
 def rolls_json(rolls, known):
     bins = {b.code: b for b in Bin.objects.all()}
-    return [{'id': s.code, 'vendorRoll': s.vendorRoll, **item_json(known[s.item_id]), 'order': s.order_id, 'mr': s.receipt_id, 'vendor': s.receipt.vendor_id, 'date': s.receipt.date.isoformat(),
+    return [{'id': s.code, 'vendorRoll': s.vendorRoll, **item_json(known[s.item_id]), **roll_json(s, known[s.item_id]), 'originalQty': plain(s.received if s.originalQty is None else s.originalQty),
+             'originalUnit': known[s.item_id].units.name(known[s.item_id], s.originalUnit), 'order': s.order_id, 'mr': s.receipt_id, 'vendor': s.receipt.vendor_id, 'date': s.receipt.date.isoformat(),
              **place_json(s, bins), 'received': plain(s.received), **{p: plain(getattr(s, p)) for p in PLACES}, 'savedOn': stamp(s.saved_on)} for s in rolls.select_related('receipt').order_by('receipt__date', Length('code'), 'code')]
 
 
@@ -48,9 +49,19 @@ def ledger_list(month):
         raise Refused('This is not a month')
     zone = timezone.get_current_timezone()
     start, end = (datetime(d.year, d.month, 1, tzinfo=zone) for d in (first, last))
-    known = items()
-    return {'rows': [{'id': m.pk, 'on': stamp(m.moved_on), 'stock': m.stock_id, **item_json(known[m.item_id]), 'place': m.place, 'came': plain(m.came), 'went': plain(m.went),
-                      'balance': plain(m.balance), 'what': m.what, 'document': m.document, 'by': m.saved_by} for m in Movement.objects.filter(moved_on__gte=start, moved_on__lt=end).order_by('-pk')]}
+    return {'rows': movements_json(Movement.objects.filter(moved_on__gte=start, moved_on__lt=end).order_by('-pk'), items())}
+
+
+def movements_json(rows, known):
+    return [{'id': m.pk, 'on': stamp(m.moved_on), 'stock': m.stock_id, **item_json(known[m.item_id]), 'place': m.place, 'came': plain(m.came), 'went': plain(m.went),
+             'balance': plain(m.balance), 'what': m.what, 'document': m.document, 'by': m.saved_by, 'entered': '' if m.entered is None else plain(m.entered), 'enteredUnit': m.enteredUnit,
+             'gsm': plain(m.gsm) if m.gsm else '', 'width': plain(m.width) if m.width else ''} for m in rows]
+
+
+def roll_moves(code):
+    """All that happened to one roll, with each conversion, the first one first."""
+    rows = Movement.objects.filter(stock=code).order_by('pk')
+    return {'rows': movements_json(rows, items(rows.values('item')))}
 
 
 # Material issue
@@ -59,12 +70,23 @@ def returned():
     return dict(ProductionReturn.objects.exclude(status=CANCELLED).values_list('sent_id').annotate(Sum('qty')))
 
 
+def issue_line(x, item, back):
+    """One roll of an issue. What came back and what is still there, in the unit it was given out in."""
+    x.stock.item = item
+    given = entered_json(x, item)
+    gone = back.get(x.pk, ZERO)
+
+    def shown(n):
+        return given['qty'] if n == x.qty else plain(item.units.change(n, item.unit_id, given['unit'], measures(x.stock)))
+    return {'id': x.pk, 'stock': x.stock_id, **given, **roll_json(x.stock, item), 'returned': shown(gone), 'left': shown(x.qty - gone), 'stockLeft': plain(x.qty - gone),
+            'scannedBy': x.scanned_by, 'scannedOn': stamp(x.scanned_on) if x.scanned_on else ''}
+
+
 def issues_json(issues, known):
     back = returned()
     return [{'id': i.code, 'date': i.date.isoformat(), 'to': i.to, 'vendor': i.vendor_id or '', 'article': i.article, 'reference': i.reference, 'remarks': i.remarks, 'status': i.status, 'madeBy': i.made_by, 'savedOn': stamp(i.saved_on),
-             'lines': [{'id': x.pk, 'stock': x.stock_id, **item_json(known[x.item_id]), 'qty': plain(x.qty), 'returned': plain(back.get(x.pk, ZERO)),
-                        'scannedBy': x.scanned_by, 'scannedOn': stamp(x.scanned_on) if x.scanned_on else ''} for x in sorted(i.lines.all(), key=lambda x: x.pk)]}
-            for i in issues.prefetch_related('lines').order_by('-date', '-code')]
+             'lines': [issue_line(x, known[x.item_id], back) for x in sorted(i.lines.all(), key=lambda x: x.pk)]}
+            for i in issues.prefetch_related('lines__stock').order_by('-date', '-code')]
 
 
 def issue_list(mine, first=None):
@@ -100,7 +122,7 @@ def issue_save(work, data, mine):
     asked = {str(x.get('stock') or ''): x for x in given}
     if len(asked) != len(given):
         raise Refused('A roll is there two times')
-    stocks = {s.code: s for s in Stock.objects.filter(code__in=asked).select_related('item', 'receipt')}
+    stocks = {s.code: s for s in Stock.objects.filter(code__in=asked).select_related('item__category', 'receipt')}
     issue.code = next_code('MI', Issue, issue.date)
     issue.status = ISSUED if issue.to == CUTTING else COMPLETED  # a vendor does not scan here
     work.save(issue)
@@ -108,12 +130,12 @@ def issue_save(work, data, mine):
         stock = stocks.get(code)
         if stock is None:
             raise Refused(f'{code} is not in the stock')
-        qty = quantity(x.get('qty'))
+        qty, entered, unit = work.typed(stock, x, stock.available, 'is available', (stock.originalQty, stock.originalUnit) if stock.originalQty and stock.available == stock.received else None)
         if not qty:
             raise Refused(f'{code}: the quantity must be more than 0')
         after_receipt(issue.date, stock)
-        line = IssueItem.objects.create(issue=issue, stock=stock, item=stock.item, qty=qty)
-        work.move(stock, {'available': -qty}, issue_what(issue), issue.code, line.pk)
+        line = IssueItem.objects.create(issue=issue, stock=stock, item=stock.item, qty=qty, entered=entered, enteredUnit=unit)
+        work.move(stock, {'available': -qty}, issue_what(issue), issue.code, line.pk, (entered, unit))
     work.log(issue.code, 'Issued', form=data.get('form'))
     return issue.code
 
@@ -126,7 +148,7 @@ def issue_cancel(work, data, mine):
     if back:
         raise Refused(f'First cancel the Production return {back.code}')
     for line in issue.lines.select_related('stock__item'):
-        work.undo(line.stock, {'available': -line.qty}, issue_what(issue), issue.code, line.pk)
+        work.undo(line.stock, {'available': -line.qty}, issue_what(issue), issue.code, line.pk, (line.entered, line.enteredUnit))
     issue.status = CANCELLED
     work.save(issue)
     work.log(issue.code, 'Cancelled', reason)
@@ -139,7 +161,7 @@ def scan_list(mine, first=None):
     known = items()
     lines = IssueItem.objects.filter(issue__to=CUTTING).exclude(issue__status=CANCELLED).select_related('issue')
     start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
-    return {'lines': [{'id': x.pk, 'issue': x.issue_id, 'date': x.issue.date.isoformat(), 'article': x.issue.article, 'stock': x.stock_id, **item_json(known[x.item_id]), 'qty': plain(x.qty),
+    return {'lines': [{'id': x.pk, 'issue': x.issue_id, 'date': x.issue.date.isoformat(), 'article': x.issue.article, 'stock': x.stock_id, **entered_json(x, known[x.item_id]),
                        'scannedBy': x.scanned_by, 'scannedOn': stamp(x.scanned_on) if x.scanned_on else ''}
                       for x in lines.filter(Q(scanned_on=None) | Q(scanned_on__gte=start)).order_by('issue__date', 'pk')]}
 
@@ -171,10 +193,10 @@ def return_list(mine, first=None):
     issues = issues_json(given, known) if 'add' in mine else []
     returns, more = newest(ProductionReturn.objects.select_related('issue', 'sent'), first, 'date', Q(status=QC_PENDING))
     for i in issues:  # only what production has, and did not give back yet
-        i['lines'] = [x for x in i['lines'] if (i['to'] == TO_VENDOR or x['scannedOn']) and x['qty'] != x['returned']]
+        i['lines'] = [x for x in i['lines'] if (i['to'] == TO_VENDOR or x['scannedOn']) and x['left'] != '0']
     return {'issues': [i for i in issues if i['lines']], 'older': older or more,
-            'returns': [{'id': r.pk, 'code': r.code, 'date': r.date.isoformat(), 'issue': r.issue_id, 'from': r.issue.vendor_id or CUTTING, 'stock': r.stock_id, **item_json(known[r.sent.item_id]),
-                         'qty': plain(r.qty), 'check': r.needsQc, 'reason': r.reason, 'status': r.status, 'madeBy': r.made_by, 'savedOn': stamp(r.saved_on)}
+            'returns': [{'id': r.pk, 'code': r.code, 'date': r.date.isoformat(), 'issue': r.issue_id, 'from': r.issue.vendor_id or CUTTING, 'stock': r.stock_id, **entered_json(r, known[r.sent.item_id]),
+                         'check': r.needsQc, 'reason': r.reason, 'status': r.status, 'madeBy': r.made_by, 'savedOn': stamp(r.saved_on)}
                         for r in returns.order_by('-pk')]}
 
 
@@ -190,25 +212,26 @@ def return_save(work, data, mine):
         raise Refused(f'The date is before the date of {issue.code}')
     if not reason:
         raise Refused('Write why it comes back')
-    sent, back, code, qc_no, seen = {str(x.pk): x for x in issue.lines.select_related('stock__item')}, returned(), next_code('PR', ProductionReturn, day), None, set()
+    sent, back, code, qc_no, seen = {str(x.pk): x for x in issue.lines.select_related('stock__item__category')}, returned(), next_code('PR', ProductionReturn, day), None, set()
     for x in rows_of(data.get('lines')):
-        line, qty = sent.get(str(x.get('id'))), quantity(x.get('qty'), blank=True)
+        line = sent.get(str(x.get('id')))
         if line is None or line.pk in seen:
             raise Refused('Wrong data')
         seen.add(line.pk)
-        if not qty:
+        if not x.get('qty'):
             continue
         if issue.to == CUTTING and not line.scanned_on:
             raise Refused(f'{line.stock_id} was not scanned at cutting yet')
-        left = line.qty - back.get(line.pk, ZERO)
-        if qty > left:
-            raise Refused(f'{line.stock_id}: only {plain(left)} {line.stock.item.unit_id} of it is with production')
-        row = ProductionReturn(code=code, date=day, issue=issue, sent=line, stock=line.stock, qty=qty, needsQc=check, reason=reason, status=QC_PENDING if check else COMPLETED, made_by=work.by)
+        gone = back.get(line.pk, ZERO)
+        qty, entered, unit = work.typed(line.stock, {'qty': x['qty'], 'unit': x.get('unit') or line.enteredUnit}, line.qty - gone, 'of it is with production', None if gone or line.entered is None else (line.entered, line.enteredUnit))
+        if not qty:
+            continue
+        row = ProductionReturn(code=code, date=day, issue=issue, sent=line, stock=line.stock, qty=qty, entered=entered, enteredUnit=unit, needsQc=check, reason=reason, status=QC_PENDING if check else COMPLETED, made_by=work.by)
         work.save(row)
-        work.move(line.stock, {'qc' if check else 'available': qty}, WHAT, code, row.pk)
+        work.move(line.stock, {'qc' if check else 'available': qty}, WHAT, code, row.pk, (entered, unit))
         if check:
             qc_no = qc_no or next_code('QC', Check, timezone.localdate())
-            new_check(work, line.stock, qc_no, code, 'qc', 1, qty)
+            new_check(work, line.stock, qc_no, code, 'qc', 1, entered, unit, qty)
     if not ProductionReturn.objects.filter(code=code).exists():
         raise Refused('Type the quantity that comes back')
     work.log(code, 'Made', f'QC {qc_no}' if qc_no else '', form=data.get('form'))
@@ -221,7 +244,7 @@ def return_cancel(work, data, mine):
         raise Refused(f'{rows[0].code} is cancelled already')
     stop_checks(work, rows[0].code, rows[0].code)
     for r in rows:
-        work.undo(r.stock, {'qc' if r.needsQc else 'available': r.qty}, WHAT, r.code, r.pk)
+        work.undo(r.stock, {'qc' if r.needsQc else 'available': r.qty}, WHAT, r.code, r.pk, (r.entered, r.enteredUnit))
         r.status = CANCELLED
         work.save(r)
     work.log(rows[0].code, 'Cancelled', reason)

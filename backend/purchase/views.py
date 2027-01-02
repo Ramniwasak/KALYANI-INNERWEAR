@@ -18,7 +18,8 @@ from accounts.base import unless_same
 from accounts.mail import send as send_mail
 from accounts.rights import my_rights
 from accounts.views import Base, Refused
-from masters.models import Article, Category, Item, Vendor
+from masters import units
+from masters.models import Article, Category, Item, ItemType, Unit, Vendor
 from masters.views import ONE, plain, read, stamp
 from server import notices
 from store.models import CANCELLED, Check, GateEntry, Receipt, Stock
@@ -99,7 +100,7 @@ def read_lines(given, order):
         raise Refused('Wrong data')
     if not given:
         raise Refused('Add at least one item')
-    items = {i.code: i for i in Item.objects.filter(code__in={str(x.get('item') or '') for x in given})}
+    items, known = {i.code: i for i in Item.objects.select_related('category').filter(code__in={str(x.get('item') or '') for x in given})}, units.Units()
     old = list(order.lines.all()) if order.code else []
     had_articles = {x.article for x in old}
     articles = {n.lower(): n for n in Article.objects.values_list('name', flat=True).distinct()}
@@ -114,9 +115,11 @@ def read_lines(given, order):
                 if article.lower() not in articles:
                     raise Refused(f'Article "{article}" is not in the article master')
                 article = articles[article.lower()]
+            unit = known.asked(item, x.get('unit'))
+            known.change(Decimal(1), unit, item.unit_id, units.of_item(item))  # refuses what the MR could not take into the stock
             line = PurchaseOrderItem(
                 line=n, item=item, itemName=item.name, colour=item.colour_id or '', technicalName=item.technicalName, category=item.category_id,
-                gsm=item.gsm, width=item.width, unit=item.unit_id, article=article,
+                gsm=item.gsm, width=item.width, unit=unit, article=article,
                 **{k: read('po', LINE[k], x.get(k), {}) for k in ('qty', 'rate', 'remarks')},
                 gst=read('po', LINE['gst'], x.get('gst') or '0', {}), delivery=read_date(x.get('delivery'), 'Delivery Date') or order.delivery)
             if line.delivery and line.delivery < order.date:
@@ -198,17 +201,19 @@ def lists():
     on the masters."""
     # Only the columns that are shown, because this is read each time somebody looks at the page
     vendors = Vendor.objects.only('code', 'name', 'phone', 'email').filter(type=RAW).order_by('name')
-    items = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'subCategory1', 'gsm', 'width', 'unit', 'gst', 'category__name', 'category__itemType').select_related('category').order_by('name', 'colour_id')
-    prices = {}  # vendor -> item -> the accepted price
+    items = Item.objects.only('code', 'name', 'colour', 'technicalName', 'category', 'subCategory1', 'gsm', 'width', 'unit', 'purchaseUnit', 'gst', 'category__name', 'category__itemType').select_related('category').order_by('name', 'colour_id')
+    prices, named, known = {}, {}, units.Units()  # vendor -> item -> the accepted price, and what that is for: KG, MTR or YD. Blank: for the unit of the item
     codes = {v.name.lower(): v.code for v in vendors}
-    for name, item, price in VendorPrice.objects.exclude(price=None).values_list('vendor_id', 'item_id', 'price'):
+    for name, item, price, unit in VendorPrice.objects.exclude(price=None).values_list('vendor_id', 'item_id', 'price', 'unit'):
         if name.lower() in codes:
             prices.setdefault(codes[name.lower()], {})[item] = plain(price)
+            if unit:
+                named.setdefault(codes[name.lower()], {})[item] = known.kind(unit)
     return {
-        'prices': prices,
+        'prices': prices, 'priceUnits': named,
         'vendors': [{'id': v.code, 'name': v.name, 'phone': v.phone if re.fullmatch(r'\d{10}', v.phone) else '', 'email': v.email} for v in vendors],
         'items': [{'id': i.code, 'name': i.name, 'colour': i.colour_id or '', 'technicalName': i.technicalName, 'itemType': i.category.itemType_id or '' if i.category_id else '', 'category': i.category_id, 'subCategory': i.subCategory1, 'gsm': i.gsm,
-                   'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else ''}
+                   'width': i.width, 'unit': i.unit_id, 'gst': plain(i.gst) if i.gst is not None else '', 'kind': known.of(i), 'purchaseUnit': i.purchaseUnit}
                   for i in items],
         'articles': list(Article.objects.exclude(active='Deactive').order_by('name').values_list('name', flat=True).distinct()),
     }
@@ -225,7 +230,7 @@ class OrdersView(Base):
             orders.sort(key=lambda o: (o['date'], o['id']), reverse=True)
             waiting = VendorPrice.objects.filter(status=WAITS).count() if answers else 0
             return {'orders': orders, 'lists': lists() if writes else None, 'pricesWaiting': waiting}
-        return unless_same(request, [*TABLES, Vendor, Item, Category, Article, Receipt, Stock, Check], ('orders', writes, answers), make)
+        return unless_same(request, [*TABLES, Vendor, Item, Category, ItemType, Unit, Article, Receipt, Stock, Check], ('orders', writes, answers), make)
 
     def post(self, request):
         with ONE, transaction.atomic():

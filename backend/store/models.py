@@ -30,6 +30,11 @@ def zero(column):
     return models.DecimalField(max_digits=18, decimal_places=3, default=0, db_column=column)
 
 
+def typed(column, **more):
+    """A quantity or a measure as a person typed it, in the unit beside it."""
+    return models.DecimalField(max_digits=18, decimal_places=3, null=True, db_column=column, **more)
+
+
 def table(name, **more):
     return type('Meta', (), {'db_table': name, **more})
 
@@ -92,7 +97,12 @@ class Stock(models.Model):
     vendorRoll = text('vendor_roll_no', 60)
     warehouse = link(Warehouse, db_column='warehouse', null=True)
     bin = point(Bin, 'bin_code', null=True)
-    received = number('received_qty', 3)
+    received = number('received_qty', 3)  # in the unit of the item, like all quantities below
+    originalQty = typed('original_qty')  # as it was bought, in the unit of the PO. Blank in a roll from before version 53
+    originalUnit = text('original_unit', 200)
+    gsm = typed('gsm')
+    width = typed('width_in')
+    measuredBy = text('measured_by', 20)  # QC, or the item master until then
     qc = zero('qc_pending_qty')
     available = zero('available_qty')
     hold = zero('hold_qty')
@@ -117,6 +127,10 @@ class Movement(models.Model):
     came = zero('qty_in')
     went = zero('qty_out')
     balance = number('balance_qty', 3)  # of this roll, in this stock type
+    entered = typed('entered_qty')  # what the person typed, and with which GSM and width it was turned into the unit of the stock
+    enteredUnit = text('entered_unit', 200)
+    gsm = typed('gsm')
+    width = typed('width_in')
     what = models.CharField(max_length=40, db_column='movement')
     document = models.CharField(max_length=20, db_index=True, db_column='document_no')
     line = models.PositiveBigIntegerField(db_column='document_line')
@@ -134,7 +148,11 @@ class Check(models.Model):
     stock = point(Stock, 'stock_id', back='checks')
     place = models.CharField(max_length=20, db_column='checked_from')  # 'qc' or 'hold', see PLACES
     round = models.PositiveIntegerField(db_column='check_no')  # 1 is the first check, 2 the one after a hold
-    qty = number('qty', 3)
+    qty = number('qty', 3)  # like accepted, rejected and hold in `unit`, the one of the PO
+    unit = text('unit', 200)
+    stockQty = typed('stock_qty')  # the same quantity in the unit of the stock
+    gsm = typed('actual_gsm')
+    width = typed('actual_width_in')
     accepted = zero('accepted_qty')
     rejected = zero('rejected_qty')
     hold = zero('hold_qty')
@@ -160,6 +178,8 @@ class SupplierReturn(models.Model):
     order = point(PurchaseOrder, 'order_no')
     stock = point(Stock, 'stock_id')
     qty = number('qty', 3)
+    entered = typed('entered_qty')  # in the unit of the PO, because the rate is for that one
+    enteredUnit = text('entered_unit', 200)
     oldRate = number('po_rate', 4)
     rate = number('rate', 4)  # the PO rate for a debit note, or the new price
     gst = number('gst_percent', 4)
@@ -198,6 +218,8 @@ class IssueItem(models.Model):
     stock = point(Stock, 'stock_id')
     item = point(Item, 'item_code')
     qty = number('qty', 3)
+    entered = typed('entered_qty')
+    enteredUnit = text('entered_unit', 200)
     scanned_by = text('scanned_by', 150)
     scanned_on = models.DateTimeField(null=True)
 
@@ -213,6 +235,8 @@ class ProductionReturn(models.Model):
     sent = point(IssueItem, 'issue_item_id', back='returns')
     stock = point(Stock, 'stock_id')
     qty = number('qty', 3)
+    entered = typed('entered_qty')
+    enteredUnit = text('entered_unit', 200)
     needsQc = models.BooleanField(default=False, db_column='qc_needed')
     reason = text('reason', 500)
     status = models.CharField(max_length=20, default=COMPLETED)
