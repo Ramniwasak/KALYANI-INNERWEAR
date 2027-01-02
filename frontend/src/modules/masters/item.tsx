@@ -12,7 +12,7 @@ import { Pick } from './pick'
 const LEVELS = ['itemType', 'category', 'subCategory1']
 
 /** The other fields in groups. A field that is in no group comes in the last one. */
-const PARTS: [string, string[] | undefined][] = [['Technical details', ['technicalName', 'refCode', 'gsm', 'width']], ['Unit, tax and price', ['unit', 'hsnCode', 'gst', 'issuePrice']], ['Store and checking', undefined]]
+const PARTS: [string, string[] | undefined][] = [['Technical details', ['technicalName', 'refCode', 'gsm', 'width']], ['Unit and tax', ['unit', 'hsnCode', 'gst']], ['Store and checking', undefined]]
 const KNOWN = [...LEVELS, 'name', 'colour', ...PARTS.flatMap(([, keys]) => keys ?? [])]
 
 /** Raw material. A new item is made in every ticked colour at once, each with its own Item Code. */

@@ -118,7 +118,11 @@ class Vendor(models.Model):
     # Bank and business
     firmType = text('type_of_firm', 20)
     gstNo = text('gst_no', 15)
-    gstFile = text('gst_certificate', 200)  # name of the file, see vendor_files.py
+    gstFile = text('gst_certificate', 200)  # names of files, see vendor_files.py
+    msmeFile = text('msme_certificate', 200)
+    panFile = text('pan_card', 200)
+    photoFile = text('photo', 200)
+    bankFile = text('bank_document', 200)
     panNo = text('pan_no', 10)
     msmeNo = text('msme_no', 19)
     address = text('address', 500)
@@ -148,7 +152,7 @@ class Vendor(models.Model):
 class Item(models.Model):
     """Raw material, with the fields of the Item Master in the present ERP. One line is one item in one colour."""
     #: Not used any more. The columns stay, so what was saved in them is not lost, but no screen reads or writes them.
-    UNUSED = ('kind', 'subCategory2', 'attributeType', 'minStock', 'reorderQty', 'active')
+    UNUSED = ('kind', 'subCategory2', 'attributeType', 'issuePrice', 'minStock', 'reorderQty', 'active')
     code = code('item_code')
     name = models.CharField(max_length=200, db_column='item_name')
     technicalName = text('technical_name', 200)

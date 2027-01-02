@@ -14,7 +14,7 @@ import { why } from '../../login/server'
 import { NewArticle } from './article'
 import { ItemForm } from './item'
 import { FieldInput } from './field-input'
-import { chosen, GstCertificate, SendPassword, Shared, ShareWith, VendorPages, type Certificate, type Sent } from './vendor-form'
+import { chosen, Documents, SendPassword, Shared, ShareWith, VendorPages, type Files, type Sent } from './vendor-form'
 
 /** Masters whose number is shown, with the name of that number. */
 const CODE: Record<string, string> = { vendor: 'Vendor ID', item: 'Item Code', article: 'Item Code', cup: 'Cup Code', colour: 'Colour Code' }
@@ -79,7 +79,7 @@ const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new';
   const [everywhere, setEverywhere] = useState(false)
   const [page, setPage] = useState<string>(PAGES[0])
   const [off, setOff] = useState<string[]>([])
-  const [file, setFile] = useState<Certificate>()
+  const [files, setFiles] = useState<Files>({})
   const vendor = def.key === 'vendor'
   const article = def.key === 'article' && row !== 'new' ? row : undefined
   const alike = article ? s.masters.article.filter(r => r.id !== article.id && r.name === article.name && r.type === article.type && r.size === article.size) : []
@@ -97,7 +97,7 @@ const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new';
     const rows = [v, ...(everywhere ? alike.map(r => ({ ...r, ...Object.fromEntries(PRICES.map(k => [k, v[k] ?? ''])) })) : [])]
     setBusy(true)
     try {
-      const { rows: done, mail } = await saveAndMail(def.key, rows, { share: to, gstFile: file ? await base64(file) : file === null ? '' : undefined }), [made] = done
+      const { rows: done, mail } = await saveAndMail(def.key, rows, { share: to, ...Object.fromEntries(await Promise.all(Object.entries(files).map(async ([k, f]) => [k, f ? await base64(f) : f === null ? '' : undefined]))) }), [made] = done
       if (mail?.people) { onSent({ row: made, mail }); return onClose() }
       if (mail) { say(`${made.name} is saved as ${made.id}, but the password was not sent. ${mail.problem}`, true); return onClose() }
       say(done.length > 1 ? `${plural(done.length, 'line')} saved in the database` : row === 'new' ? `Saved in the database. The ${CODE[def.key] ?? 'code'} is ${made.id}.` : made ? 'Saved in the database' : 'Nothing was changed')
@@ -107,7 +107,7 @@ const Edit = ({ def, row, onSent, onClose }: { def: MasterDef; row: Row | 'new';
   return (
     <FormView small={def.fields.length < 4} title={row === 'new' ? `Add to ${def.name}` : `Update ${vendor ? row.name : article ? `${row.name}, size ${row.size}` : def.name}`} onClose={onClose}>
       <Form submit="Save" busy={busy} onSubmit={save}>
-        {vendor ? <VendorPages fields={def.fields} v={v} onChange={change} wrong={wrong} page={page} onPage={setPage} bank={<GstCertificate row={v} file={file} onFile={setFile} />} />
+        {vendor ? <VendorPages fields={def.fields} v={v} onChange={change} wrong={wrong} page={page} onPage={setPage} documents={<Documents row={v} files={files} onFiles={setFiles} />} />
           : <div className={def.fields.length > 7 ? 'grid' : undefined}>{def.fields.map((f, i) => <FieldInput key={f.key} f={f} auto={!i && def.fields.length < 4} master={def.key} value={v[f.key]} error={wrong[f.key]} onChange={x => change(f.key, x)} />)}</div>}
         {vendor && (row === 'new' ? <ShareWith row={v} off={off} onOff={setOff} /> : <p className="hint">Passwords stay as they are. For a new person, save first and then press Send password in the list. A new mobile number of a coordinator or the owner ends that person&apos;s old login.</p>)}
         {article && <p className="hint">Barcode, Size, MRP, WSP and Box MRP are only for this size. Article Name, Type, Brand, Article Category and HSN Code change on the whole article. All other details change on every size of {article.itemCode}.</p>}

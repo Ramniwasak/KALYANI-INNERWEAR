@@ -85,7 +85,7 @@ export const OFFICE: Topic[] = [
     steps: [
       '**Add new** dabayein. Pehla page: Name, Work, Phone, Gmail. Sab zaroori hain.',
       '**Coordinator** page: 3 log tak. Pehla zaroori hai (Name, Mobile, Designation).',
-      '**Bank** page: GST, PAN, MSME, address, bank account, GST certificate. **Owner** page: owner ki details. Ye dono baad me bhi bhar sakte hain.',
+      '**Bank** page: GST, PAN, MSME, address, bank account, aur **Documents**: GST, MSME, PAN card, photo, bank document (PDF, JPG ya PNG, 5 MB tak). **Owner** page: owner ki details. Ye dono baad me bhi bhar sakte hain.',
       '**Who gets a password?** me tick karein kis-kis ko login dena hai, phir **Save**.',
       'Gmail apne aap jata hai. Box me **Open WhatsApp** dabayein, message likha hua milega, wahan Send dabayein.',
     ],
@@ -284,7 +284,7 @@ export const OFFICE: Topic[] = [
       ['Vendor', 'Message aata hai jab naya order aata hai, ya uske rate ka jawab diya jata hai.'],
     ],
     know: ['Software band tha to message agli baar kholne par dikhta hai (3 din tak).', 'Internet toot jaye to software khud judta hai aur jo chhoota wo le aata hai.', 'Aap form bhar rahe hon to aapka likha hua nahi badalta.'] },
-  { id: 'backup', group: HELP, name: 'Backup', about: 'Software chalte hue roz ek backup apne aap banta hai: poora data, documents aur GST certificate.',
+  { id: 'backup', group: HELP, name: 'Backup', about: 'Software chalte hue roz ek backup apne aap banta hai: poora data, documents aur vendor ke documents.',
     options: [
       ['Kahan hai', 'Laptop par **Kalyani MySQL Test > data > backup > daily**. Aakhri 14 din ke, aur har mahine ka ek.'],
       ['Aakhri backup kab hua', '**Manage users > Chat settings** me likha hota hai, sirf main admin.'],

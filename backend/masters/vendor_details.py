@@ -7,6 +7,8 @@ from datetime import date
 
 from accounts.base import Refused, mobile
 
+from .vendor_files import DOCUMENTS
+
 COORDINATORS = ('c1', 'c2', 'c3')  # the first one is compulsory
 PERSON = {'Name': 'Name', 'Phone': 'Mobile', 'Email': 'Gmail', 'Role': 'Designation', 'Dob': 'Date of Birth'}
 LABELS = {f'{c}{key}': f'Coordinator {c[1]} {name}' for c in COORDINATORS for key, name in PERSON.items()} | {
@@ -20,7 +22,7 @@ CHOICES = {
 }
 OWNER = ('ownerName', 'organisation', 'ownerPhone', 'ownerEmail', 'ownerDob', 'ownerAddress')
 #: Only somebody who may update the vendors gets these. For others they do not leave the server.
-PRIVATE = ('gstNo', 'gstFile', 'panNo', 'msmeNo', 'accountName', 'bankName', 'accountNo', 'ifsc', 'branch', 'accountType',
+PRIVATE = (*DOCUMENTS, 'gstNo', 'panNo', 'msmeNo', 'accountName', 'bankName', 'accountNo', 'ifsc', 'branch', 'accountType',
            *OWNER, *(f'{c}Dob' for c in COORDINATORS))
 
 SIGNS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
