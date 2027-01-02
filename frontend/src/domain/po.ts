@@ -13,7 +13,7 @@ export interface Po {
   totalQty: string; subTotal: string; gstAmt: string; freight: string; netTotal: string
   status: PoStatus; madeBy: string; approvedBy: string; approvedOn: string; vendorStatus: VendorStatus; vendorNote: string; vendorStatusBy: string; vendorStatusOn: string; savedBy: string; savedOn: string; lines: PoLine[]
 }
-export interface PoItem { id: string; name: string; colour: string; technicalName: string; itemType: string; category: string; gsm: string; width: string; unit: string; gst: string }
+export interface PoItem { id: string; name: string; colour: string; technicalName: string; itemType: string; category: string; subCategory?: string; gsm: string; width: string; unit: string; gst: string }
 /** One item name can be there in many colours. An older name may have its colour inside already. */
 export const withColour = (name: string, colour: string | undefined): string => (colour && !name.toLowerCase().includes(colour.toLowerCase()) ? `${name}, ${colour}` : name)
 /** What the form can choose from. */

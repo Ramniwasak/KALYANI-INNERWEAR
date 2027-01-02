@@ -10,9 +10,16 @@ const found = (typed: string) => findItems(ALL, typed).map(i => i.id)
 
 describe('vendor prices', () => {
   it('finds an item by any words of its technical name, name or colour', () => {
-    expect([found('spandex'), found('SPANDEX nylon'), found('12 d'), found('t2-12d red'), found('black 180'), found('80 20'), found('cotton')]).toEqual([['4', '2', '3'], ['2', '3'], ['2', '3'], ['2'], ['3'], ['2', '3'], []])
+    expect([found('spandex'), found('SPANDEX nylon'), found('12 d'), found('t2-12d red'), found('black 180'), found('80 20'), found('cotton')]).toEqual([['4', '3', '2'], ['3', '2'], ['3', '2'], ['2'], ['3'], ['3', '2'], []]) // the colours by name
     expect(found('')[0]).toBe('4') // bought before
-    expect(found('nylon')[0]).toBe('2')
+    expect(found('nylon')[0]).toBe('3')
+  })
+  it('finds items of the PO window too, by item type, and stays quick with 5,000', () => {
+    const many = Array.from({ length: 5000 }, (_, i) => ({ id: `item-${i}`, name: `Net ${i}`, colour: i % 2 ? 'Black' : 'Red', technicalName: '', category: 'Net', itemType: i % 5 ? 'Fabric' : 'Lace', gsm: '', width: '', bought: i === 4990 }))
+    const start = performance.now()
+    expect(findItems(many, 'lace red').length).toBe(500)
+    expect(findItems(many, '')[0].id).toBe('item-4990')
+    expect(performance.now() - start).toBeLessThan(1000)
   })
   it('puts the colours of one item together', () => {
     expect(groupItems(ALL).map(g => g.items.map(i => i.id))).toEqual([['1'], ['2', '3'], ['4']])

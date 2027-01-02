@@ -149,6 +149,7 @@ class OrderTests(Orders):
         self.refused('right to delete', self.step(o, 'delete'))
         UserRight.objects.filter(pk=right.pk).update(can_add=True, can_update=True)
         lists = self.send('orders')[1]['lists']
+        self.assertIn('subCategory', lists['items'][0])  # a filter of the Add items window
         self.assertEqual((lists['vendors'], lists['articles'], [i['name'] for i in lists['items']]), ([{'id': self.raw, 'name': 'Fabrics Ltd', 'phone': '9876543210', 'email': 'f@gmail.com'}], ['KRISTEN'], ['Hook', 'Power net']))
         self.assertEqual(self.make()['madeBy'], 'meena')
         for step in ('approve', 'destroy', 'takeBack'):
